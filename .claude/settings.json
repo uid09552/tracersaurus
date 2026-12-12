@@ -9,10 +9,11 @@
       "Edit(/CLAUDE.md)",
       "Edit(/.claude/settings.json)",
       "Edit(**/Cargo.toml)",
-      "Edit(/deny.toml)",
-      "Edit(/rust-toolchain.toml)",
-      "Edit(/docs/decisions/**)",
-      "Edit(/migrations/**)"
+      "Edit(/backend/deny.toml)",
+      "Edit(/backend/rust-toolchain.toml)",
+      "Edit(/backend/migrations/**)",
+      "Edit(/frontend/package.json)",
+      "Edit(/docs/decisions/**)"
     ]
   }
 }

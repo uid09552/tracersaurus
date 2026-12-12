@@ -71,21 +71,29 @@ Separate domain logic, application use cases, adapters and entry points. Adapt n
 
 ```text
 .
-├── Cargo.toml                 # workspace and shared dependency policy
-├── Cargo.lock                 # committed (binaries)
-├── rust-toolchain.toml
-├── rustfmt.toml
-├── deny.toml                  # licenses, advisories, bans, sources
-├── api/openapi.yaml           # approved contract (guardrail G1)
+├── backend/                   # Rust workspace. Builds and tests on its own.
+│   ├── Cargo.toml             # workspace and shared dependency policy
+│   ├── Cargo.lock             # committed (binaries)
+│   ├── rust-toolchain.toml
+│   ├── rustfmt.toml  clippy.toml
+│   ├── deny.toml              # licenses, advisories, bans, sources
+│   ├── Makefile               # backend gate (`make -C backend verify`)
+│   ├── migrations/<timestamp>_<name>/{up.sql,down.sql}
+│   ├── crates/{domain,application,infrastructure,api}/
+│   └── apps/{service,worker}/ # composition roots
+├── frontend/                  # Angular app (Angular Material). Builds and tests on its own.
+│   ├── package.json  package-lock.json  angular.json
+│   ├── proxy.conf.json        # dev server forwards /api to the backend
+│   └── src/
+├── api/openapi.yaml           # approved contract, shared by both (guardrail G1)
 ├── docs/{decisions,designs,guardrails,requirements}/
-├── migrations/<timestamp>_<name>/{up.sql,down.sql}
-├── crates/{domain,application,infrastructure,api}/
-├── apps/{service,worker}/     # composition roots
-├── ui/                        # Angular app
 ├── deploy/helm/               # chart
 ├── tests/golden/              # golden dataset (guardrail G2)
+├── Makefile                   # root: build, run, release, verify both
 ├── README.md AGENTS.md CLAUDE.md ARCHITECTURE.md SECURITY.md DESIGN.md LICENSE
 ```
+
+**Separation rule.** `backend/` and `frontend/` never import from each other. They share only the contract in `api/`. The Angular API client is generated from `api/openapi.yaml`, and the backend is checked against the same file. Neither folder reads files outside itself, except `api/`.
 
 ### Dependency direction
 
@@ -273,25 +281,33 @@ An ADR contains context, decision, alternatives, consequences, security impact, 
 | `AGENTS.md`, `CLAUDE.md` | Short, mandatory instructions for agents. Link here. |
 | `ARCHITECTURE.md` | System context, crate responsibilities, dependency direction, runtime flows |
 | `DESIGN.md` | UI design system |
-| `deny.toml`, `rust-toolchain.toml`, `rustfmt.toml` | Dependency policy, toolchain pin, formatting |
-| `Cargo.toml`, `Cargo.lock` | Workspace, shared versions, lint policy; reproducible resolution |
+| `backend/deny.toml`, `backend/rust-toolchain.toml`, `backend/rustfmt.toml` | Dependency policy, toolchain pin, formatting |
+| `backend/Cargo.toml`, `backend/Cargo.lock` | Workspace, shared versions, lint policy; reproducible resolution |
 | `SECURITY.md` | Vulnerability reporting and security expectations |
 | `docs/decisions/` | Approved ADRs |
-| `migrations/` | Versioned Diesel migrations |
+| `backend/migrations/` | Versioned Diesel migrations |
 | CI pipeline | Runs the gate below |
 
-### CI gate (`make verify` runs the same commands)
+### CI gate (`make verify` at the repo root runs the same commands)
 
 ```text
+# backend/ (make -C backend verify)
 cargo fmt --all -- --check
 cargo check --workspace --all-targets
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace            # database tests need a disposable PostgreSQL
 cargo deny check
-cargo audit
-spectral lint api/openapi.yaml    # plus drift check against utoipa output and oasdiff
-npm ci && npm run lint && npm test && npm audit
-helm lint deploy/helm && kubeconform
+cargo audit                       # to add
+# frontend/ (make verify-frontend)
+npm ci
+npm run format:check              # lint rules to add (ESLint, UI library ban)
+npm run test:ci
+ng build --configuration production
+npm audit --omit=dev --audit-level=high   # blocks on shipped dependencies
+npm audit                         # build-tooling advisories: warning, review required
+# shared
+spectral lint api/openapi.yaml    # to add; plus drift check against utoipa output and oasdiff
+helm lint deploy/helm && kubeconform      # to add
 ```
 
 ## 15. Agent completion report

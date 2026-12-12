@@ -7,7 +7,8 @@ This file is the single source of instructions for all coding agents. `CLAUDE.md
 ## Stack
 
 * Backend: Rust with tokio, axum, diesel and diesel-async, garde, thiserror, tracing, utoipa. Postgres with row-level security for tenant isolation. Full baseline in [architecture.md](docs/guardrails/architecture.md).
-* Layers: domain, application, infrastructure, adapters (REST, CLI), composition roots (`apps/`). Dependencies point inward.
+* Layers: domain, application, infrastructure, adapters (REST, CLI), composition roots (`backend/apps/`). Dependencies point inward.
+* Layout: `backend/` (Rust) and `frontend/` (Angular) are separate. They share only `api/`. Never import across them.
 * UI: Angular with Angular Material. See [DESIGN.md](DESIGN.md).
 * Delivery: Docker images, Helm chart, Kubernetes. Login through OIDC.
 
@@ -32,7 +33,7 @@ This file is the single source of instructions for all coding agents. `CLAUDE.md
 5. **Do not weaken the quality bar.** No skipped or deleted tests, no `#[allow]` or lint suppressions to get to green, no loosened thresholds. If a test is wrong, say so and ask.
 6. **Every requirement has an ID and a test.** Do not write behavior that has no requirement.
 7. **Architecture changes need an ADR and human approval.** Adding or replacing a framework, database technology, crate boundary, trust boundary, authentication or tenancy mechanism, license, `unsafe` or runtime needs an approved ADR in `docs/decisions/` first. Present options and wait. Never write an ADR to justify work already done.
-8. **Dependencies:** no new direct dependency without a written justification (purpose, why existing crates do not suffice, license, maintenance, advisories, features). Only allow-listed licenses. `Cargo.toml`, `deny.toml` and `rust-toolchain.toml` changes need approval.
+8. **Dependencies:** no new direct dependency without a written justification (purpose, why existing crates do not suffice, license, maintenance, advisories, features). Only allow-listed licenses. `Cargo.toml`, `backend/deny.toml`, `backend/rust-toolchain.toml` and `frontend/package.json` changes need approval.
 9. **Database:** schema changes need an approved migration. Never edit an applied migration. Expand and contract only.
 10. **Out of scope:** CVE matching, storing vulnerability data, creating or editing work items, workflow engines for stages.
 
@@ -47,7 +48,7 @@ Design documents go in `docs/designs/`. Get a Goldfish review before asking for 
 
 ## Verification
 
-The gate is one command: `make verify` (to be created with the first code). It runs the CI gate listed in [architecture.md](docs/guardrails/architecture.md#ci-gate-make-verify-runs-the-same-commands). Do not report work as done until it passes, and never claim a check passed that you did not run. Report failures with their output.
+The gate is one command at the repo root: `make verify` (backend and frontend). `make help` lists all targets: build, release, run, dev, debug. It runs the CI gate listed in [architecture.md](docs/guardrails/architecture.md#ci-gate-make-verify-runs-the-same-commands). Do not report work as done until it passes, and never claim a check passed that you did not run. Report failures with their output.
 
 ## Completion report
 
