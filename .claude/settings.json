@@ -1,0 +1,18 @@
+{
+  "permissions": {
+    "ask": [
+      "Edit(/api/**)",
+      "Edit(/docs/requirements/**)",
+      "Edit(/tests/golden/**)",
+      "Edit(/docs/guardrails/**)",
+      "Edit(/AGENTS.md)",
+      "Edit(/CLAUDE.md)",
+      "Edit(/.claude/settings.json)",
+      "Edit(**/Cargo.toml)",
+      "Edit(/deny.toml)",
+      "Edit(/rust-toolchain.toml)",
+      "Edit(/docs/decisions/**)",
+      "Edit(/migrations/**)"
+    ]
+  }
+}
