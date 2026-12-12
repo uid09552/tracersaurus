@@ -22,7 +22,7 @@ An ADR records one decision: context, options, the decision, and consequences. I
 
 | ADR | Topic | Task letter | Status |
 | --- | --- | --- | --- |
-| 0001 | Domain model | T0.2 | Not written |
+| [0001](0001-domain-model.md) | Domain model | T0.2 | Accepted |
 | 0002 to 0009 | Tenant isolation (a), authentication and roles (b), graph in Postgres (c), SBOM crates (d), job queue (e), API keys (f), dev mode (g), MCP adapter (h) | T0.7 | Not written |
 | [0010](0010-graphql-facade.md) | GraphQL facade (i) | T0.7 | Proposed |
 | [0011](0011-persistence-library.md) | Persistence library: Diesel or `sqlx` (j) | T0.7 | Proposed |

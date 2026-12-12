@@ -94,7 +94,7 @@ Existing choices win unless an ADR changes them. One library per concern.
 
 | Topic | Status | Where |
 | --- | --- | --- |
-| Domain model: the service version is the release unit | Pending | task T0.2 |
+| Domain model: the service version is the release unit | Accepted | [ADR 0001](docs/decisions/0001-domain-model.md) |
 | GraphQL facade | Proposed: not for v1 | [ADR 0010](docs/decisions/0010-graphql-facade.md) |
 | Persistence library: Diesel or `sqlx` | Proposed: decide before T1.3 | [ADR 0011](docs/decisions/0011-persistence-library.md) |
 | Roles, API keys, dev mode, MCP | Draft design | [docs/designs/auth-rbac-mcp.md](docs/designs/auth-rbac-mcp.md) |
