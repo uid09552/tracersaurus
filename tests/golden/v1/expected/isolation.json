@@ -1,0 +1,23 @@
+{
+  "query": "Cross-tenant reads and writes",
+  "requirements": ["REQ-TEN-001", "REQ-TEN-002"],
+  "notes": "Every call is made by a caller of one tenant with an ID of the other. The expected problem body equals the one for a random unknown ID. The cross-tenant harness (T1.8) covers every operation; these cases pin the ones with IDs in bodies.",
+  "cases": [
+    { "id": "read-project", "as": "gina", "op": "getProject", "params": { "project": "p.shop" }, "expect": { "status": 404 } },
+    { "id": "read-service-version", "as": "gina", "op": "getServiceVersion", "params": { "serviceVersion": "sv.orders.3.4.0" }, "expect": { "status": 404 } },
+    { "id": "read-sbom", "as": "gina", "op": "downloadSbom", "params": { "sbom": "sb.orders.r3" }, "expect": { "status": 404 } },
+    { "id": "read-package-by-id", "as": "gina", "op": "getPackage", "params": { "packageIdOfTenant": "acme", "package": "pkg:npm/lodash@4.17.21" }, "expect": { "status": 404 } },
+    { "id": "supersede-foreign-event", "as": "gina", "op": "recordStageEvent",
+      "params": { "serviceVersion": "g.sv.orders.3.4.0", "idempotencyKey": "golden-x1", "body": { "stage": "g.p.shop/prod", "kind": "planned", "plannedDate": "2027-02-01", "supersedes": "e7", "reason": "probe" } },
+      "expect": { "status": 404, "unchanged": ["e7", "g1"] } },
+    { "id": "link-foreign-service-version", "as": "gina", "op": "addDependency",
+      "params": { "serviceVersion": "g.sv.orders.3.4.0", "body": { "target": { "kind": "serviceVersion", "serviceVersion": "sv.auth.2.1.0" } } },
+      "expect": { "status": 404 } },
+    { "id": "rule-for-foreign-stage", "as": "gina", "op": "setStageRules",
+      "params": { "service": "g.s.orders", "body": { "rules": [ { "stage": "p.shop/prod", "requirement": "mandatory" } ] } },
+      "expect": { "status": 404 } },
+    { "id": "tenant-hint-ignored", "as": "gina", "op": "listProjects",
+      "params": { "query": { "tenant": "acme" }, "headers": { "X-Tenant": "acme" } },
+      "expect": { "status": 200, "projects": ["g.p.shop"] } }
+  ]
+}

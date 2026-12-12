@@ -1,0 +1,82 @@
+{
+  "query": "getSchedule",
+  "requirements": ["REQ-SCH-001", "REQ-SCH-002", "REQ-SCH-003", "REQ-TEN-001"],
+  "today": "2027-01-20",
+  "notes": "Sort key 'date' is the UTC date of actualAt when released, otherwise plannedDate (assumption to confirm in T5.1). Skipped stages without a planned date or actual time have no entry. Only live events count: e6 was superseded by e7.",
+  "cases": [
+    {
+      "id": "schedule-acme-january",
+      "as": "victor",
+      "params": { "from": "2027-01-01", "to": "2027-01-31" },
+      "compare": "ordered; fields as listed, absent means absent",
+      "expect": { "items": [
+        { "serviceVersion": "sv.orders.3.3.0", "projectName": "shop", "serviceName": "orders", "version": "3.3.0", "stage": "p.shop/int", "stageName": "int", "releaseOfRecord": false, "state": "released", "actualAt": "2027-01-02T10:00:00Z", "late": false },
+        { "serviceVersion": "sv.orders.3.3.0", "projectName": "shop", "serviceName": "orders", "version": "3.3.0", "stage": "p.shop/prod", "stageName": "prod", "releaseOfRecord": true, "state": "released", "actualAt": "2027-01-05T09:00:00Z", "late": false },
+        { "serviceVersion": "sv.auth.2.1.0", "projectName": "platform", "serviceName": "auth", "version": "2.1.0", "stage": "p.platform/staging", "stageName": "staging", "releaseOfRecord": false, "state": "released", "actualAt": "2027-01-06T12:00:00Z", "late": false },
+        { "serviceVersion": "sv.orders.3.4.0", "projectName": "shop", "serviceName": "orders", "version": "3.4.0", "stage": "p.shop/int", "stageName": "int", "releaseOfRecord": false, "state": "released", "plannedDate": "2027-01-08", "actualAt": "2027-01-10T08:00:00Z", "late": true },
+        { "serviceVersion": "sv.cart.2.0.0", "projectName": "shop", "serviceName": "cart", "version": "2.0.0", "stage": "p.shop/prod", "stageName": "prod", "releaseOfRecord": true, "state": "released", "plannedDate": "2027-01-11", "actualAt": "2027-01-12T15:00:00Z", "late": true },
+        { "serviceVersion": "sv.auth.2.1.0", "projectName": "platform", "serviceName": "auth", "version": "2.1.0", "stage": "p.platform/live", "stageName": "live", "releaseOfRecord": true, "state": "planned", "plannedDate": "2027-01-13", "late": true },
+        { "serviceVersion": "sv.orders.3.4.0", "projectName": "shop", "serviceName": "orders", "version": "3.4.0", "stage": "p.shop/prod", "stageName": "prod", "releaseOfRecord": true, "state": "released", "plannedDate": "2027-01-14", "actualAt": "2027-01-16T09:30:00Z", "late": true },
+        { "serviceVersion": "sv.orders.3.5.0-rc.1", "projectName": "shop", "serviceName": "orders", "version": "3.5.0-rc.1", "stage": "p.shop/int", "stageName": "int", "releaseOfRecord": false, "state": "planned", "plannedDate": "2027-01-18", "late": true },
+        { "serviceVersion": "sv.cart.2.1.0", "projectName": "shop", "serviceName": "cart", "version": "2.1.0", "stage": "p.shop/int", "stageName": "int", "releaseOfRecord": false, "state": "planned", "plannedDate": "2027-01-22", "late": false },
+        { "serviceVersion": "sv.cart.2.1.0", "projectName": "shop", "serviceName": "cart", "version": "2.1.0", "stage": "p.shop/prod", "stageName": "prod", "releaseOfRecord": true, "state": "planned", "plannedDate": "2027-01-25", "late": false }
+      ] }
+    },
+    {
+      "id": "schedule-acme-planned-only",
+      "as": "victor",
+      "params": { "from": "2027-01-01", "to": "2027-01-31", "state": "planned" },
+      "compare": "ordered; match on serviceVersion and stage",
+      "expect": { "items": [
+        { "serviceVersion": "sv.auth.2.1.0", "stage": "p.platform/live" },
+        { "serviceVersion": "sv.orders.3.5.0-rc.1", "stage": "p.shop/int" },
+        { "serviceVersion": "sv.cart.2.1.0", "stage": "p.shop/int" },
+        { "serviceVersion": "sv.cart.2.1.0", "stage": "p.shop/prod" }
+      ] }
+    },
+    {
+      "id": "schedule-acme-platform-project",
+      "as": "victor",
+      "params": { "from": "2027-01-01", "to": "2027-01-31", "project": "p.platform" },
+      "compare": "ordered; match on serviceVersion and stage",
+      "expect": { "items": [
+        { "serviceVersion": "sv.auth.2.1.0", "stage": "p.platform/staging" },
+        { "serviceVersion": "sv.auth.2.1.0", "stage": "p.platform/live" }
+      ] }
+    },
+    {
+      "id": "schedule-acme-single-day",
+      "why": "Both ends inclusive; the actual time 09:30 on the 16th falls in a range of that one day.",
+      "as": "victor",
+      "params": { "from": "2027-01-16", "to": "2027-01-16" },
+      "compare": "ordered; match on serviceVersion and stage",
+      "expect": { "items": [
+        { "serviceVersion": "sv.orders.3.4.0", "stage": "p.shop/prod" }
+      ] }
+    },
+    {
+      "id": "schedule-acme-december",
+      "as": "victor",
+      "params": { "from": "2026-12-01", "to": "2026-12-31" },
+      "compare": "ordered; match on serviceVersion and stage",
+      "expect": { "items": [
+        { "serviceVersion": "sv.auth.2.0.0", "stage": "p.platform/live" }
+      ] }
+    },
+    {
+      "id": "schedule-globex-january",
+      "as": "gina",
+      "params": { "from": "2027-01-01", "to": "2027-01-31" },
+      "compare": "ordered; fields as listed",
+      "expect": { "items": [
+        { "serviceVersion": "g.sv.orders.3.4.0", "projectName": "shop", "stage": "g.p.shop/prod", "releaseOfRecord": true, "state": "released", "actualAt": "2027-01-16T09:30:00Z", "late": false }
+      ] }
+    },
+    {
+      "id": "schedule-range-too-long",
+      "as": "victor",
+      "params": { "from": "2027-01-01", "to": "2028-02-05" },
+      "expect": { "status": 422 }
+    }
+  ]
+}

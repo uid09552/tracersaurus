@@ -1,0 +1,58 @@
+{
+  "query": "listProjects, searchPackages, getPackage",
+  "requirements": ["REQ-PROJ-006", "REQ-PKG-001", "REQ-PKG-002", "REQ-PURL-002", "REQ-TEN-001", "REQ-TEN-003"],
+  "notes": "Packages are named by package key. Two packages with the same name sort in no fixed order, so those lists compare unordered.",
+  "cases": [
+    { "id": "projects-all", "as": "victor", "params": {},
+      "compare": "ordered by name", "expect": { "projects": ["p.platform", "p.shop"] } },
+    { "id": "projects-substring", "as": "victor", "params": { "q": "SHO" },
+      "compare": "ordered", "expect": { "projects": ["p.shop"] } },
+    { "id": "projects-label", "as": "victor", "params": { "label": ["internal"] },
+      "compare": "ordered", "expect": { "projects": ["p.platform"] } },
+    { "id": "projects-all-labels-must-match", "as": "victor", "params": { "label": ["web", "internal"] },
+      "compare": "ordered", "expect": { "projects": [] } },
+    { "id": "projects-exact-name", "as": "victor", "params": { "name": "shop" },
+      "compare": "ordered", "expect": { "projects": ["p.shop"] } },
+    { "id": "projects-globex", "as": "gina", "params": { "q": "shop" },
+      "compare": "ordered", "expect": { "projects": ["g.p.shop"] } },
+
+    { "id": "packages-acme-inventory", "why": "body-parser stays in the inventory from the non-current revision r2, with no dependents.", "as": "victor", "params": {},
+      "compare": "unordered; key and dependentCount",
+      "expect": { "packages": [
+        { "key": "pkg:npm/express@4.18.2", "dependentCount": 2 },
+        { "key": "pkg:npm/lodash@4.17.21", "dependentCount": 2 },
+        { "key": "pkg:npm/lodash@4.17.20", "dependentCount": 1 },
+        { "key": "pkg:npm/qs@6.11.0", "dependentCount": 0 },
+        { "key": "pkg:npm/debug@2.6.9", "dependentCount": 0 },
+        { "key": "pkg:npm/jsonwebtoken@9.0.2", "dependentCount": 1 },
+        { "key": "pkg:npm/body-parser@1.20.2", "dependentCount": 0 },
+        { "key": "pkg:generic/acme/auth@2.0.0", "dependentCount": 1 },
+        { "key": "nopurl:library/left-pad@1.3.0", "dependentCount": 1, "purlMissing": true }
+      ] } },
+    { "id": "packages-name-substring", "as": "victor", "params": { "q": "lodash" },
+      "compare": "unordered", "expect": { "packages": ["pkg:npm/lodash@4.17.20", "pkg:npm/lodash@4.17.21"] } },
+    { "id": "packages-purl-without-version", "as": "victor", "params": { "purl": "pkg:npm/lodash" },
+      "compare": "unordered", "expect": { "packages": ["pkg:npm/lodash@4.17.20", "pkg:npm/lodash@4.17.21"] } },
+    { "id": "packages-purl-exact", "why": "cart's SBOM gave lodash with a qualifier; it is the same package.", "as": "victor", "params": { "purl": "pkg:npm/lodash@4.17.21" },
+      "compare": "unordered", "expect": { "packages": ["pkg:npm/lodash@4.17.21"] } },
+    { "id": "packages-type", "as": "victor", "params": { "type": "generic" },
+      "compare": "unordered", "expect": { "packages": ["pkg:generic/acme/auth@2.0.0"] } },
+    { "id": "packages-name-and-version", "as": "victor", "params": { "q": "lodash", "version": "4.17.20" },
+      "compare": "unordered", "expect": { "packages": ["pkg:npm/lodash@4.17.20"] } },
+    { "id": "packages-fallback-key", "as": "victor", "params": { "q": "left-pad" },
+      "compare": "unordered", "expect": { "packages": ["nopurl:library/left-pad@1.3.0"] } },
+    { "id": "package-detail-express", "why": "Listed by two SBOMs in acme (orders r3 and auth r1): one package.", "as": "victor", "params": { "package": "pkg:npm/express@4.18.2" },
+      "compare": "fields as listed",
+      "expect": { "type": "npm", "name": "express", "version": "4.18.2", "licenses": ["MIT"], "dependentCount": 2 } },
+    { "id": "package-detail-qs", "as": "victor", "params": { "package": "pkg:npm/qs@6.11.0" },
+      "compare": "fields as listed",
+      "expect": { "type": "npm", "name": "qs", "version": "6.11.0", "licenses": ["BSD-3-Clause"], "dependentCount": 0 } },
+    { "id": "packages-globex", "why": "globex parsed the same file; it sees only its own three packages.", "as": "gina", "params": {},
+      "compare": "unordered; key and dependentCount",
+      "expect": { "packages": [
+        { "key": "pkg:npm/express@4.18.2", "dependentCount": 1 },
+        { "key": "pkg:npm/lodash@4.17.21", "dependentCount": 1 },
+        { "key": "pkg:npm/qs@6.11.0", "dependentCount": 0 }
+      ] } }
+  ]
+}

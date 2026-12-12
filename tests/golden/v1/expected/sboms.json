@@ -1,0 +1,42 @@
+{
+  "query": "listSboms, getSbom, downloadSbom",
+  "requirements": ["REQ-SBOM-001", "REQ-SBOM-003", "REQ-SBOM-004", "REQ-SBOM-006", "REQ-TEN-003", "REQ-SCOPE-001"],
+  "notes": "sha256 values are of the fixture files in sboms/ exactly as committed (see .gitattributes). componentCount counts the listed components, not the document's own subject (CycloneDX metadata.component, SPDX documentDescribes).",
+  "cases": [
+    { "id": "orders-3.4.0-revisions", "why": "r3 re-uploads r1's bytes: a new revision, current at once, pointing to the stored file (ADR 0001, D1).", "as": "victor",
+      "params": { "serviceVersion": "sv.orders.3.4.0" },
+      "compare": "unordered by ref; fields as listed",
+      "expect": { "items": [
+        { "ref": "sb.orders.r1", "format": "cyclonedx", "specVersion": "1.6", "status": "parsed", "current": false, "componentCount": 3, "sha256": "da7faa45de6bb3260411217c2d82146952638f9ed02ea8e0c67c9b0b72d7f828", "sizeBytes": 1492 },
+        { "ref": "sb.orders.r2", "format": "cyclonedx", "specVersion": "1.6", "status": "parsed", "current": false, "componentCount": 2, "sha256": "60bca1a812f2ceb34fdecf8a0684c95089a9904e91fa97512758fa24a317cf62", "sizeBytes": 903 },
+        { "ref": "sb.orders.r3", "format": "cyclonedx", "specVersion": "1.6", "status": "parsed", "current": true, "componentCount": 3, "sha256": "da7faa45de6bb3260411217c2d82146952638f9ed02ea8e0c67c9b0b72d7f828", "sizeBytes": 1492 }
+      ] } },
+    { "id": "cart-2.0.0-failed-parse", "as": "victor",
+      "params": { "serviceVersion": "sv.cart.2.0.0" },
+      "compare": "unordered by ref; fields as listed; 'error' means a non-empty error is present",
+      "expect": { "items": [
+        { "ref": "sb.cart.r1", "format": "cyclonedx", "specVersion": "1.4", "status": "parsed", "current": true, "componentCount": 3, "sha256": "6615ad429f079ae42782c9a96dda3008cb68f555dcf570dc9ade761154189c1f" },
+        { "ref": "sb.cart.r2", "status": "failed", "current": false, "error": true, "sha256": "99e80eff8dc1ea0b622fb6fd8f6f6ceed53db30517fcea0c71e28a40f5e5cd6c" }
+      ] } },
+    { "id": "auth-2.1.0-spdx", "as": "victor",
+      "params": { "serviceVersion": "sv.auth.2.1.0" },
+      "compare": "unordered by ref; fields as listed",
+      "expect": { "items": [
+        { "ref": "sb.auth.r1", "format": "spdx", "specVersion": "2.3", "status": "parsed", "current": true, "componentCount": 2, "sha256": "6aa193afe83bd8dfd7f3a4663d24f4f1fb68dd8348591309f1cddfc1a53078b3" }
+      ] } },
+    { "id": "download-unchanged", "why": "The stored file, vulnerability section included, comes back byte for byte.", "as": "victor",
+      "params": { "sbom": "sb.orders.r3", "download": true },
+      "compare": "bytes equal the file",
+      "expect": { "file": "sboms/cyclonedx-1.6-orders-3.4.0.json" } },
+    { "id": "globex-same-bytes-own-revision", "why": "Same sha256 as acme's r1, stored again for globex; nothing reveals acme's copy.", "as": "gina",
+      "params": { "serviceVersion": "g.sv.orders.3.4.0" },
+      "compare": "unordered by ref; fields as listed",
+      "expect": { "items": [
+        { "ref": "g.sb.orders.r1", "status": "parsed", "current": true, "componentCount": 3, "sha256": "da7faa45de6bb3260411217c2d82146952638f9ed02ea8e0c67c9b0b72d7f828" }
+      ] } },
+    { "id": "no-vulnerability-data", "as": "victor",
+      "params": { "everyReadOperation": true },
+      "compare": "no response body except downloadSbom contains the strings",
+      "expect": { "absent": ["CVE-2099-00001", "GOLDEN-VULN-MARKER"] } }
+  ]
+}

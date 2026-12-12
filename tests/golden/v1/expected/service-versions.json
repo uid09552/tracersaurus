@@ -1,0 +1,99 @@
+{
+  "query": "getServiceVersion, listServiceVersions, getService, listStageEvents, listDependencies (key questions 1 and 2)",
+  "requirements": ["REQ-VER-002", "REQ-VER-003", "REQ-VER-006", "REQ-EVT-003", "REQ-EVT-004", "REQ-EVT-005", "REQ-EVT-008", "REQ-EVT-010", "REQ-DEP-005", "REQ-STAGE-005"],
+  "today": "2027-01-20",
+  "cases": [
+    { "id": "key-question-1-orders-3.4.0", "why": "When was orders 3.4.0 released: the live released event at prod, the release-of-record stage. e6 was superseded by e7.", "as": "victor",
+      "params": { "serviceVersion": "sv.orders.3.4.0" },
+      "compare": "fields as listed; stages in stage order",
+      "expect": {
+        "version": "3.4.0", "releasedAt": "2027-01-16T09:30:00Z",
+        "tags": { "commit": "abc1234" },
+        "stages": [
+          { "stage": "p.shop/int", "requirement": "optional", "state": "released", "actualAt": "2027-01-10T08:00:00Z", "plannedDate": "2027-01-08" },
+          { "stage": "p.shop/prod", "requirement": "mandatory", "state": "released", "actualAt": "2027-01-16T09:30:00Z", "plannedDate": "2027-01-14" }
+        ] } },
+    { "id": "cart-1.9.0-skipped-release-of-record", "why": "The release-of-record stage was skipped, so there is no release time.", "as": "victor",
+      "params": { "serviceVersion": "sv.cart.1.9.0" },
+      "compare": "fields as listed, absent means absent",
+      "expect": {
+        "version": "1.9.0",
+        "stages": [
+          { "stage": "p.shop/int", "requirement": "optional", "state": "notPlanned" },
+          { "stage": "p.shop/prod", "requirement": "optional", "state": "skipped" }
+        ] } },
+    { "id": "cart-2.1.0-newest-plan-wins", "why": "e15 (recorded 2027-01-18) is newer than e14 (recorded 2027-01-16), so int is planned for the 22nd.", "as": "victor",
+      "params": { "serviceVersion": "sv.cart.2.1.0" },
+      "compare": "fields as listed, absent means absent",
+      "expect": {
+        "version": "2.1.0",
+        "stages": [
+          { "stage": "p.shop/int", "requirement": "optional", "state": "planned", "plannedDate": "2027-01-22" },
+          { "stage": "p.shop/prod", "requirement": "optional", "state": "planned", "plannedDate": "2027-01-25" }
+        ] } },
+    { "id": "auth-2.1.0-not-yet-released", "as": "victor",
+      "params": { "serviceVersion": "sv.auth.2.1.0" },
+      "compare": "fields as listed, absent means absent",
+      "expect": {
+        "version": "2.1.0",
+        "stages": [
+          { "stage": "p.platform/dev", "requirement": "optional", "state": "notPlanned" },
+          { "stage": "p.platform/staging", "requirement": "optional", "state": "released", "actualAt": "2027-01-06T12:00:00Z" },
+          { "stage": "p.platform/live", "requirement": "optional", "state": "planned", "plannedDate": "2027-01-13" }
+        ] } },
+    { "id": "auth-2.0.0-released-in-december", "as": "victor",
+      "params": { "serviceVersion": "sv.auth.2.0.0" },
+      "compare": "fields as listed",
+      "expect": { "version": "2.0.0", "releasedAt": "2026-12-15T12:00:00Z" } },
+    { "id": "orders-versions-by-version", "as": "victor",
+      "params": { "service": "s.orders", "sort": "version" },
+      "compare": "ordered by version string",
+      "expect": { "versions": ["3.3.0", "3.4.0", "3.5.0-rc.1"] } },
+    { "id": "orders-versions-by-minus-version", "as": "victor",
+      "params": { "service": "s.orders", "sort": "-version" },
+      "compare": "ordered by version string",
+      "expect": { "versions": ["3.5.0-rc.1", "3.4.0", "3.3.0"] } },
+    { "id": "latest-versions", "why": "Pre-releases count (REQ-VER-003).", "as": "victor",
+      "params": { "services": ["s.orders", "s.cart", "s.auth"] },
+      "compare": "latestVersion per service",
+      "expect": { "s.orders": "3.5.0-rc.1", "s.cart": "2.1.0", "s.auth": "2.1.0" } },
+    { "id": "orders-3.4.0-stage-history", "why": "Append-only: the superseded event stays, with supersededBy.", "as": "victor",
+      "params": { "serviceVersion": "sv.orders.3.4.0" },
+      "compare": "unordered by ref; fields as listed",
+      "expect": { "events": [
+        { "ref": "e3", "kind": "planned", "stage": "p.shop/int", "source": "manual" },
+        { "ref": "e5", "kind": "planned", "stage": "p.shop/prod", "source": "manual" },
+        { "ref": "e4", "kind": "released", "stage": "p.shop/int", "source": "ci" },
+        { "ref": "e6", "kind": "released", "stage": "p.shop/prod", "source": "ci", "supersededBy": "e7" },
+        { "ref": "e7", "kind": "released", "stage": "p.shop/prod", "source": "manual", "supersedes": "e6" }
+      ] } },
+    { "id": "cart-skip-records-rule-in-force", "as": "victor",
+      "params": { "serviceVersion": "sv.cart.2.0.0" },
+      "compare": "the event with ref e10, fields as listed",
+      "expect": { "event": { "ref": "e10", "kind": "skipped", "reason": "hotfix", "requirementAtEvent": "optional" } } },
+    { "id": "key-question-2-orders-3.4.0-direct", "why": "Manual links plus the current revision's sbom dependencies (sb.orders.r3); body-parser from r2 does not count.", "as": "victor",
+      "params": { "serviceVersion": "sv.orders.3.4.0", "listDependencies": true },
+      "compare": "unordered by target; fields as listed",
+      "expect": { "items": [
+        { "origin": "manual", "target": "sv.auth.2.1.0", "hasChildren": true },
+        { "origin": "sbom", "sbom": "sb.orders.r3", "target": "pkg:npm/express@4.18.2", "hasChildren": true },
+        { "origin": "sbom", "sbom": "sb.orders.r3", "target": "pkg:npm/lodash@4.17.21", "hasChildren": false }
+      ] } },
+    { "id": "auth-2.1.0-direct", "as": "victor",
+      "params": { "serviceVersion": "sv.auth.2.1.0", "listDependencies": true },
+      "compare": "unordered by target; fields as listed",
+      "expect": { "items": [
+        { "origin": "manual", "target": "pkg:npm/jsonwebtoken@9.0.2", "hasChildren": false },
+        { "origin": "manual", "target": "sv.orders.3.4.0", "hasChildren": true },
+        { "origin": "sbom", "sbom": "sb.auth.r1", "target": "pkg:npm/express@4.18.2", "hasChildren": true }
+      ] } },
+    { "id": "cart-2.0.0-direct", "why": "The failed revision sb.cart.r2 wrote nothing; sb.cart.r1 stays current. lodash's qualifier is kept on the dependency but not in the package key.", "as": "victor",
+      "params": { "serviceVersion": "sv.cart.2.0.0", "listDependencies": true },
+      "compare": "unordered by target; fields as listed",
+      "expect": { "items": [
+        { "origin": "sbom", "sbom": "sb.cart.r1", "target": "pkg:npm/lodash@4.17.21", "qualifiers": { "package-id": "abc" }, "purlAsGiven": "pkg:npm/lodash@4.17.21?package-id=abc" },
+        { "origin": "sbom", "sbom": "sb.cart.r1", "target": "pkg:generic/acme/auth@2.0.0", "resolvesTo": "sv.auth.2.0.0", "hasChildren": false },
+        { "origin": "sbom", "sbom": "sb.cart.r1", "target": "nopurl:library/left-pad@1.3.0" }
+      ] } }
+  ]
+}
