@@ -1,0 +1,59 @@
+# T0.8 part 2: approval labels on guarded paths.
+#
+# A PR that edits api/** without the `api-change-approved` label fails
+# (guardrail G1), and a PR that edits docs/requirements/** or tests/golden/**
+# without `behavior-change-approved` fails (guardrail G2). A person adds the
+# label after approving the change; the job re-runs on label add/remove.
+name: protected-paths
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  approval-labels:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check approval labels
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          base_ref="${{ github.event.pull_request.base.ref }}"
+          git fetch origin "$base_ref"
+          changed="$(git diff --name-only "origin/${base_ref}...HEAD")"
+
+          needs_api=0
+          needs_behavior=0
+          while IFS= read -r file; do
+            case "$file" in
+              api/*) needs_api=1 ;;
+              docs/requirements/*|tests/golden/*) needs_behavior=1 ;;
+            esac
+          done <<<"$changed"
+
+          labels="$(curl -sf -H "Authorization: Bearer ${GITHUB_TOKEN}" \
+            -H 'Accept: application/vnd.github+json' \
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}/pulls/${{ github.event.pull_request.number }}" \
+            | jq -r '.labels[].name')"
+
+          failed=0
+          if [ "$needs_api" -eq 1 ] && ! grep -qx 'api-change-approved' <<<"$labels"; then
+            echo "::error::PR edits api/** but has no 'api-change-approved' label (guardrail G1)."
+            failed=1
+          fi
+          if [ "$needs_behavior" -eq 1 ] && ! grep -qx 'behavior-change-approved' <<<"$labels"; then
+            echo "::error::PR edits docs/requirements/** or tests/golden/** but has no 'behavior-change-approved' label (guardrail G2)."
+            failed=1
+          fi
+          if [ "$failed" -eq 1 ]; then exit 1; fi
+          echo "approval-labels gate: OK"
