@@ -4,6 +4,9 @@
 BACKEND  := backend
 FRONTEND := frontend
 BIND     ?= 127.0.0.1:8080
+BACKEND_IMAGE ?= tracersaurus:local
+# Image scanner, pinned by digest (a tag can be moved). Update tag and digest together.
+TRIVY_IMAGE := aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
 
 # need(tool, hint): fail with a clear message when a required tool is missing.
 define need
@@ -13,7 +16,8 @@ endef
 .DEFAULT_GOAL := help
 .PHONY: help check-tools check-backend-tools check-frontend-tools check-verify-tools install build build-backend build-frontend release release-backend release-frontend \
         run run-backend run-frontend dev dev-backend dev-frontend debug debug-backend debug-frontend \
-        verify verify-backend verify-frontend clean
+        verify verify-backend verify-frontend clean \
+        docker-build-backend docker-test-backend docker-scan-backend
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-18s %s\n", $$1, $$2}'
@@ -106,6 +110,21 @@ verify-frontend: check-frontend-tools
 	cd $(FRONTEND) && npm run format:check && npm run test:ci && npx ng build --configuration production
 	cd $(FRONTEND) && npm audit --omit=dev --audit-level=high
 	@cd $(FRONTEND) && npm audit --audit-level=high >/dev/null 2>&1 || echo "WARNING: npm audit reports advisories in build tooling (dev dependencies). Review with: cd $(FRONTEND) && npm audit"
+
+# ---- container images (need Docker; run in CI by .github/workflows/backend-image.yml)
+
+docker-build-backend: ## Build the backend image (BACKEND_IMAGE, default tracersaurus:local)
+	$(call need,docker,Install Docker: https://docs.docker.com/get-docker/)
+	docker build -t $(BACKEND_IMAGE) $(BACKEND)
+
+docker-test-backend: docker-build-backend ## Test the backend image: non-root, no shell, no --dev-mode, serve answers /healthz
+	$(BACKEND)/scripts/test-image.sh $(BACKEND_IMAGE)
+
+docker-scan-backend: docker-build-backend ## Scan the backend image for HIGH/CRITICAL vulnerabilities and secrets
+	mkdir -p $(BACKEND)/target
+	docker save -o $(BACKEND)/target/backend-image.tar $(BACKEND_IMAGE)
+	docker run --rm -v $(CURDIR)/$(BACKEND)/target/backend-image.tar:/image.tar:ro $(TRIVY_IMAGE) \
+	  image --input /image.tar --scanners vuln,secret --severity HIGH,CRITICAL --exit-code 1 --no-progress
 
 clean: ## Remove build outputs
 	cd $(BACKEND) && cargo clean

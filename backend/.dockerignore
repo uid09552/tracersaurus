@@ -1,0 +1,7 @@
+# Only sources, manifests and the lock file go into the build context.
+target/
+scripts/
+Makefile
+**/*.rs.bk
+**/.env
+**/.env.*
