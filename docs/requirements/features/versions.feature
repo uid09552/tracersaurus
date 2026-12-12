@@ -1,0 +1,73 @@
+# Status: Proposed. Approver: — (record name and date on approval). Requirements: ../versions.md
+Feature: Service versions and release notes
+
+  Background:
+    Given I am a "user" of tenant "acme"
+    And the project "shop" has stages "int", "prod" with "prod" as release-of-record
+    And the project "shop" has service "orders" with the rule "prod" mandatory
+
+  @REQ-VER-001
+  Scenario: Look-alike version strings are different versions
+    When I put the versions "1.2", "1.2.0" and "v1.2.0" of "orders"
+    Then each response status is 201
+    And "orders" has 3 versions
+
+  @REQ-VER-002
+  Scenario: Versions are sorted by the documented order
+    Given "orders" has versions "1.10.0", "1.9.0", "main", "nightly", "1.10.0-rc.1"
+    When I list the versions of "orders" sorted by "version"
+    Then I see "1.9.0", "1.10.0-rc.1", "1.10.0", "main", "nightly" in that order
+    When I list the versions of "orders" sorted by "-version"
+    Then I see "1.10.0", "1.10.0-rc.1", "1.9.0", "nightly", "main" in that order
+
+  @REQ-VER-003
+  Scenario: The latest version counts pre-releases and ignores unparseable versions
+    Given "orders" has versions "1.9.0", "2.0.0-rc.1", "nightly"
+    When I get the service "orders"
+    Then its latestVersion is "2.0.0-rc.1"
+
+  @REQ-VER-004
+  Scenario: Putting the same version twice updates it
+    When I put version "3.4.0" of "orders" with release notes "First draft"
+    Then the response status is 201
+    When I put version "3.4.0" of "orders" with release notes "Final" and tag "commit=abc123"
+    Then the response status is 200
+    And "orders" has exactly one version "3.4.0" with release notes "Final" and tag "commit" "abc123"
+
+  @REQ-VER-005
+  Scenario Outline: Invalid version strings are rejected
+    When I put version "<version>" of "orders"
+    Then the response status is 422
+    And "orders" has no versions
+
+    Examples:
+      | version              |
+      | -1.0                 |
+      | 1.0 beta             |
+      | 1.0/2                |
+      | a 129-character string |
+
+  @REQ-VER-006
+  Scenario: The release time comes from the release-of-record stage
+    Given "orders 3.4.0" was released to "int" at "2027-01-10T08:00:00Z"
+    And "orders 3.4.0" was released to "prod" at "2027-01-16T09:30:00Z"
+    When I get the service version "orders 3.4.0"
+    Then its releasedAt is "2027-01-16T09:30:00Z"
+    And its stage "int" is "released" with requirement "optional"
+    And its stage "prod" is "released" with requirement "mandatory"
+
+  @REQ-VER-006
+  Scenario: A version not yet released at the release-of-record stage has no release time
+    Given "orders 3.5.0" was released to "int" at "2027-02-01T08:00:00Z"
+    And "orders 3.5.0" is planned for "prod" on "2027-02-10"
+    When I get the service version "orders 3.5.0"
+    Then it has no releasedAt
+    And its stage "prod" is "planned" with planned date "2027-02-10"
+
+  @REQ-VER-007 @ui
+  Scenario: Release notes are rendered sanitized
+    Given "orders 3.4.0" has release notes "**Fixed** <script>window.pwned=1</script> [x](javascript:alert(1)) <img src=x onerror=alert(1)>"
+    When I open the version detail of "orders 3.4.0"
+    Then I see "Fixed" in bold
+    And no script from the release notes ran
+    And the page has no javascript: link and no onerror attribute

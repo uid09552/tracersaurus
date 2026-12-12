@@ -1,0 +1,92 @@
+# Status: Proposed. Approver: — (record name and date on approval). Requirements: ../dev-mode.md
+Feature: Dev mode
+  Authorization off for local work, with safeguards.
+
+  @REQ-DEV-001
+  Scenario: Every request runs as dev in tenant demo
+    Given the server runs "serve --dev-mode --bind 127.0.0.1:8080"
+    When an anonymous caller requests GET /me
+    Then the response status is 200
+    And the response has subject "dev", tenant "demo" and role "user"
+    And the tenant "demo" exists
+
+  @REQ-DEV-001
+  Scenario: Dev data is isolated like any tenant
+    Given the tenant "acme" has a project "shop"
+    And the server runs "serve --dev-mode --bind 127.0.0.1:8080"
+    When an anonymous caller lists projects
+    Then "shop" is not in the list
+
+  @REQ-DEV-002
+  Scenario Outline: Dev mode refuses a non-loopback address
+    When I start "serve --dev-mode --bind <address>"
+    Then the process exits with a non-zero status and a message naming the loopback rule
+
+    Examples:
+      | address        |
+      | 0.0.0.0:8080   |
+      | [::]:8080      |
+      | 10.0.0.5:8080  |
+
+  @REQ-DEV-002
+  Scenario Outline: Dev mode starts on loopback
+    When I start "serve --dev-mode --bind <address>"
+    Then the server answers GET /healthz with 200
+
+    Examples:
+      | address          |
+      | 127.0.0.1:8080   |
+      | [::1]:8080       |
+
+  @REQ-DEV-003
+  Scenario: Dev mode refuses a configured identity provider
+    Given an OIDC issuer is configured
+    When I start "serve --dev-mode --bind 127.0.0.1:8080"
+    Then the process exits with a non-zero status and a message naming the issuer rule
+
+  @REQ-DEV-004
+  Scenario: Dev mode warns repeatedly
+    When the server runs "serve --dev-mode --bind 127.0.0.1:8080" for longer than the warning interval
+    Then the log contains "DEV MODE: authorization is disabled" at startup and again after the interval
+
+  @REQ-DEV-005
+  Scenario: Responses are marked
+    Given the server runs "serve --dev-mode --bind 127.0.0.1:8080"
+    When an anonymous caller requests GET /me
+    Then the response has the header "X-Tracersaurus-Dev-Mode: true"
+    And the response has devMode true and authMethod "dev"
+
+  @REQ-DEV-006 @ui
+  Scenario: The UI shows a banner
+    Given the server runs in dev mode
+    When I open any page of the UI
+    Then a banner says that dev mode is on and authorization is disabled
+
+  @REQ-DEV-007
+  Scenario Outline: Only the flag enables dev mode
+    Given <setting>
+    When I start "serve --bind 127.0.0.1:8080"
+    Then an anonymous GET /projects gets 401
+
+    Examples:
+      | setting                                                |
+      | the environment variable TRACERSAURUS_DEV_MODE is "true" |
+      | the config file sets dev_mode to true                  |
+
+  @REQ-DEV-008
+  Scenario: The demo tenant is unreachable outside dev mode
+    Given the tenant "demo" exists from an earlier dev run
+    And the server runs without dev mode
+    When a caller with a valid token for tenant "demo" requests GET /projects
+    Then the response status is 403
+
+  @REQ-DEV-009
+  Scenario: Images and charts never enable dev mode
+    When the backend image's entry point and every rendered Helm template are inspected
+    Then none contains "--dev-mode"
+
+  @REQ-DEV-010
+  Scenario: A normal start requires authentication
+    Given the server runs "serve --bind 127.0.0.1:8080" with an OIDC issuer configured
+    When an anonymous caller requests GET /projects
+    Then the response status is 401
