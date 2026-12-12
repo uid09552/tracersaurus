@@ -1,0 +1,33 @@
+# T1.17: build, test and scan the UI container image.
+# The same checks run locally with `make docker-test-frontend docker-scan-frontend`.
+name: frontend-image
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - frontend/**
+      - Makefile
+      - .github/workflows/frontend-image.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: frontend-image-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  image:
+    name: build, test and scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build and test the image
+        run: make docker-test-frontend
+
+      - name: Scan the image (HIGH and CRITICAL fail)
+        run: make docker-scan-frontend
