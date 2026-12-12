@@ -1,0 +1,18 @@
+# Approval paths. Changes to these paths require human approval before merge
+# (docs/guardrails: G1 API, G2 behavior, G7 ADRs, G8 dependencies, G9 migrations).
+# CODEOWNERS requests these owners as reviewers; the label gate in
+# .github/workflows/protected-paths.yml enforces the matching labels on PRs.
+
+/api/ @uid09552
+/docs/requirements/ @uid09552
+/tests/golden/ @uid09552
+/docs/guardrails/ @uid09552
+/docs/decisions/ @uid09552
+/backend/migrations/ @uid09552
+/backend/Cargo.toml @uid09552
+/backend/deny.toml @uid09552
+/backend/rust-toolchain.toml @uid09552
+/frontend/package.json @uid09552
+/frontend/package-lock.json @uid09552
+/CLAUDE.md @uid09552
+/AGENTS.md @uid09552
