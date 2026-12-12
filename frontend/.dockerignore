@@ -1,0 +1,9 @@
+# Only sources, configuration and the lock file go into the build context.
+node_modules/
+dist/
+.angular/
+out-tsc/
+coverage/
+scripts/
+**/.env
+**/.env.*
