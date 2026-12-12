@@ -1,0 +1,48 @@
+{
+  "spdxVersion": "SPDX-2.3",
+  "dataLicense": "CC0-1.0",
+  "SPDXID": "SPDXRef-DOCUMENT",
+  "name": "auth-2.1.0",
+  "documentNamespace": "https://example.org/spdx/auth-2.1.0-5c1a7f0e",
+  "creationInfo": {
+    "created": "2027-01-05T12:00:00Z",
+    "creators": ["Tool: golden-dataset"]
+  },
+  "documentDescribes": ["SPDXRef-auth"],
+  "packages": [
+    {
+      "SPDXID": "SPDXRef-auth",
+      "name": "auth",
+      "versionInfo": "2.1.0",
+      "downloadLocation": "NOASSERTION",
+      "externalRefs": [
+        { "referenceCategory": "PACKAGE-MANAGER", "referenceType": "purl", "referenceLocator": "pkg:generic/acme/auth@2.1.0" }
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-express",
+      "name": "express",
+      "versionInfo": "4.18.2",
+      "downloadLocation": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "externalRefs": [
+        { "referenceCategory": "PACKAGE-MANAGER", "referenceType": "purl", "referenceLocator": "pkg:npm/express@4.18.2" }
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-debug",
+      "name": "debug",
+      "versionInfo": "2.6.9",
+      "downloadLocation": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "externalRefs": [
+        { "referenceCategory": "PACKAGE-MANAGER", "referenceType": "purl", "referenceLocator": "pkg:npm/debug@2.6.9" }
+      ]
+    }
+  ],
+  "relationships": [
+    { "spdxElementId": "SPDXRef-DOCUMENT", "relationshipType": "DESCRIBES", "relatedSpdxElement": "SPDXRef-auth" },
+    { "spdxElementId": "SPDXRef-auth", "relationshipType": "DEPENDS_ON", "relatedSpdxElement": "SPDXRef-express" },
+    { "spdxElementId": "SPDXRef-express", "relationshipType": "DEPENDS_ON", "relatedSpdxElement": "SPDXRef-debug" }
+  ]
+}

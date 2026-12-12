@@ -25,6 +25,8 @@ The product is SQL-heavy where it matters (graph traversal, search), and plain C
 
 **Decide before task T1.3**, because switching after the first migrations is expensive. If the team expects the graph and search SQL to change often, B reduces the risk of runtime SQL errors. If CRUD dominates and the two raw-SQL modules stay small, A is cheaper.
 
+**A (keep Diesel)**, proposed with T0.7 on 2026-12-12. Most of the API is CRUD (projects, stages, services, versions, events, keys), where Diesel's typed DSL and schema file catch more mistakes than `sqlx` without a live database. The raw SQL is limited to the tenant `set_config` (ADR 0002) and the recursive graph queries (ADR 0004). To close the gap B would fill, those queries live in one reviewed module each and are covered by integration tests against a real Postgres (ADR 0014, C1) and by the golden dataset (T0.5). Versions checked on crates.io: `diesel` 2.4.1 and `diesel-async` 0.10.1 (MIT OR Apache-2.0, both released 2026-12); `sqlx` 0.9.1 (MIT OR Apache-2.0, 2026-11).
+
 ## Decision
 
 Pending approval.

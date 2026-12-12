@@ -17,7 +17,7 @@ endef
 .DEFAULT_GOAL := help
 .PHONY: help check-tools check-backend-tools check-frontend-tools check-verify-tools install build build-backend build-frontend release release-backend release-frontend \
         run run-backend run-frontend dev dev-backend dev-frontend debug debug-backend debug-frontend \
-        verify verify-backend verify-frontend clean \
+        verify verify-backend verify-frontend verify-ci clean \
         docker-build-backend docker-test-backend docker-scan-backend \
         docker-build-frontend docker-test-frontend docker-scan-frontend
 
@@ -103,7 +103,10 @@ debug-frontend: check-frontend-tools ## Frontend dev server with source maps (op
 
 # ---- verify -----------------------------------------------------------------
 
-verify: verify-backend verify-frontend ## The gate: all checks for backend and frontend
+verify: verify-ci verify-backend verify-frontend ## The gate: all checks for CI scripts, backend and frontend
+
+verify-ci: ## Test the CI scripts (approval-label gate)
+	.github/scripts/approval-gate.test.sh
 
 verify-backend: check-backend-tools check-verify-tools
 	$(MAKE) -C $(BACKEND) verify

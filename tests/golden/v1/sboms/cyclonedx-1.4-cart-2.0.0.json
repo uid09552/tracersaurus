@@ -1,0 +1,45 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.4",
+  "serialNumber": "urn:uuid:c8f2a7d4-1b6e-4c3a-9f0d-7e2b5a8c1d36",
+  "version": 1,
+  "metadata": {
+    "timestamp": "2027-01-11T08:00:00Z",
+    "component": {
+      "bom-ref": "cart",
+      "type": "application",
+      "name": "cart",
+      "version": "2.0.0",
+      "purl": "pkg:generic/acme/cart@2.0.0"
+    }
+  },
+  "components": [
+    {
+      "bom-ref": "lodash",
+      "type": "library",
+      "name": "lodash",
+      "version": "4.17.21",
+      "purl": "pkg:npm/lodash@4.17.21?package-id=abc",
+      "licenses": [{ "license": { "id": "MIT" } }]
+    },
+    {
+      "bom-ref": "auth",
+      "type": "application",
+      "name": "auth",
+      "version": "2.0.0",
+      "purl": "pkg:generic/acme/auth@2.0.0"
+    },
+    {
+      "bom-ref": "left-pad",
+      "type": "library",
+      "name": "left-pad",
+      "version": "1.3.0"
+    }
+  ],
+  "dependencies": [
+    { "ref": "cart", "dependsOn": ["lodash", "auth", "left-pad"] },
+    { "ref": "lodash", "dependsOn": [] },
+    { "ref": "auth", "dependsOn": [] },
+    { "ref": "left-pad", "dependsOn": [] }
+  ]
+}

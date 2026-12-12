@@ -1,0 +1,81 @@
+{
+  "query": "listPackageDependents, and the service-version dependents operation (T0.6a item 2, not yet in the contract)",
+  "requirements": ["REQ-PKG-003", "REQ-DEP-001", "REQ-DEP-007", "REQ-TEN-001", "REQ-TEN-003"],
+  "today": "2027-01-20",
+  "notes": "transitive=false is the default per ADR 0001 (contract gap 13); cases state it explicitly. A path lists node labels from the dependent to the target. releasedAt absent means no release time. Contents use the current SBOM revision only: sb.orders.r3 for orders 3.4.0 and sb.cart.r1 for cart 2.0.0.",
+  "cases": [
+    { "id": "dependents-lodash-4.17.21-direct", "as": "victor",
+      "params": { "package": "pkg:npm/lodash@4.17.21", "transitive": false },
+      "compare": "unordered by serviceVersion; fields as listed",
+      "expect": { "items": [
+        { "serviceVersion": "sv.orders.3.4.0", "projectName": "shop", "direct": true, "releasedAt": "2027-01-16T09:30:00Z" },
+        { "serviceVersion": "sv.cart.2.0.0", "projectName": "shop", "direct": true, "releasedAt": "2027-01-12T15:00:00Z" }
+      ] } },
+    { "id": "dependents-lodash-4.17.21-transitive", "why": "auth 2.1.0 contains orders 3.4.0 through a manual link.", "as": "victor",
+      "params": { "package": "pkg:npm/lodash@4.17.21", "transitive": true },
+      "compare": "unordered by serviceVersion; fields as listed",
+      "expect": { "items": [
+        { "serviceVersion": "sv.orders.3.4.0", "direct": true, "releasedAt": "2027-01-16T09:30:00Z" },
+        { "serviceVersion": "sv.cart.2.0.0", "direct": true, "releasedAt": "2027-01-12T15:00:00Z" },
+        { "serviceVersion": "sv.auth.2.1.0", "projectName": "platform", "direct": false, "path": ["auth", "orders", "lodash"] }
+      ] } },
+    { "id": "dependents-lodash-4.17.21-released-to-int", "why": "cart 2.0.0 skipped int.", "as": "victor",
+      "params": { "package": "pkg:npm/lodash@4.17.21", "transitive": false, "stage": "p.shop/int" },
+      "compare": "unordered by serviceVersion",
+      "expect": { "items": [ { "serviceVersion": "sv.orders.3.4.0" } ] } },
+    { "id": "dependents-lodash-4.17.20", "why": "Exact version only; cart 1.9.0 skipped its release-of-record stage and has no release time but is still a dependent.", "as": "victor",
+      "params": { "package": "pkg:npm/lodash@4.17.20", "transitive": true },
+      "compare": "unordered by serviceVersion; fields as listed, absent means absent",
+      "expect": { "items": [ { "serviceVersion": "sv.cart.1.9.0", "direct": true } ] } },
+    { "id": "dependents-qs-direct", "why": "qs is reached only through express's package edge, so nobody contains it directly.", "as": "victor",
+      "params": { "package": "pkg:npm/qs@6.11.0", "transitive": false },
+      "expect": { "items": [] } },
+    { "id": "dependents-qs-transitive", "why": "auth 2.1.0's own SBOM also lists express, but its express has no edge to qs; the edge comes from orders' revision only.", "as": "victor",
+      "params": { "package": "pkg:npm/qs@6.11.0", "transitive": true },
+      "compare": "unordered by serviceVersion; fields as listed",
+      "expect": { "items": [
+        { "serviceVersion": "sv.orders.3.4.0", "direct": false, "path": ["orders", "express", "qs"] },
+        { "serviceVersion": "sv.auth.2.1.0", "direct": false, "path": ["auth", "orders", "express", "qs"] }
+      ] } },
+    { "id": "dependents-debug-transitive", "why": "debug is stated only by auth's SPDX revision; orders reaches it through its manual link to auth 2.1.0, not through its own express.", "as": "victor",
+      "params": { "package": "pkg:npm/debug@2.6.9", "transitive": true },
+      "compare": "unordered by serviceVersion; fields as listed",
+      "expect": { "items": [
+        { "serviceVersion": "sv.auth.2.1.0", "direct": false, "path": ["auth", "express", "debug"] },
+        { "serviceVersion": "sv.orders.3.4.0", "direct": false, "path": ["orders", "auth", "express", "debug"] }
+      ] } },
+    { "id": "dependents-express-transitive", "as": "victor",
+      "params": { "package": "pkg:npm/express@4.18.2", "transitive": true },
+      "compare": "unordered by serviceVersion; fields as listed",
+      "expect": { "items": [
+        { "serviceVersion": "sv.orders.3.4.0", "direct": true },
+        { "serviceVersion": "sv.auth.2.1.0", "direct": true }
+      ] } },
+    { "id": "dependents-body-parser", "why": "Listed only by sb.orders.r2, which is no longer current.", "as": "victor",
+      "params": { "package": "pkg:npm/body-parser@1.20.2", "transitive": true },
+      "expect": { "items": [] } },
+    { "id": "dependents-jsonwebtoken-transitive", "as": "victor",
+      "params": { "package": "pkg:npm/jsonwebtoken@9.0.2", "transitive": true },
+      "compare": "unordered by serviceVersion; fields as listed",
+      "expect": { "items": [
+        { "serviceVersion": "sv.auth.2.1.0", "direct": true },
+        { "serviceVersion": "sv.orders.3.4.0", "direct": false, "path": ["orders", "auth", "jsonwebtoken"] }
+      ] } },
+    { "id": "dependents-left-pad-fallback-key", "as": "victor",
+      "params": { "package": "nopurl:library/left-pad@1.3.0", "transitive": false },
+      "compare": "unordered by serviceVersion",
+      "expect": { "items": [ { "serviceVersion": "sv.cart.2.0.0", "direct": true } ] } },
+    { "id": "dependents-globex-lodash", "why": "The same SBOM bytes in globex give globex's own package; acme's dependents never appear.", "as": "gina",
+      "params": { "package": "pkg:npm/lodash@4.17.21", "transitive": true },
+      "compare": "unordered by serviceVersion; fields as listed",
+      "expect": { "items": [ { "serviceVersion": "g.sv.orders.3.4.0", "direct": true, "releasedAt": "2027-01-16T09:30:00Z" } ] } },
+    { "id": "sv-dependents-auth-2.1.0", "pending": "T0.6a item 2", "as": "victor",
+      "params": { "serviceVersion": "sv.auth.2.1.0", "transitive": false },
+      "compare": "unordered by serviceVersion",
+      "expect": { "items": [ { "serviceVersion": "sv.orders.3.4.0", "direct": true } ] } },
+    { "id": "sv-dependents-auth-2.0.0-cross-product", "pending": "T0.6a item 2", "why": "cart 2.0.0's SBOM lists pkg:generic/acme/auth@2.0.0, which resolves to the service version auth 2.0.0 (REQ-DEP-007).", "as": "victor",
+      "params": { "serviceVersion": "sv.auth.2.0.0", "transitive": false },
+      "compare": "unordered by serviceVersion",
+      "expect": { "items": [ { "serviceVersion": "sv.cart.2.0.0", "direct": true } ] } }
+  ]
+}

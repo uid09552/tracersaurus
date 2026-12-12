@@ -1,0 +1,3 @@
+# Fixture bytes are part of the oracle (sha256 and sizeBytes in v1/expected/sboms.json).
+# Never convert line endings.
+* -text

@@ -1,0 +1,73 @@
+{
+  "query": "getStagingBoard",
+  "requirements": ["REQ-BOARD-001", "REQ-BOARD-002", "REQ-BOARD-003", "REQ-EVT-004", "REQ-EVT-005"],
+  "today": "2027-01-20",
+  "cases": [
+    {
+      "id": "board-shop",
+      "why": "orders/prod: the superseded release e6 does not count, e7 does. cart/int: skipped 2.0.0 is not planned; 2.1.0's newest planned date wins. cart/prod: skipped 1.9.0 is neither.",
+      "as": "victor",
+      "params": { "project": "p.shop" },
+      "compare": "rows unordered by service; cells in stage order; fields as listed, absent means absent",
+      "expect": {
+        "rows": [
+          { "service": "s.orders", "cells": [
+            { "stage": "p.shop/int", "requirement": "optional",
+              "latestReleased": { "serviceVersion": "sv.orders.3.4.0", "version": "3.4.0", "actualAt": "2027-01-10T08:00:00Z" },
+              "nextPlanned": { "serviceVersion": "sv.orders.3.5.0-rc.1", "version": "3.5.0-rc.1", "plannedDate": "2027-01-18" } },
+            { "stage": "p.shop/prod", "requirement": "mandatory",
+              "latestReleased": { "serviceVersion": "sv.orders.3.4.0", "version": "3.4.0", "actualAt": "2027-01-16T09:30:00Z" },
+              "nextPlanned": { "serviceVersion": "sv.orders.3.5.0-rc.1", "version": "3.5.0-rc.1", "plannedDate": "2027-02-02" } }
+          ] },
+          { "service": "s.cart", "cells": [
+            { "stage": "p.shop/int", "requirement": "optional",
+              "nextPlanned": { "serviceVersion": "sv.cart.2.1.0", "version": "2.1.0", "plannedDate": "2027-01-22" } },
+            { "stage": "p.shop/prod", "requirement": "optional",
+              "latestReleased": { "serviceVersion": "sv.cart.2.0.0", "version": "2.0.0", "actualAt": "2027-01-12T15:00:00Z" },
+              "nextPlanned": { "serviceVersion": "sv.cart.2.1.0", "version": "2.1.0", "plannedDate": "2027-01-25" } }
+          ] }
+        ]
+      }
+    },
+    {
+      "id": "board-platform",
+      "as": "alice",
+      "params": { "project": "p.platform" },
+      "compare": "rows unordered by service; cells in stage order; fields as listed, absent means absent",
+      "expect": {
+        "rows": [
+          { "service": "s.auth", "cells": [
+            { "stage": "p.platform/dev", "requirement": "optional" },
+            { "stage": "p.platform/staging", "requirement": "optional",
+              "latestReleased": { "serviceVersion": "sv.auth.2.1.0", "version": "2.1.0", "actualAt": "2027-01-06T12:00:00Z" } },
+            { "stage": "p.platform/live", "requirement": "optional",
+              "latestReleased": { "serviceVersion": "sv.auth.2.0.0", "version": "2.0.0", "actualAt": "2026-12-15T12:00:00Z" },
+              "nextPlanned": { "serviceVersion": "sv.auth.2.1.0", "version": "2.1.0", "plannedDate": "2027-01-13" } }
+          ] }
+        ]
+      }
+    },
+    {
+      "id": "board-globex-shop",
+      "why": "Same project and service names as acme; only globex data appears.",
+      "as": "gina",
+      "params": { "project": "g.p.shop" },
+      "compare": "rows unordered by service; cells in stage order; fields as listed, absent means absent",
+      "expect": {
+        "rows": [
+          { "service": "g.s.orders", "cells": [
+            { "stage": "g.p.shop/int", "requirement": "optional" },
+            { "stage": "g.p.shop/prod", "requirement": "optional",
+              "latestReleased": { "serviceVersion": "g.sv.orders.3.4.0", "version": "3.4.0", "actualAt": "2027-01-16T09:30:00Z" } }
+          ] }
+        ]
+      }
+    },
+    {
+      "id": "board-cross-tenant",
+      "as": "gina",
+      "params": { "project": "p.shop" },
+      "expect": { "status": 404 }
+    }
+  ]
+}

@@ -23,7 +23,19 @@ An ADR records one decision: context, options, the decision, and consequences. I
 | ADR | Topic | Task letter | Status |
 | --- | --- | --- | --- |
 | [0001](0001-domain-model.md) | Domain model | T0.2 | Accepted |
-| 0002 to 0009 | Tenant isolation (a), authentication and roles (b), graph in Postgres (c), SBOM crates (d), job queue (e), API keys (f), dev mode (g), MCP adapter (h) | T0.7 | Not written |
-| [0010](0010-graphql-facade.md) | GraphQL facade (i) | T0.7 | Proposed |
-| [0011](0011-persistence-library.md) | Persistence library: Diesel or `sqlx` (j) | T0.7 | Proposed |
-| 0012, 0013 | Search indexes and graph extension trigger (k), gateway (l), test tooling (m) | T0.7 | Not written |
+| [0002](0002-tenant-isolation.md) | Tenant isolation with row-level security (a) | T0.7 | Proposed |
+| [0003](0003-authentication-and-roles.md) | Authentication with OIDC and JWT, two roles (b) | T0.7 | Proposed |
+| [0004](0004-graph-in-postgres.md) | Dependency graph in Postgres, trigger for a graph extension (c) | T0.7 | Proposed |
+| [0005](0005-sbom-parsing.md) | SBOM parsing (d) | T0.7 | Proposed |
+| [0006](0006-job-queue.md) | Job queue in Postgres (e) | T0.7 | Proposed |
+| [0007](0007-api-keys.md) | API keys per user (f) | T0.7 | Proposed |
+| [0008](0008-dev-mode.md) | Dev mode and its safeguards (g) | T0.7 | Proposed |
+| [0009](0009-mcp-adapter.md) | MCP adapter (h) | T0.7 | Proposed |
+| [0010](0010-graphql-facade.md) | GraphQL facade (i): recommended no for v1 | T0.7 | Proposed |
+| [0011](0011-persistence-library.md) | Persistence library (j): recommended Diesel | T0.7 | Proposed |
+| [0012](0012-search-indexes.md) | Search with `pg_trgm` and `tsvector` (k) | T0.7 | Proposed |
+| [0013](0013-gateway.md) | Apache APISIX gateway (l) | T0.7 | Proposed |
+| [0014](0014-test-first-tooling.md) | Test-first practice and BDD tooling (m) | T0.7 | Proposed |
+| [0015](0015-tenant-provisioning.md) | Tenant provisioning | T0.10 | Proposed |
+
+Thirteen topics (a) to (m) need numbers 0002 to 0014; the earlier plan's range 0002 to 0013 was one short.

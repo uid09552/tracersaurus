@@ -1,0 +1,57 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "serialNumber": "urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79",
+  "version": 1,
+  "metadata": {
+    "timestamp": "2027-01-09T12:00:00Z",
+    "component": {
+      "bom-ref": "orders",
+      "type": "application",
+      "name": "orders",
+      "version": "3.4.0",
+      "purl": "pkg:generic/acme/orders@3.4.0"
+    }
+  },
+  "components": [
+    {
+      "bom-ref": "express",
+      "type": "library",
+      "name": "express",
+      "version": "4.18.2",
+      "purl": "pkg:npm/express@4.18.2",
+      "licenses": [{ "expression": "MIT" }]
+    },
+    {
+      "bom-ref": "lodash",
+      "type": "library",
+      "name": "lodash",
+      "version": "4.17.21",
+      "purl": "pkg:npm/lodash@4.17.21",
+      "licenses": [{ "expression": "MIT" }]
+    },
+    {
+      "bom-ref": "qs",
+      "type": "library",
+      "name": "qs",
+      "version": "6.11.0",
+      "purl": "pkg:npm/qs@6.11.0",
+      "licenses": [{ "expression": "BSD-3-Clause" }]
+    }
+  ],
+  "dependencies": [
+    { "ref": "orders", "dependsOn": ["express", "lodash"] },
+    { "ref": "express", "dependsOn": ["qs"] },
+    { "ref": "lodash", "dependsOn": [] },
+    { "ref": "qs", "dependsOn": [] }
+  ],
+  "vulnerabilities": [
+    {
+      "bom-ref": "vuln-1",
+      "id": "CVE-2099-00001",
+      "source": { "name": "NVD" },
+      "description": "GOLDEN-VULN-MARKER: this section must never be parsed, stored or returned (REQ-SCOPE-001).",
+      "affects": [{ "ref": "qs" }]
+    }
+  ]
+}
