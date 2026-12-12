@@ -1,49 +1,40 @@
 # Security guardrails
 
-Applies to every change to the API, the UI, the database, the Helm chart and the build. Use the OWASP Top 10:2025 as the checklist. Before you finish a web-facing change, go through the table and note in the pull request which items apply. Changing this file needs human approval (guardrail G3).
+Applies to every change to the API, UI, database, Helm chart and build. Check web-facing changes against the OWASP Top 10:2025 table and note in the pull request which items apply. Changing this file needs human approval (G3). Design for roles, keys, dev mode and MCP: [auth-rbac-mcp.md](../designs/auth-rbac-mcp.md).
 
-## Non-negotiable for this product
+## Non-negotiable
 
-1. **Tenant isolation.** One shared schema with `tenant_id` on every table, Postgres row-level security with `FORCE ROW LEVEL SECURITY`, a non-owner database role without `BYPASSRLS`. The tenant is set per transaction from the validated token and never from a request parameter. A query with no tenant set returns zero rows.
-2. **Every endpoint has a cross-tenant negative test** (another tenant's token gets 403 or 404), including graph and reverse-lookup queries.
-3. **No vulnerability data** is stored. Vulnerability and VEX sections of uploaded SBOMs are ignored.
+1. **Tenant isolation.** One shared schema, `tenant_id` on every table, Postgres row-level security with `FORCE ROW LEVEL SECURITY`, a non-owner database role without `BYPASSRLS`. The tenant is set per transaction from the validated token, never from a request parameter. No tenant set means zero rows.
+2. **Every REST operation and MCP tool has a cross-tenant negative test** (403 or 404), including graph and reverse-lookup queries.
+3. **Roles:** `user` (read and write) and `viewer` (read only), from a JWT claim. A missing or unknown role means no access. The check is central, driven by `x-roles`, deny by default.
+4. **JWT:** validate issuer, audience, expiry, signature and `kid`; asymmetric algorithms only; reject `alg: none` and shared secrets; short-lived tokens.
+5. **API keys belong to a person.** Hash only, shown once, expiry required (at most 365 days), role never above the owner's current role, revocable at once, rate limited, never logged. A key cannot create or list keys.
+6. **Dev mode (`--dev-mode`) is the only sanctioned bypass of authorization.** Allowed only if: every bind address is loopback; no OIDC issuer is configured; the flag comes from the command line only (no environment variable or config key); a warning is logged at startup and periodically; responses carry `X-Tracersaurus-Dev-Mode: true`; the UI shows a banner; the tenant name `demo` is rejected in normal mode. The Docker entry point and Helm chart never pass the flag (chart test). No other path may skip authentication or authorization.
+7. **MCP follows the same checks as REST** through the same use cases, tenant wrapper and role check. A viewer sees no write tools. Free text returned to an AI client (release notes, tags, SBOM fields) is size-capped data, marked as such, because it can carry instructions aimed at the assistant. Every tool call is audit logged without secrets.
+8. **No vulnerability data is stored.** Vulnerability and VEX sections of SBOMs are ignored.
 
-## OWASP Top 10:2025 checklist
+## OWASP Top 10:2025
 
-| # | Category | What to do here |
+| # | Category | Rules here |
 | --- | --- | --- |
-| A01 | Broken access control | Role-by-endpoint matrix in the spec. Deny by default. Check role and tenant on the server for every request. Row-level security as the second line. CI tokens have a separate `ci-writer` role with only the release and SBOM write endpoints. Protect against SSRF: outbound work-item calls only go to allowlisted base URLs. |
-| A02 | Security misconfiguration | Secure defaults in the Helm chart: non-root user, read-only root filesystem, dropped capabilities, resource limits, network policies. No debug endpoints in production. Security headers (`Content-Security-Policy`, `X-Content-Type-Options`, `Referrer-Policy`, `Strict-Transport-Security`). CORS allows only the configured UI origin. |
-| A03 | Software supply chain failures | `Cargo.lock` and `package-lock.json` committed. `cargo deny`, `cargo audit`, `npm audit` in CI. Pin base images by digest. Sign images and publish an SBOM for this product's own images. Add a dependency only when needed, and name why in the pull request. |
-| A04 | Cryptographic failures | TLS everywhere, including in-cluster traffic to Postgres. Secrets only in Kubernetes Secrets or a vault, never in the repo, images, logs or error bodies. Use vetted libraries. No home-made crypto. Hash uploaded SBOMs with SHA-256. |
-| A05 | Injection | Parameterized queries only (no string-built SQL). Validate and bound every input. Treat uploaded SBOMs as hostile: size limit, nesting-depth limit, no XML external entities, no decompression bombs. Release notes are markdown rendered with a sanitizer. Angular templates never use `bypassSecurityTrust*` without approval. |
-| A06 | Insecure design | Threat model per feature that touches tenancy, tokens, uploads or outbound calls. Rate limits and per-tenant quotas (storage, uploads, graph size). Recursive graph queries have cycle protection, depth and node caps and a statement timeout. |
-| A07 | Authentication failures | OIDC with authorization code and PKCE for the UI. Validate issuer, audience, expiry, signature and `kid` on every token. Map the token to exactly one tenant by a documented claim. Short token lifetimes. No passwords stored by this service. |
-| A08 | Software or data integrity failures | Raw SBOMs are immutable and stored by hash. Release facts are append-only: corrections are new entries with a reason. CI builds from a clean checkout. Verify signatures of images in the chart. No deserialization of untrusted data into arbitrary types. |
-| A09 | Security logging and alerting failures | Structured JSON logs with `traceId`, `tenantId`, user and action for logins, role denials, uploads, release writes and amendments. Never log tokens, secrets or SBOM contents. Alert on bursts of 401, 403 and 429. |
-| A10 | Mishandling of exceptional conditions | Fail closed. A failure in authorization, tenant lookup or SBOM parsing returns an error and writes nothing. Handle every `Result` in Rust (no `unwrap` or `expect` in request paths). Timeouts and bounded retries on every outbound call. Error responses never leak internals. |
-
-## Service security rules
-
-Also from [architecture.md](architecture.md).
-
-* **Least privilege.** Each component, database role and token gets only what it needs. The API role cannot alter schema. The worker role cannot read other tenants' data without a tenant context.
-* **Secrets.** Never hard-code or commit secrets, keys, tokens or production configuration. Load them through the deployment secret mechanism (Kubernetes Secrets or a vault). Ordinary environment variables are not a secret store.
-* **TLS** for all network communication. Never disable certificate validation in production code.
-* **Object-level authorization.** Authentication is not authorization. Check access to the specific object on every protected operation.
-* **Unsafe Rust** needs an ADR, a written safety justification, minimal scope and focused tests.
-* **Processes.** No `std::process::Command` with untrusted strings. Use argument arrays and validate the program and arguments.
-* **Files.** Guard against path traversal, symlinks, temporary-file and permission problems. Uploaded SBOMs are never written to a path built from user input.
-* **Secure defaults** for bind addresses, CORS, debug endpoints and admin interfaces.
-* **No leaks.** No stack traces, internal paths, SQL or dependency details in responses or logs sent to clients.
-* **Tests** cover authorization boundaries, malformed input, failure paths and secret redaction.
-* **Licenses and sources.** Allow-listed licenses and registries only (see architecture.md, section 10).
+| A01 | Broken access control | Role per operation in the spec. Deny by default. Check role, tenant and the specific object on the server for every request, REST and MCP. Row-level security as second line. Outbound work-item calls only to allowlisted base URLs (SSRF). |
+| A02 | Misconfiguration | Dev-mode rules above. Helm: non-root, read-only root filesystem, dropped capabilities, resource limits, network policies. No debug endpoints in production. Headers: CSP, `X-Content-Type-Options`, `Referrer-Policy`, HSTS. CORS only for the UI origin. Secure defaults for bind addresses and admin interfaces. |
+| A03 | Supply chain | Lockfiles committed. `cargo deny`, `cargo audit`, `npm audit`. Base images pinned by digest. Sign images, publish an SBOM for this product's images. Justify every new dependency. Allow-listed licenses and registries only ([architecture.md](architecture.md) section 7). |
+| A04 | Cryptography | TLS everywhere, including to Postgres. Secrets only in Kubernetes Secrets or a vault, never in the repo, images, logs or errors. Environment variables are not a secret store. Vetted libraries only. SHA-256 for SBOM hashes. |
+| A05 | Injection | Parameterized queries only. Validate and bound all input. SBOMs are hostile: size, nesting and component limits, no XML external entities, no decompression bombs. Markdown rendered with a sanitizer. No `bypassSecurityTrust*` without approval. No `Command` with untrusted strings. Uploads never written to paths built from user input; guard against traversal and symlinks. |
+| A06 | Insecure design | Threat model features that touch tenancy, tokens, uploads, outbound calls or MCP. Rate limits and per-tenant quotas. Recursive queries: cycle protection, depth and node caps, statement timeout. Least privilege: the API role cannot alter schema; the worker needs a tenant context. |
+| A07 | Authentication | OIDC authorization code with PKCE for the UI. One tenant and one role per token by documented claims. API keys: 256-bit random, hashed, constant-time compare. No passwords stored. |
+| A08 | Integrity | Raw SBOMs immutable, stored by hash. Release facts append-only; corrections are new entries with a reason. CI builds from a clean checkout. Verify image signatures in the chart. No deserializing untrusted data into arbitrary types. `unsafe` Rust needs an ADR. |
+| A09 | Logging | JSON logs with `traceId`, `tenantId`, user and action for logins, denials, uploads, release writes, amendments and MCP calls. Never log tokens, keys, secrets or SBOM contents. Alert on bursts of 401, 403 and 429. |
+| A10 | Exceptional conditions | Fail closed: a failure in authorization, tenant lookup or SBOM parsing returns an error and writes nothing. No `unwrap` or `expect` in request paths. Timeouts and bounded retries on outbound calls. Errors never leak internals (stack traces, paths, SQL). |
 
 ## Checks in CI (to add with the first code)
 
 * Schema lint: every table has `tenant_id` and an enforced policy.
-* Cross-tenant negative test for every operation in the OpenAPI file.
-* Token tests: expired, wrong audience, wrong issuer, unknown key, missing tenant claim.
+* Cross-tenant test for every REST operation and MCP tool, generated from the spec and `api/mcp-tools.json`.
+* Role matrix: every operation and tool as viewer, user and anonymous, compared with `x-roles`.
+* Token tests: expired, wrong audience, wrong issuer, unknown key, `alg: none`, missing tenant claim, missing or unknown role.
+* API key tests: shown once, revoked and expired rejected, role capped by the owner, keys cannot manage keys, never in logs.
+* Dev-mode tests: refuses non-loopback bind, refuses with an issuer configured, normal start rejects unauthenticated requests, chart contains no `--dev-mode`.
 * Hostile SBOM corpus: oversize, deep nesting, malformed, duplicate refs.
-* `cargo deny`, `cargo audit`, `npm audit`, secret scan, `helm lint` plus `kubeconform`, container scan.
-* Dynamic scan of the running API in a kind cluster (OWASP ZAP baseline).
+* `cargo deny`, `cargo audit`, `npm audit`, secret scan, `helm lint`, `kubeconform`, container scan, OWASP ZAP baseline against the kind deployment.

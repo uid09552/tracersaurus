@@ -25,7 +25,7 @@ Write to `docs/designs/<feature>.md`. Plain, direct English. Include:
 * Terms from the glossary (Service, Service version, Release, Stage, SBOM component). Do not invent synonyms.
 * Data model changes, with tenant isolation stated for every new table.
 * API changes as a proposed OpenAPI diff. Do not edit `api/**`. A person approves it first.
-* Behavior changes, each as a numbered requirement with an ID and a test idea. A person approves these first.
+* Behavior changes, each as a numbered requirement with an ID and Given/When/Then scenarios (BDD) for what users and clients see, plus the unit tests that will drive the logic (TDD). A person approves the requirements and scenarios first. Plan tasks so each starts with its failing test.
 * Security: go through [security.md](../../../docs/guardrails/security.md) and note which items apply.
 * UI: screens and states, following DESIGN.md.
 * Alternatives considered, with the reason each was rejected.

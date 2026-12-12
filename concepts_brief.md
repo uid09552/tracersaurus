@@ -197,6 +197,8 @@ Decided by the author:
 * Fully agentic development, so acceptance tests carry the quality bar.
 * Postgres for the graph, pending the measured targets.
 
+Decided after the review (see [docs/designs/auth-rbac-mcp.md](docs/designs/auth-rbac-mcp.md)): two roles (`user`, `viewer`) from a JWT claim; API keys owned by a person and managed in the settings page; a full MCP server (read and write tools); `--dev-mode` with the tenant `demo`. The role set mentioned under blocker 4 above is superseded by this.
+
 Open and needed before drafting:
 
 1. Is a release a project-level set of (service, version) pairs, with each service version's SBOM carrying the sub-components?

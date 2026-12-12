@@ -1,0 +1,1834 @@
+openapi: 3.1.0
+info:
+  title: Tracersaurus API
+  version: 0.1.0-draft
+  summary: Release traceability for services, versions, stages and dependencies.
+  description: |
+    DRAFT. Not approved. This contract changes only with human approval (guardrail G1).
+
+    Assumptions this draft is built on (see tasks.md, task T0.2):
+    * The unit of release is a **service version**. There is no project-wide release in this version.
+    * A **stage event** is an append-only record. The current state of a stage is derived from its events.
+    * A **package** is a third-party component identified by a normalized package URL (purl), per tenant.
+    * A dependency points from a service version to a package or to another service version.
+    * The tenant is never a parameter. It comes from the JWT or from the owner of the API key.
+    * API keys belong to a person and are managed under `/me/api-keys` with a logged-in session only.
+
+    Conventions follow docs/guardrails/api-guidelines.md: cursor pagination, RFC 9457 problems,
+    camelCase JSON, RFC 3339 UTC timestamps, plain dates for planned dates, unknown fields rejected.
+
+    Roles: `viewer` reads. `user` reads and writes. The role comes from a JWT claim, or from the owner
+    of an API key (a key never exceeds its owner's current role). See docs/designs/auth-rbac-mcp.md.
+    In `--dev-mode` there is no authentication; every request runs as role `user` in the tenant `demo`.
+    Each operation lists its roles in `x-roles`.
+  license:
+    name: MIT
+    identifier: MIT
+servers:
+  - url: /api/v1
+security:
+  - oidc: []
+  - apiKey: []
+tags:
+  - name: me
+  - name: projects
+  - name: stages
+  - name: services
+  - name: versions
+  - name: stage-events
+  - name: dependencies
+  - name: sboms
+  - name: packages
+  - name: schedule
+  - name: api-keys
+
+paths:
+  /me:
+    get:
+      tags: [me]
+      operationId: getMe
+      summary: Current caller, tenant and roles
+      x-roles: [viewer, user]
+      responses:
+        '200':
+          description: The caller
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Me' }
+              example:
+                subject: 7f1c2c1e-5d0a-4a43-9f51-2b0e3a3d9c11
+                displayName: Release Manager
+                tenant: { id: 0b6f6a3e-1f6e-4c8b-9a7e-0f4b8c1d2e3f, name: Acme }
+                roles: [user]
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /projects:
+    get:
+      tags: [projects]
+      operationId: listProjects
+      summary: List and search projects by name or label
+      x-roles: [viewer, user]
+      parameters:
+        - name: q
+          in: query
+          description: Case-insensitive substring match on the project name.
+          schema: { type: string, maxLength: 100 }
+        - name: name
+          in: query
+          description: Exact name match. Used by pipelines to look up a project ID.
+          schema: { $ref: '#/components/schemas/Name' }
+        - name: label
+          in: query
+          description: Only projects with all of these labels.
+          style: form
+          explode: true
+          schema:
+            type: array
+            maxItems: 10
+            items: { $ref: '#/components/schemas/Label' }
+        - name: sort
+          in: query
+          schema: { type: string, enum: [name, -name, createdAt, -createdAt], default: name }
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: A page of projects
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProjectPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+    post:
+      tags: [projects]
+      operationId: createProject
+      summary: Create a project
+      x-roles: [user]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ProjectCreate' }
+            example: { name: Payments, description: Payment platform, labels: [team-billing, critical] }
+      responses:
+        '201':
+          description: Created
+          headers:
+            Location: { $ref: '#/components/headers/Location' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Project' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+
+  /projects/{projectId}:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+    get:
+      tags: [projects]
+      operationId: getProject
+      summary: Get a project
+      x-roles: [viewer, user]
+      responses:
+        '200':
+          description: The project
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Project' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [projects]
+      operationId: updateProject
+      summary: Rename, relabel or archive a project
+      description: Projects are archived, never deleted, so release history stays intact.
+      x-roles: [user]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ProjectUpdate' }
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Project' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+
+  /projects/{projectId}/stages:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+    get:
+      tags: [stages]
+      operationId: listStages
+      summary: List the stages of a project in order
+      x-roles: [viewer, user]
+      parameters:
+        - name: includeArchived
+          in: query
+          schema: { type: boolean, default: false }
+      responses:
+        '200':
+          description: All stages, ordered. Not paginated; a project has at most 20 stages.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    maxItems: 20
+                    items: { $ref: '#/components/schemas/Stage' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      tags: [stages]
+      operationId: createStage
+      summary: Add a stage at the end of the order
+      x-roles: [user]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/StageCreate' }
+            example: { name: qa }
+      responses:
+        '201':
+          description: Created
+          headers:
+            Location: { $ref: '#/components/headers/Location' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Stage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+
+  /projects/{projectId}/stages/{stageId}:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/StageId'
+    patch:
+      tags: [stages]
+      operationId: updateStage
+      summary: Rename, archive or mark a stage as the release-of-record stage
+      description: |
+        A rename changes only the label; the stage ID stays stable. Archived stages keep their history.
+        Exactly one active stage per project is the release-of-record stage (the default "released" date).
+      x-roles: [user]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/StageUpdate' }
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Stage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+
+  /projects/{projectId}/stage-order:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+    put:
+      tags: [stages]
+      operationId: reorderStages
+      summary: Set the order of all active stages
+      x-roles: [user]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [stageIds]
+              properties:
+                stageIds:
+                  description: Every active stage of the project, exactly once, in the new order.
+                  type: array
+                  minItems: 1
+                  maxItems: 20
+                  uniqueItems: true
+                  items: { $ref: '#/components/schemas/Id' }
+      responses:
+        '200':
+          description: The stages in the new order
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/Stage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+
+  /projects/{projectId}/staging:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+    get:
+      tags: [stages]
+      operationId: getStagingBoard
+      summary: For each service, the latest version that reached each stage
+      x-roles: [viewer, user]
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: One row per service, one cell per stage
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StagingBoard' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /projects/{projectId}/services:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+    get:
+      tags: [services]
+      operationId: listServices
+      summary: List services of a project
+      x-roles: [viewer, user]
+      parameters:
+        - name: q
+          in: query
+          schema: { type: string, maxLength: 100 }
+        - name: name
+          in: query
+          description: Exact name match. Used by pipelines to look up a service ID.
+          schema: { $ref: '#/components/schemas/Name' }
+        - $ref: '#/components/parameters/Tag'
+        - name: sort
+          in: query
+          schema: { type: string, enum: [name, -name, createdAt, -createdAt], default: name }
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: A page of services
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ServicePage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      tags: [services]
+      operationId: createService
+      summary: Register a service in a project
+      x-roles: [user]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ServiceCreate' }
+            example:
+              name: payment-gateway
+              description: Card payment API
+              purl: pkg:docker/acme/payment-gateway
+              tags: { repo: 'https://git.example.com/acme/payment-gateway' }
+      responses:
+        '201':
+          description: Created
+          headers:
+            Location: { $ref: '#/components/headers/Location' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Service' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+
+  /services/{serviceId}:
+    parameters:
+      - $ref: '#/components/parameters/ServiceId'
+    get:
+      tags: [services]
+      operationId: getService
+      summary: Get a service
+      x-roles: [viewer, user]
+      responses:
+        '200':
+          description: The service
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Service' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [services]
+      operationId: updateService
+      summary: Update description, purl, tags or archive a service
+      x-roles: [user]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ServiceUpdate' }
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Service' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+
+  /services/{serviceId}/stage-rules:
+    parameters:
+      - $ref: '#/components/parameters/ServiceId'
+    get:
+      tags: [stages]
+      operationId: getStageRules
+      summary: Mandatory or optional, per stage, for this service
+      x-roles: [viewer, user]
+      responses:
+        '200':
+          description: One rule per active stage of the project. Stages without a stored rule are mandatory.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StageRules' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [stages]
+      operationId: setStageRules
+      summary: Replace the stage rules of a service
+      x-roles: [user]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/StageRules' }
+            example:
+              items:
+                - { stageId: 3f0c9a52-5b1d-4b5e-8f0a-1c2d3e4f5a6b, requirement: mandatory }
+                - { stageId: 6a7b8c9d-0e1f-4a2b-9c3d-4e5f6a7b8c9d, requirement: optional }
+      responses:
+        '200':
+          description: Stored rules
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StageRules' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+
+  /services/{serviceId}/versions:
+    parameters:
+      - $ref: '#/components/parameters/ServiceId'
+    get:
+      tags: [versions]
+      operationId: listServiceVersions
+      summary: List all versions of a service
+      x-roles: [viewer, user]
+      parameters:
+        - $ref: '#/components/parameters/Tag'
+        - name: sort
+          in: query
+          description: '`version` uses the documented version ordering, not string order.'
+          schema: { type: string, enum: [createdAt, -createdAt, version, -version], default: -createdAt }
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: A page of versions with their current stage status
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ServiceVersionPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /services/{serviceId}/versions/{version}:
+    parameters:
+      - $ref: '#/components/parameters/ServiceId'
+      - $ref: '#/components/parameters/Version'
+    put:
+      tags: [versions]
+      operationId: putServiceVersion
+      summary: Create or update a version by its version string (idempotent, for pipelines)
+      description: |
+        Same request twice gives the same result. The first call creates the version (201),
+        later calls update release notes and tags (200).
+      x-roles: [user]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ServiceVersionPut' }
+            example:
+              releaseNotes: "## 2.4.0\n\n* Adds SEPA payouts"
+              tags: { commit: 4f2a9c1, pipeline: 'https://ci.example.com/run/1234' }
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ServiceVersion' }
+        '201':
+          description: Created
+          headers:
+            Location: { $ref: '#/components/headers/Location' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ServiceVersion' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+
+  /service-versions/{serviceVersionId}:
+    parameters:
+      - $ref: '#/components/parameters/ServiceVersionId'
+    get:
+      tags: [versions]
+      operationId: getServiceVersion
+      summary: Get a version, its release notes and stage status
+      x-roles: [viewer, user]
+      responses:
+        '200':
+          description: The version
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ServiceVersion' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [versions]
+      operationId: updateServiceVersion
+      summary: Update release notes or tags
+      x-roles: [user]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ServiceVersionPut' }
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ServiceVersion' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+
+  /service-versions/{serviceVersionId}/stage-events:
+    parameters:
+      - $ref: '#/components/parameters/ServiceVersionId'
+    get:
+      tags: [stage-events]
+      operationId: listStageEvents
+      summary: Full history of plans, releases, skips and amendments
+      x-roles: [viewer, user]
+      parameters:
+        - name: stageId
+          in: query
+          schema: { $ref: '#/components/schemas/Id' }
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Events, oldest first
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StageEventPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      tags: [stage-events]
+      operationId: recordStageEvent
+      summary: Plan a stage date, record an actual release, or skip an optional stage
+      description: |
+        Events are append-only. A correction is a new event with `supersedes` and a `reason`.
+        Idempotent by `Idempotency-Key`: the same key and body returns the original event (200);
+        the same key with a different body returns 409.
+        A `released` event for a stage that already has a different actual time returns 409
+        unless it supersedes the earlier event.
+        A `skipped` event on a mandatory stage returns 422.
+      x-roles: [user]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/StageEventCreate' }
+            examples:
+              plan:
+                value: { stageId: 3f0c9a52-5b1d-4b5e-8f0a-1c2d3e4f5a6b, kind: planned, plannedDate: '2027-01-15' }
+              release:
+                value: { stageId: 3f0c9a52-5b1d-4b5e-8f0a-1c2d3e4f5a6b, kind: released, actualAt: '2027-01-16T09:30:00Z' }
+              skip:
+                value: { stageId: 6a7b8c9d-0e1f-4a2b-9c3d-4e5f6a7b8c9d, kind: skipped, reason: Hotfix goes straight to prod }
+      responses:
+        '200':
+          description: Replay of an earlier identical request
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StageEvent' }
+        '201':
+          description: Recorded
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StageEvent' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+
+  /service-versions/{serviceVersionId}/dependencies:
+    parameters:
+      - $ref: '#/components/parameters/ServiceVersionId'
+    get:
+      tags: [dependencies]
+      operationId: listDependencies
+      summary: Direct dependencies of a version, with the exact version of each
+      description: Used for the tree view. Expand a node by calling this on the child service version, or the package dependencies endpoint.
+      x-roles: [viewer, user]
+      parameters:
+        - name: source
+          in: query
+          schema: { type: string, enum: [manual, sbom] }
+        - name: q
+          in: query
+          description: Substring match on name or purl.
+          schema: { type: string, maxLength: 200 }
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: A page of direct dependencies
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DependencyPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      tags: [dependencies]
+      operationId: addDependency
+      summary: Link a dependency to a version by hand or from a pipeline
+      description: Idempotent. Linking the same target twice returns the existing link (200).
+      x-roles: [user]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DependencyCreate' }
+            examples:
+              package:
+                value: { target: { kind: package, purl: 'pkg:cargo/serde@1.0.215' } }
+              service:
+                value: { target: { kind: serviceVersion, serviceVersionId: 9b8a7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d } }
+      responses:
+        '200':
+          description: Already linked
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Dependency' }
+        '201':
+          description: Linked
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Dependency' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+
+  /service-versions/{serviceVersionId}/dependencies/{dependencyId}:
+    parameters:
+      - $ref: '#/components/parameters/ServiceVersionId'
+      - name: dependencyId
+        in: path
+        required: true
+        schema: { $ref: '#/components/schemas/Id' }
+    delete:
+      tags: [dependencies]
+      operationId: removeDependency
+      summary: Remove a manually linked dependency
+      description: Dependencies that came from an SBOM cannot be removed one by one (409). Upload a new SBOM revision instead.
+      x-roles: [user]
+      responses:
+        '204': { description: Removed }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /service-versions/{serviceVersionId}/dependency-graph:
+    parameters:
+      - $ref: '#/components/parameters/ServiceVersionId'
+    get:
+      tags: [dependencies]
+      operationId: getDependencyGraph
+      summary: Dependency graph below a version, for drill-down and graph views
+      description: Cycles are reported once. When a cap is hit, `truncated` is true.
+      x-roles: [viewer, user]
+      parameters:
+        - name: depth
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 10, default: 3 }
+        - name: maxNodes
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 5000, default: 1000 }
+      responses:
+        '200':
+          description: Nodes and edges
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DependencyGraph' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /service-versions/{serviceVersionId}/sboms:
+    parameters:
+      - $ref: '#/components/parameters/ServiceVersionId'
+    get:
+      tags: [sboms]
+      operationId: listSboms
+      summary: SBOM revisions of a version, newest first
+      x-roles: [viewer, user]
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: A page of SBOMs
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SbomPage' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      tags: [sboms]
+      operationId: uploadSbom
+      summary: Upload a CycloneDX or SPDX SBOM (parsed in the background)
+      description: |
+        The file is stored unchanged and keyed by SHA-256. Uploading identical bytes again returns the
+        existing SBOM (200). A different file creates a new revision that becomes current (202).
+        Supported: CycloneDX JSON 1.4-1.6, SPDX JSON 2.2-2.3. Maximum size 10 MiB or 10,000 components.
+        Vulnerability and VEX sections are ignored.
+      x-roles: [user]
+      requestBody:
+        required: true
+        content:
+          application/vnd.cyclonedx+json:
+            schema: { type: string, format: binary }
+          application/spdx+json:
+            schema: { type: string, format: binary }
+      responses:
+        '200':
+          description: Identical file already uploaded
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Sbom' }
+        '202':
+          description: Accepted; poll the Location until status is parsed or failed
+          headers:
+            Location: { $ref: '#/components/headers/Location' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Sbom' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+
+  /sboms/{sbomId}:
+    parameters:
+      - $ref: '#/components/parameters/SbomId'
+    get:
+      tags: [sboms]
+      operationId: getSbom
+      summary: SBOM metadata and parse status
+      x-roles: [viewer, user]
+      responses:
+        '200':
+          description: The SBOM
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Sbom' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /sboms/{sbomId}/content:
+    parameters:
+      - $ref: '#/components/parameters/SbomId'
+    get:
+      tags: [sboms]
+      operationId: downloadSbom
+      summary: Download the original file
+      x-roles: [viewer, user]
+      responses:
+        '200':
+          description: The uploaded bytes, unchanged
+          headers:
+            Digest:
+              description: sha-256 of the body
+              schema: { type: string }
+          content:
+            application/vnd.cyclonedx+json:
+              schema: { type: string, format: binary }
+            application/spdx+json:
+              schema: { type: string, format: binary }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /packages:
+    get:
+      tags: [packages]
+      operationId: searchPackages
+      summary: Search the dependency inventory (asset database)
+      x-roles: [viewer, user]
+      parameters:
+        - name: purl
+          in: query
+          description: Exact normalized purl, with or without version.
+          schema: { type: string, maxLength: 1000 }
+        - name: q
+          in: query
+          description: Substring match on name or namespace.
+          schema: { type: string, maxLength: 200 }
+        - name: type
+          in: query
+          description: purl type, for example cargo, npm, maven, docker.
+          schema: { type: string, maxLength: 32 }
+        - name: version
+          in: query
+          schema: { type: string, maxLength: 128 }
+        - $ref: '#/components/parameters/Tag'
+        - name: sort
+          in: query
+          schema: { type: string, enum: [name, -name, version, -version], default: name }
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: A page of packages
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PackagePage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /packages/{packageId}:
+    parameters:
+      - $ref: '#/components/parameters/PackageId'
+    get:
+      tags: [packages]
+      operationId: getPackage
+      summary: Get a package version
+      x-roles: [viewer, user]
+      responses:
+        '200':
+          description: The package
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Package' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [packages]
+      operationId: updatePackageTags
+      summary: Set tags on a package, for example a link to its license or source files
+      x-roles: [user]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [tags]
+              properties:
+                tags: { $ref: '#/components/schemas/Tags' }
+            example: { tags: { license-file: 'https://oss.example.com/serde/1.0.215/LICENSE' } }
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Package' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+
+  /packages/{packageId}/dependents:
+    parameters:
+      - $ref: '#/components/parameters/PackageId'
+    get:
+      tags: [packages]
+      operationId: listPackageDependents
+      summary: Which service versions contain this package, and where and when they shipped
+      x-roles: [viewer, user]
+      parameters:
+        - name: transitive
+          in: query
+          description: Include service versions that contain the package through other dependencies.
+          schema: { type: boolean, default: true }
+        - name: projectId
+          in: query
+          schema: { $ref: '#/components/schemas/Id' }
+        - name: stageId
+          in: query
+          description: Only service versions that were released to this stage.
+          schema: { $ref: '#/components/schemas/Id' }
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: A page of dependent service versions
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DependentPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /schedule:
+    get:
+      tags: [schedule]
+      operationId: getSchedule
+      summary: Planned and actual stage dates in a date range (calendar and table views)
+      description: |
+        One entry per (service version, stage) that has a planned date or an actual release in the range.
+        The calendar requests a week or a month; the table view uses sort and filters.
+      x-roles: [viewer, user]
+      parameters:
+        - name: from
+          in: query
+          required: true
+          schema: { type: string, format: date }
+        - name: to
+          in: query
+          required: true
+          description: Inclusive. At most 400 days after `from`.
+          schema: { type: string, format: date }
+        - name: projectId
+          in: query
+          schema: { $ref: '#/components/schemas/Id' }
+        - name: serviceId
+          in: query
+          schema: { $ref: '#/components/schemas/Id' }
+        - name: stageId
+          in: query
+          schema: { $ref: '#/components/schemas/Id' }
+        - name: state
+          in: query
+          schema: { $ref: '#/components/schemas/StageState' }
+        - name: sort
+          in: query
+          schema:
+            type: string
+            enum: [date, -date, serviceName, -serviceName, projectName, -projectName, stage, -stage, version, -version]
+            default: date
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: A page of schedule entries
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SchedulePage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+
+  /me/api-keys:
+    get:
+      tags: [api-keys]
+      operationId: listApiKeys
+      summary: List my API keys (secrets are never returned)
+      security:
+        - oidc: []
+      x-roles: [viewer, user]
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: A page of keys
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiKeyPage' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [api-keys]
+      operationId: createApiKey
+      summary: Create an API key for myself. The secret is shown once.
+      description: |
+        The role defaults to the caller's role and cannot exceed it. Needs a logged-in session
+        (JWT, or dev mode). A request authenticated with an API key is rejected with 403.
+      security:
+        - oidc: []
+      x-roles: [viewer, user]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ApiKeyCreate' }
+            example: { name: payments-ci, role: user, expiresAt: '2027-06-30T00:00:00Z' }
+      responses:
+        '201':
+          description: Created. Store `secret` now; it cannot be read again.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiKeyCreated' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+
+  /me/api-keys/{apiKeyId}:
+    parameters:
+      - name: apiKeyId
+        in: path
+        required: true
+        schema: { $ref: '#/components/schemas/Id' }
+    delete:
+      tags: [api-keys]
+      operationId: revokeApiKey
+      summary: Revoke one of my API keys. It stops working immediately.
+      security:
+        - oidc: []
+      x-roles: [viewer, user]
+      responses:
+        '204': { description: Revoked }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+components:
+  securitySchemes:
+    oidc:
+      type: openIdConnect
+      openIdConnectUrl: https://idp.example.com/.well-known/openid-configuration
+      description: Users. The tenant and the role are taken from configured JWT claims.
+    apiKey:
+      type: apiKey
+      in: header
+      name: X-API-Key
+      description: |
+        Pipelines and MCP clients. Format `trsk_<id>_<secret>`. A key belongs to one person (and so one tenant)
+        and has a role of `user` or `viewer`, never higher than its owner's current role. Stored only as a hash.
+
+  headers:
+    Location:
+      description: URL of the created or accepted resource
+      schema: { type: string }
+
+  parameters:
+    Limit:
+      name: limit
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+    Cursor:
+      name: cursor
+      in: query
+      description: Opaque value from `nextCursor` of the previous page.
+      schema: { type: string, maxLength: 512 }
+    Tag:
+      name: tag
+      in: query
+      description: Filter by tag as `key:value` or `key` (any value). Repeat for AND.
+      style: form
+      explode: true
+      schema:
+        type: array
+        maxItems: 10
+        items: { type: string, maxLength: 320 }
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema: { type: string, minLength: 8, maxLength: 128 }
+    ProjectId:
+      name: projectId
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/Id' }
+    StageId:
+      name: stageId
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/Id' }
+    ServiceId:
+      name: serviceId
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/Id' }
+    ServiceVersionId:
+      name: serviceVersionId
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/Id' }
+    SbomId:
+      name: sbomId
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/Id' }
+    PackageId:
+      name: packageId
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/Id' }
+    Version:
+      name: version
+      in: path
+      required: true
+      description: Version string, percent-encoded (for example `2.4.0%2Bbuild.7`).
+      schema: { $ref: '#/components/schemas/VersionString' }
+
+  responses:
+    BadRequest:
+      description: Malformed request
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Unauthorized:
+      description: Missing or invalid credentials
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Forbidden:
+      description: Authenticated, but the role does not allow this
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    NotFound:
+      description: Does not exist, or belongs to another tenant
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Conflict:
+      description: Conflicts with the current state (duplicate name, different replay, history conflict)
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Unprocessable:
+      description: Valid JSON that breaks a rule. Lists every field problem.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    PayloadTooLarge:
+      description: Body exceeds the documented limit
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    UnsupportedMediaType:
+      description: Content type or SBOM format version not supported
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    TooManyRequests:
+      description: Rate limit or tenant quota reached
+      headers:
+        Retry-After:
+          schema: { type: integer, minimum: 1 }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+
+  schemas:
+    Id:
+      type: string
+      format: uuid
+      description: Opaque identifier. Do not parse.
+    Name:
+      type: string
+      minLength: 1
+      maxLength: 120
+      pattern: '^\S(.*\S)?$'
+    Label:
+      type: string
+      pattern: '^[a-z0-9][a-z0-9._-]{0,62}$'
+    Labels:
+      type: array
+      maxItems: 20
+      uniqueItems: true
+      items: { $ref: '#/components/schemas/Label' }
+    Tags:
+      type: object
+      description: Key-value pairs. Keys are lowercase; values are free text up to 256 characters.
+      maxProperties: 50
+      propertyNames:
+        pattern: '^[a-z0-9][a-z0-9._/-]{0,62}$'
+      additionalProperties:
+        type: string
+        maxLength: 256
+    VersionString:
+      type: string
+      minLength: 1
+      maxLength: 128
+      pattern: '^[0-9A-Za-z][0-9A-Za-z._+~-]*$'
+    Purl:
+      type: string
+      maxLength: 1000
+      pattern: '^pkg:[a-z][a-z0-9.+-]*/'
+      description: Package URL (https://github.com/package-url/purl-spec), stored normalized.
+    Markdown:
+      type: string
+      maxLength: 65536
+      description: Markdown. Rendered sanitized and read-only.
+    Timestamp:
+      type: string
+      format: date-time
+      description: RFC 3339, UTC.
+    Audit:
+      type: object
+      additionalProperties: false
+      required: [createdAt, createdBy]
+      properties:
+        createdAt: { $ref: '#/components/schemas/Timestamp' }
+        createdBy: { $ref: '#/components/schemas/Actor' }
+        updatedAt: { $ref: '#/components/schemas/Timestamp' }
+    Actor:
+      type: object
+      additionalProperties: false
+      required: [kind, id, displayName]
+      properties:
+        kind: { type: string, enum: [user, apiKey] }
+        id: { type: string, maxLength: 255 }
+        displayName: { type: string, maxLength: 255 }
+
+    Problem:
+      type: object
+      description: RFC 9457 problem details.
+      required: [type, title, status, traceId]
+      properties:
+        type: { type: string, format: uri-reference, example: 'https://tracersaurus.dev/problems/validation' }
+        title: { type: string }
+        status: { type: integer, minimum: 400, maximum: 599 }
+        detail: { type: string }
+        instance: { type: string }
+        traceId: { type: string }
+        errors:
+          type: array
+          description: For 400 and 422, every field problem.
+          items:
+            type: object
+            additionalProperties: false
+            required: [pointer, message]
+            properties:
+              pointer: { type: string, description: JSON Pointer into the request body or `#/query/<name>` }
+              message: { type: string }
+        allowed:
+          type: array
+          description: Valid values when a value was not allowed, for example stage names.
+          items: { type: string }
+
+    Me:
+      type: object
+      additionalProperties: false
+      required: [subject, displayName, tenant, roles, authMethod, devMode]
+      properties:
+        subject: { type: string }
+        authMethod: { type: string, enum: [jwt, apiKey, dev] }
+        devMode:
+          type: boolean
+          description: True when the server runs with --dev-mode. Authorization is disabled.
+        displayName: { type: string }
+        tenant:
+          type: object
+          additionalProperties: false
+          required: [id, name]
+          properties:
+            id: { $ref: '#/components/schemas/Id' }
+            name: { type: string }
+        roles:
+          type: array
+          items: { $ref: '#/components/schemas/Role' }
+    Role:
+      type: string
+      enum: [viewer, user]
+
+    Project:
+      type: object
+      additionalProperties: false
+      required: [id, name, labels, archived, audit]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        name: { $ref: '#/components/schemas/Name' }
+        description: { type: string, maxLength: 2000 }
+        labels: { $ref: '#/components/schemas/Labels' }
+        archived: { type: boolean }
+        audit: { $ref: '#/components/schemas/Audit' }
+    ProjectCreate:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name: { $ref: '#/components/schemas/Name' }
+        description: { type: string, maxLength: 2000 }
+        labels: { $ref: '#/components/schemas/Labels' }
+        stages:
+          description: Initial stages in order. Defaults to dev, qa, prod; the last is the release-of-record stage.
+          type: array
+          minItems: 1
+          maxItems: 20
+          items: { $ref: '#/components/schemas/Name' }
+    ProjectUpdate:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        name: { $ref: '#/components/schemas/Name' }
+        description: { type: string, maxLength: 2000 }
+        labels: { $ref: '#/components/schemas/Labels' }
+        archived: { type: boolean }
+    ProjectPage:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/Project' }
+        nextCursor: { type: string }
+
+    Stage:
+      type: object
+      additionalProperties: false
+      required: [id, projectId, name, position, releaseOfRecord, archived]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        projectId: { $ref: '#/components/schemas/Id' }
+        name: { $ref: '#/components/schemas/Name' }
+        position: { type: integer, minimum: 0 }
+        releaseOfRecord:
+          type: boolean
+          description: The stage whose actual date counts as "released" for this project.
+        archived: { type: boolean }
+    StageCreate:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name: { $ref: '#/components/schemas/Name' }
+    StageUpdate:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        name: { $ref: '#/components/schemas/Name' }
+        archived: { type: boolean }
+        releaseOfRecord: { type: boolean, const: true, description: Moves the flag to this stage. }
+    StageRequirement:
+      type: string
+      enum: [mandatory, optional]
+    StageRules:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          maxItems: 20
+          items:
+            type: object
+            additionalProperties: false
+            required: [stageId, requirement]
+            properties:
+              stageId: { $ref: '#/components/schemas/Id' }
+              requirement: { $ref: '#/components/schemas/StageRequirement' }
+    StageState:
+      type: string
+      enum: [notPlanned, planned, released, skipped]
+    StageStatus:
+      type: object
+      additionalProperties: false
+      required: [stageId, stageName, requirement, state]
+      properties:
+        stageId: { $ref: '#/components/schemas/Id' }
+        stageName: { type: string }
+        requirement: { $ref: '#/components/schemas/StageRequirement' }
+        state: { $ref: '#/components/schemas/StageState' }
+        plannedDate: { type: string, format: date }
+        actualAt: { $ref: '#/components/schemas/Timestamp' }
+    StagingBoard:
+      type: object
+      additionalProperties: false
+      required: [projectId, stages, rows]
+      properties:
+        projectId: { $ref: '#/components/schemas/Id' }
+        stages:
+          type: array
+          items: { $ref: '#/components/schemas/Stage' }
+        rows:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [serviceId, serviceName, cells]
+            properties:
+              serviceId: { $ref: '#/components/schemas/Id' }
+              serviceName: { type: string }
+              cells:
+                type: array
+                description: One per stage, in stage order.
+                items:
+                  type: object
+                  additionalProperties: false
+                  required: [stageId, requirement]
+                  properties:
+                    stageId: { $ref: '#/components/schemas/Id' }
+                    requirement: { $ref: '#/components/schemas/StageRequirement' }
+                    latestReleased:
+                      description: Newest version released to this stage, if any.
+                      type: object
+                      additionalProperties: false
+                      required: [serviceVersionId, version, actualAt]
+                      properties:
+                        serviceVersionId: { $ref: '#/components/schemas/Id' }
+                        version: { $ref: '#/components/schemas/VersionString' }
+                        actualAt: { $ref: '#/components/schemas/Timestamp' }
+                    nextPlanned:
+                      description: Earliest planned, not yet released version for this stage, if any.
+                      type: object
+                      additionalProperties: false
+                      required: [serviceVersionId, version, plannedDate]
+                      properties:
+                        serviceVersionId: { $ref: '#/components/schemas/Id' }
+                        version: { $ref: '#/components/schemas/VersionString' }
+                        plannedDate: { type: string, format: date }
+        nextCursor: { type: string }
+
+    StageEventKind:
+      type: string
+      enum: [planned, released, skipped]
+    StageEventCreate:
+      type: object
+      additionalProperties: false
+      required: [stageId, kind]
+      description: |
+        `planned` needs `plannedDate`. `released` takes `actualAt` (defaults to the server time).
+        `skipped` needs `reason` and an optional stage. `supersedes` corrects an earlier event and needs `reason`.
+      properties:
+        stageId: { $ref: '#/components/schemas/Id' }
+        kind: { $ref: '#/components/schemas/StageEventKind' }
+        plannedDate: { type: string, format: date }
+        actualAt: { $ref: '#/components/schemas/Timestamp' }
+        reason: { type: string, maxLength: 1000 }
+        supersedes: { $ref: '#/components/schemas/Id' }
+    StageEvent:
+      type: object
+      additionalProperties: false
+      required: [id, serviceVersionId, stageId, kind, recordedAt, recordedBy, source]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        serviceVersionId: { $ref: '#/components/schemas/Id' }
+        stageId: { $ref: '#/components/schemas/Id' }
+        kind: { $ref: '#/components/schemas/StageEventKind' }
+        plannedDate: { type: string, format: date }
+        actualAt: { $ref: '#/components/schemas/Timestamp' }
+        reason: { type: string }
+        supersedes: { $ref: '#/components/schemas/Id' }
+        supersededBy: { $ref: '#/components/schemas/Id' }
+        source: { type: string, enum: [ci, manual] }
+        recordedAt: { $ref: '#/components/schemas/Timestamp' }
+        recordedBy: { $ref: '#/components/schemas/Actor' }
+    StageEventPage:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/StageEvent' }
+        nextCursor: { type: string }
+
+    Service:
+      type: object
+      additionalProperties: false
+      required: [id, projectId, name, tags, archived, audit]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        projectId: { $ref: '#/components/schemas/Id' }
+        name: { $ref: '#/components/schemas/Name' }
+        description: { type: string, maxLength: 2000 }
+        purl:
+          description: Optional purl without version. Lets SBOM entries of other services resolve to this service.
+          allOf: [{ $ref: '#/components/schemas/Purl' }]
+        tags: { $ref: '#/components/schemas/Tags' }
+        latestVersion: { $ref: '#/components/schemas/VersionString' }
+        archived: { type: boolean }
+        audit: { $ref: '#/components/schemas/Audit' }
+    ServiceCreate:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name: { $ref: '#/components/schemas/Name' }
+        description: { type: string, maxLength: 2000 }
+        purl: { $ref: '#/components/schemas/Purl' }
+        tags: { $ref: '#/components/schemas/Tags' }
+    ServiceUpdate:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        description: { type: string, maxLength: 2000 }
+        purl: { $ref: '#/components/schemas/Purl' }
+        tags: { $ref: '#/components/schemas/Tags' }
+        archived: { type: boolean }
+    ServicePage:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/Service' }
+        nextCursor: { type: string }
+
+    ServiceVersion:
+      type: object
+      additionalProperties: false
+      required: [id, serviceId, projectId, version, tags, stages, audit]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        serviceId: { $ref: '#/components/schemas/Id' }
+        serviceName: { type: string }
+        projectId: { $ref: '#/components/schemas/Id' }
+        version: { $ref: '#/components/schemas/VersionString' }
+        releaseNotes: { $ref: '#/components/schemas/Markdown' }
+        tags: { $ref: '#/components/schemas/Tags' }
+        stages:
+          type: array
+          description: Current status per active stage, in stage order.
+          items: { $ref: '#/components/schemas/StageStatus' }
+        currentSbomId: { $ref: '#/components/schemas/Id' }
+        audit: { $ref: '#/components/schemas/Audit' }
+    ServiceVersionPut:
+      type: object
+      additionalProperties: false
+      properties:
+        releaseNotes: { $ref: '#/components/schemas/Markdown' }
+        tags: { $ref: '#/components/schemas/Tags' }
+    ServiceVersionPage:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/ServiceVersion' }
+        nextCursor: { type: string }
+
+    ServiceVersionRef:
+      type: object
+      additionalProperties: false
+      required: [kind, serviceVersionId, serviceId, serviceName, projectId, version]
+      properties:
+        kind: { type: string, const: serviceVersion }
+        serviceVersionId: { $ref: '#/components/schemas/Id' }
+        serviceId: { $ref: '#/components/schemas/Id' }
+        serviceName: { type: string }
+        projectId: { $ref: '#/components/schemas/Id' }
+        version: { $ref: '#/components/schemas/VersionString' }
+    PackageRef:
+      type: object
+      additionalProperties: false
+      required: [kind, packageId, purl, name]
+      properties:
+        kind: { type: string, const: package }
+        packageId: { $ref: '#/components/schemas/Id' }
+        purl: { $ref: '#/components/schemas/Purl' }
+        name: { type: string }
+        version: { type: string }
+    Dependency:
+      type: object
+      additionalProperties: false
+      required: [id, serviceVersionId, target, source, audit]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        serviceVersionId: { $ref: '#/components/schemas/Id' }
+        target:
+          oneOf:
+            - $ref: '#/components/schemas/ServiceVersionRef'
+            - $ref: '#/components/schemas/PackageRef'
+          discriminator:
+            propertyName: kind
+        source: { type: string, enum: [manual, sbom] }
+        sbomId: { $ref: '#/components/schemas/Id' }
+        hasChildren:
+          type: boolean
+          description: True if the target has dependencies of its own. Lets the tree view show an expand control.
+        audit: { $ref: '#/components/schemas/Audit' }
+    DependencyCreate:
+      type: object
+      additionalProperties: false
+      required: [target]
+      properties:
+        target:
+          oneOf:
+            - type: object
+              additionalProperties: false
+              required: [kind, serviceVersionId]
+              properties:
+                kind: { type: string, const: serviceVersion }
+                serviceVersionId: { $ref: '#/components/schemas/Id' }
+            - type: object
+              additionalProperties: false
+              required: [kind, purl]
+              properties:
+                kind: { type: string, const: package }
+                purl:
+                  description: Must include a version.
+                  allOf: [{ $ref: '#/components/schemas/Purl' }]
+    DependencyPage:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/Dependency' }
+        nextCursor: { type: string }
+    DependencyGraph:
+      type: object
+      additionalProperties: false
+      required: [rootId, nodes, edges, truncated, depth]
+      properties:
+        rootId: { type: string, description: Node ID of the requested service version. }
+        depth: { type: integer }
+        truncated: { type: boolean, description: True if depth or maxNodes cut the graph. }
+        nodes:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, kind, label]
+            properties:
+              id: { type: string, description: Unique within this response. }
+              kind: { type: string, enum: [serviceVersion, package] }
+              label: { type: string }
+              version: { type: string }
+              purl: { $ref: '#/components/schemas/Purl' }
+              serviceVersionId: { $ref: '#/components/schemas/Id' }
+              packageId: { $ref: '#/components/schemas/Id' }
+              unresolved:
+                type: boolean
+                description: A package whose purl looks like an internal service but matches no registered service.
+        edges:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [from, to]
+            properties:
+              from: { type: string }
+              to: { type: string }
+
+    Sbom:
+      type: object
+      additionalProperties: false
+      required: [id, serviceVersionId, format, sha256, sizeBytes, status, current, uploadedAt, uploadedBy]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        serviceVersionId: { $ref: '#/components/schemas/Id' }
+        format: { type: string, enum: [cyclonedx, spdx] }
+        specVersion: { type: string, examples: ['1.6', '2.3'] }
+        sha256: { type: string, pattern: '^[a-f0-9]{64}$' }
+        sizeBytes: { type: integer, minimum: 0 }
+        status: { type: string, enum: [pending, parsed, failed] }
+        componentCount: { type: integer, minimum: 0 }
+        error:
+          description: Set when status is failed.
+          $ref: '#/components/schemas/Problem'
+        current: { type: boolean, description: The revision used for this version's SBOM dependencies. }
+        uploadedAt: { $ref: '#/components/schemas/Timestamp' }
+        uploadedBy: { $ref: '#/components/schemas/Actor' }
+    SbomPage:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/Sbom' }
+        nextCursor: { type: string }
+
+    Package:
+      type: object
+      additionalProperties: false
+      required: [id, purl, type, name, tags, dependentCount]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        purl: { $ref: '#/components/schemas/Purl' }
+        type: { type: string }
+        namespace: { type: string }
+        name: { type: string }
+        version: { type: string }
+        licenses:
+          type: array
+          description: SPDX license expressions as declared in the SBOMs. Shown, not evaluated.
+          items: { type: string }
+        tags: { $ref: '#/components/schemas/Tags' }
+        dependentCount: { type: integer, minimum: 0, description: Number of service versions that contain it directly. }
+    PackagePage:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/Package' }
+        nextCursor: { type: string }
+    Dependent:
+      type: object
+      additionalProperties: false
+      required: [serviceVersion, projectName, direct, stages]
+      properties:
+        serviceVersion: { $ref: '#/components/schemas/ServiceVersionRef' }
+        projectName: { type: string }
+        direct: { type: boolean }
+        path:
+          type: array
+          description: For transitive dependents, one path of node labels from the service version to the package.
+          maxItems: 10
+          items: { type: string }
+        stages:
+          type: array
+          items: { $ref: '#/components/schemas/StageStatus' }
+    DependentPage:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/Dependent' }
+        nextCursor: { type: string }
+
+    ScheduleEntry:
+      type: object
+      additionalProperties: false
+      required: [serviceVersionId, serviceId, serviceName, projectId, projectName, version, stageId, stageName, state]
+      properties:
+        serviceVersionId: { $ref: '#/components/schemas/Id' }
+        serviceId: { $ref: '#/components/schemas/Id' }
+        serviceName: { type: string }
+        projectId: { $ref: '#/components/schemas/Id' }
+        projectName: { type: string }
+        version: { $ref: '#/components/schemas/VersionString' }
+        stageId: { $ref: '#/components/schemas/Id' }
+        stageName: { type: string }
+        releaseOfRecord: { type: boolean }
+        state: { $ref: '#/components/schemas/StageState' }
+        plannedDate: { type: string, format: date }
+        actualAt: { $ref: '#/components/schemas/Timestamp' }
+        late:
+          type: boolean
+          description: Planned date has passed and the stage is not released, or it was released after the planned date.
+    SchedulePage:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/ScheduleEntry' }
+        nextCursor: { type: string }
+
+    ApiKey:
+      type: object
+      additionalProperties: false
+      required: [id, name, role, prefix, createdAt, createdBy]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        name: { $ref: '#/components/schemas/Name' }
+        role: { type: string, enum: [user, viewer] }
+        prefix: { type: string, description: First characters of the key, to recognize it. }
+        createdAt: { $ref: '#/components/schemas/Timestamp' }
+        createdBy: { $ref: '#/components/schemas/Actor' }
+        expiresAt: { $ref: '#/components/schemas/Timestamp' }
+        lastUsedAt: { $ref: '#/components/schemas/Timestamp' }
+        revokedAt: { $ref: '#/components/schemas/Timestamp' }
+    ApiKeyCreate:
+      type: object
+      additionalProperties: false
+      required: [name, expiresAt]
+      properties:
+        name: { $ref: '#/components/schemas/Name' }
+        role:
+          description: Defaults to the caller's role. Cannot be higher.
+          type: string
+          enum: [user, viewer]
+        expiresAt:
+          description: At most 365 days ahead.
+          allOf: [{ $ref: '#/components/schemas/Timestamp' }]
+    ApiKeyCreated:
+      type: object
+      additionalProperties: false
+      required: [apiKey, secret]
+      properties:
+        apiKey: { $ref: '#/components/schemas/ApiKey' }
+        secret: { type: string, description: The full key. Returned only in this response. }
+    ApiKeyPage:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/ApiKey' }
+        nextCursor: { type: string }

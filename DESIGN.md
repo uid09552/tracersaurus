@@ -14,7 +14,7 @@ This file defines how the Tracersaurus UI looks and behaves. It is about the use
 ## Layout
 
 * App shell: top app bar with tenant name, project switcher and user menu. A navigation rail on desktop and a drawer on narrow screens.
-* Pages: Projects, Project overview, Releases, Release detail, Calendar, Dependency graph, Services, Settings (stages, members).
+* Pages: Projects, Project overview, Releases, Release detail, Calendar, Dependency graph, Services, Settings. Settings has two parts: project settings (stages, stage rules) and personal settings (profile, API keys).
 * Breakpoints follow Material window size classes: compact, medium, expanded. Every screen works on compact width.
 
 ## Component choices
@@ -34,6 +34,9 @@ This file defines how the Tracersaurus UI looks and behaves. It is about the use
 
 ## Behavior rules
 
+* **Roles:** a `viewer` sees no create, edit or delete controls. Controls are hidden, not just disabled, except where a disabled control with a tooltip explains why. The server still enforces the role.
+* **Dev mode:** when `/me` reports `devMode`, a permanent, non-dismissible banner says "Dev mode: authorization is disabled" on every page.
+* **API keys (personal settings):** a table of my keys (name, prefix, role, expiry, last used), a create dialog (name, role limited to my role, expiry), and a one-time secret view with a copy button and a warning that it cannot be shown again. Revoking asks for confirmation.
 * Every screen has loading, empty, error and partial-data states. The error state shows the `traceId` from the API problem response.
 * Dates: show planned and actual separately, in the user's locale, with the time zone on hover. Never show a date without saying which stage it belongs to.
 * Truncated graph or list responses say so ("Showing 5,000 of more nodes") and offer a narrower view.

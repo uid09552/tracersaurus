@@ -1,327 +1,139 @@
 # Architecture guardrails
 
-System architecture, frameworks and engineering rules for the Rust backend. Applies to all crates, binaries, tests, build scripts, migrations, CI configuration and dependency changes. Product-specific rules for security, the API and the UI are in [security.md](security.md), [api-guidelines.md](api-guidelines.md) and [DESIGN.md](../../DESIGN.md).
+Rules for the Rust backend and its delivery. Also: [security.md](security.md), [api-guidelines.md](api-guidelines.md), [DESIGN.md](../../DESIGN.md). MUST is hard; SHOULD is the default (deviate with a reason). A hard rule changes only through an approved ADR. Changing this file needs approval (G7). On a conflict between a requirement and a guardrail, stop and describe it.
 
-**Rule language.** MUST and MUST NOT are hard constraints. SHOULD and SHOULD NOT are defaults; a deviation needs a stated reason. MAY is optional. A hard constraint changes only through a human-approved architecture decision record (ADR). Changing this file needs human approval (guardrail G7).
+## 1. Agent rules
 
-If a requirement conflicts with a guardrail, stop and describe the conflict. Do not guess which rule wins.
+Before coding: read `README.md`, `AGENTS.md`, `ARCHITECTURE.md` and the touched crates; reuse existing patterns and dependencies; identify affected crates, APIs, persistence, trust boundaries and migrations; keep the change minimal. MUST NOT: silently change an architecture decision, API, wire format, schema or security boundary; add a dependency, feature, binary, service, worker or integration without saying why; add a competing library in an unrelated change; hide errors or weaken tests, validation or CI; claim an unrun check passed.
 
-## 1. Agent operating rules
+## 2. Technology baseline
 
-Before changing code, the agent MUST:
+Existing choices win unless an ADR changes them. One library per concern.
 
-1. Read `README.md`, `AGENTS.md`, `ARCHITECTURE.md`, the workspace `Cargo.toml` and the documentation of the crates it touches (where these exist).
-2. Inspect existing code and tests before proposing a new abstraction or dependency.
-3. Reuse existing patterns and approved dependencies. One library per concern.
-4. Identify affected crates, public APIs, persistence model, network boundaries, security impact and migration impact.
-5. Keep the change minimal and scoped to the requested behavior.
-6. Run the formatting, lint, test, migration and dependency checks before declaring the task done.
-
-The agent MUST NOT:
-
-* Silently change an architectural decision, public API contract, wire format, database schema or security boundary.
-* Add a dependency, feature, binary, service, background worker or external integration without saying why.
-* Replace a library or add a competing framework as part of an unrelated change.
-* Hide errors, weaken validation, disable tests or loosen CI checks to get a change through.
-* Claim a check passed unless it ran it.
-
-## 2. Approved technology baseline
-
-Existing repository choices win unless an approved ADR changes them.
-
-| Concern | Approved default | Rule |
+| Concern | Default | Note |
 | --- | --- | --- |
-| Toolchain | Stable Rust, pinned in `rust-toolchain.toml` | No nightly without approval. |
-| Async runtime | `tokio` | One runtime. Do not mix. |
-| HTTP server | `axum` | Tower middleware and typed extractors. Thin handlers. |
-| HTTP middleware | `tower`, `tower-http` | Timeouts, tracing, request limits and CORS in one place. |
-| CLI (admin, migrations, tooling) | `clap` with derive | Parse in the CLI layer. No business logic in command handlers. |
-| Serialization | `serde`, `serde_json` | Explicit API DTOs. Never serialize persistence models directly. |
-| PostgreSQL | `diesel` + `diesel-async` | Query DSL by default. Raw SQL only in the cases listed in section 6. |
-| Connection pool | One `diesel-async` pool integration (for example `bb8`) | Bounded size and timeouts. |
-| Migrations | `diesel_migrations` | Versioned and committed. Never change production schema by hand. |
-| Input validation | `garde` at the boundary, domain newtypes for invariants | Validate untrusted input before business logic. |
-| Errors | `thiserror` | Typed errors in libraries and domain. Map at the boundary. |
-| Process-level context | `anyhow` only in binaries | Never expose `anyhow::Error` from a reusable library API. |
-| Configuration | `config` or the existing configuration layer | Typed, explicit defaults, fail fast. |
-| Logging and tracing | `tracing`, `tracing-subscriber`, OTLP export | Structured logs. No secrets. |
-| IDs | `uuid` | Domain or application services own ID creation, not handlers. |
-| Time | `time` (or the existing crate) | UTC internally. No naive timestamps. |
-| OpenAPI | `utoipa`, checked against the approved `api/openapi.yaml` | See [api-guidelines.md](api-guidelines.md). |
-| SBOM parsing | A maintained CycloneDX and SPDX crate, chosen by ADR | Verify version support first. Do not assume full support. |
-| Package URLs | `packageurl` | Normalized purl is the SBOM component key. |
-| Tests | Built-in harness, `rstest` only where it clearly helps | Focused unit and integration tests. |
-| Dependency policy | `cargo-deny` | Licenses, advisories, sources, duplicates in CI. |
-| UI | Angular with Angular Material | See [DESIGN.md](../../DESIGN.md). |
-| Packaging | Docker images, Helm chart, Kubernetes | See section 9. |
+| Toolchain | Stable Rust pinned in `rust-toolchain.toml` | No nightly. |
+| Runtime, HTTP | `tokio`, `axum`, `tower`, `tower-http` | Timeouts, tracing, limits, CORS in one place. |
+| CLI | `clap` derive | Parsing only. |
+| Serialization | `serde`, `serde_json` | Explicit DTOs, never persistence models. |
+| PostgreSQL | `diesel`, `diesel-async`, one pool (`bb8`), `diesel_migrations` | Raw SQL per section 5. ADR (j) may switch to `sqlx`. |
+| Validation, errors | `garde` and domain newtypes; `thiserror` (`anyhow` only in binaries) | No `anyhow::Error` from libraries. |
+| Config, logs | `config`; `tracing` with OTLP | Typed, fail fast; no secrets in logs. |
+| IDs, time | `uuid`, `time` | Domain or application creates IDs. UTC only. |
+| OpenAPI | `utoipa`, checked against `api/openapi.yaml` | See [api-guidelines.md](api-guidelines.md). |
+| SBOM, purl | CycloneDX and SPDX crate (ADR), `packageurl` | Verify version support first. |
+| MCP, JWT | A Rust MCP SDK such as `rmcp`; `jsonwebtoken` or equivalent (both by ADR) | MCP: own crate, `/mcp`, use cases only. JWT: asymmetric only. |
+| Tests | Built-in harness; `cucumber` for BDD (ADR m); `rstest` only if clearly useful | See section 8. |
+| Dependency policy | `cargo-deny` | Section 7. |
+| UI, delivery | Angular with Angular Material; Docker, Helm, Kubernetes, APISIX gateway | [DESIGN.md](../../DESIGN.md); section 6. |
 
-### Dependency selection
+**New dependency:** justify in the change: purpose, why existing crates fall short, license, maintenance and MSRV, advisories, features and transitive footprint, alternatives. No wildcard versions, Git dependencies, unmaintained crates or out-of-workspace path dependencies without approval. Commit `Cargo.lock`. Disable default features where practical.
 
-* Prefer mature, maintained crates with clear ownership, documentation and a compatible license.
-* Check maintenance status, recent releases, Rust version requirements, transitive footprint and known advisories.
-* Prefer fewer dependencies over convenience wrappers.
-* No wildcard (`*`) versions. No Git dependencies, unmaintained crates or path dependencies outside the workspace without approval.
-* Use compatible version requirements. Commit `Cargo.lock` for deployable binaries.
-* Disable default features where practical and enable only what is needed.
-* Every new direct dependency MUST be justified in the change description and reviewed for license and security impact. Report: name and purpose, why existing crates do not suffice, license expression, maintenance and MSRV, known advisories, enabled features and notable transitive crates, alternatives considered.
+## 3. Layout and dependency direction
 
-## 3. Workspace and layout
-
-Separate domain logic, application use cases, adapters and entry points. Adapt names to the repository. Do not create empty layers. A small service MAY use modules in one crate instead of several crates.
+No empty layers; a small service MAY use modules instead of crates.
 
 ```text
-.
-├── backend/                   # Rust workspace. Builds and tests on its own.
-│   ├── Cargo.toml             # workspace and shared dependency policy
-│   ├── Cargo.lock             # committed (binaries)
-│   ├── rust-toolchain.toml
-│   ├── rustfmt.toml  clippy.toml
-│   ├── deny.toml              # licenses, advisories, bans, sources
-│   ├── Makefile               # backend gate (`make -C backend verify`)
-│   ├── migrations/<timestamp>_<name>/{up.sql,down.sql}
-│   ├── crates/{domain,application,infrastructure,api}/
-│   └── apps/{service,worker}/ # composition roots
-├── frontend/                  # Angular app (Angular Material). Builds and tests on its own.
-│   ├── package.json  package-lock.json  angular.json
-│   ├── proxy.conf.json        # dev server forwards /api to the backend
-│   └── src/
-├── api/openapi.yaml           # approved contract, shared by both (guardrail G1)
-├── docs/{decisions,designs,guardrails,requirements}/
-├── deploy/helm/               # chart
-├── tests/golden/              # golden dataset (guardrail G2)
-├── Makefile                   # root: build, run, release, verify both
-├── README.md AGENTS.md CLAUDE.md ARCHITECTURE.md SECURITY.md DESIGN.md LICENSE
+backend/   Cargo.toml Cargo.lock rust-toolchain.toml rustfmt.toml clippy.toml deny.toml Makefile Dockerfile
+           migrations/<timestamp>_<name>/{up.sql,down.sql}
+           crates/{domain,application,infrastructure,api,mcp}/   apps/{service,worker}/
+frontend/  Angular app (package.json angular.json proxy.conf.json Dockerfile src/)
+api/       openapi.yaml, mcp-tools.json          deploy/{helm,apisix,compose}/
+docs/      {decisions,designs,guardrails,requirements,guides}/   tests/golden/
 ```
 
-**Separation rule.** `backend/` and `frontend/` never import from each other. They share only the contract in `api/`. The Angular API client is generated from `api/openapi.yaml`, and the backend is checked against the same file. Neither folder reads files outside itself, except `api/`.
-
-### Dependency direction
+`backend/` and `frontend/` never import from each other and share only `api/`. The Angular client is generated from the spec; the backend is checked against it.
 
 ```text
-   REST adapter (api)      CLI adapter
-              \              /
-               Application
-                    |
-                 Domain
-                    ^
-                    |
-             Infrastructure
-        (database, SBOM parsers, work-item clients)
+ REST (api)   MCP (mcp)   CLI        adapters
+        \         |        /
+         Application                 use cases, ports
+              |
+           Domain                    no framework dependencies
+              ^
+        Infrastructure               database, SBOM parsers, work-item clients
 ```
 
-* `domain` MUST NOT depend on axum, tokio, diesel, clap or infrastructure.
-* `application` owns use cases and ports. It MUST NOT depend on HTTP or CLI types.
-* `infrastructure` implements ports and owns the database and external systems.
-* REST and CLI are adapters. They translate input to application calls and results to output.
-* `main.rs` is a composition root only: load configuration, initialize tracing, build dependencies, start.
-* No circular dependencies. If two crates need each other, change the boundary.
-* The graph query and the reverse lookup sit behind application ports, so their storage can change without changing callers.
+`domain` MUST NOT depend on axum, tokio, diesel, clap or infrastructure. `application` owns use cases and ports, no HTTP or CLI types. Adapters only translate. Authentication, the role check and the tenant wrapper run at the application boundary for every adapter. `main.rs` is a composition root. No circular dependencies. Graph and reverse-lookup queries sit behind ports.
 
-## 4. HTTP and async rules
+## 4. Code rules
 
-* Handlers are thin: extract, validate, call a use case, map the result.
-* Keep HTTP DTOs separate from domain entities and Diesel models.
-* Explicit status codes and a consistent error format (RFC 9457).
-* Set request body limits, connection limits, timeouts and graceful shutdown.
-* Authenticate and authorize centrally in middleware or extractors. Never rely on the client.
-* No synchronous locks or blocking file, database or network work on an async executor thread. `spawn_blocking` only for work that is genuinely blocking, not to hide an unsuitable library.
-* Bound concurrency and queues. Every spawned task has an owner, cancellation and shutdown behavior, and error handling. Do not detach tasks whose failure affects correctness.
-* No unbounded channels, request bodies or in-memory collections.
-* No `unwrap()` or `expect()` on request data, configuration, database results or other runtime values.
+* **HTTP and async:** thin handlers; separate HTTP, domain and persistence types; central auth; body, connection and time limits and graceful shutdown; no blocking work on async threads (`spawn_blocking` only when truly blocking); bound concurrency and queues; every task has an owner, cancellation and error handling; no unbounded channels, bodies or collections.
+* **CLI:** calls use cases, never Diesel; non-zero exit on failure; data on stdout, diagnostics on stderr; no prompts in automation; never print secrets.
+* **Validation:** all input is untrusted (HTTP, CLI, config, database rows, SBOM files). Validate at the boundary with `garde`, then build domain newtypes (`TenantId`, `ReleaseVersion`, `StageId`, `Purl`). Validation never decides authorization. Normalize only where the domain says so. No silent truncation or defaulting.
+* **Errors and logs:** typed errors with stable codes at the boundary, none swallowed. Spans carry `trace_id`, `tenant_id` and `route` template. Never log tokens, keys, authorization headers, SBOM contents or full bodies. Metrics: rate, errors, latency, pool saturation, job queue, dependency failures, labelled by route template. `/healthz` is liveness; `/readyz` checks the database and migrations.
+* **Rust style:** `cargo fmt`; `cargo clippy -D warnings`. No `unwrap`, `expect`, `panic!`, `todo!` or `unimplemented!` in production paths. Explicit types, small functions, borrow before clone, avoid `Arc<Mutex<_>>`. Enums for finite states with exhaustive `match`. Option structs instead of several booleans. No `utils` dumps. No global lint suppression; scope and explain any `allow` (G6). `unsafe` needs an ADR, a safety note and tests.
 
-## 5. CLI rules
+## 5. PostgreSQL rules
 
-* `clap` derive. Commands call application use cases. They never implement business rules or touch Diesel directly.
-* Parse, validate, execute and output are separate steps.
-* Non-zero exit codes on failure. Machine-readable output on stdout, diagnostics on stderr.
-* `--help` documents defaults and environment overrides. No interactive prompts in automation paths.
-* Never print credentials, tokens, keys or sensitive configuration.
+* Diesel is the only query layer unless an ADR allows another. Short explicit transactions; no remote calls inside one. Parameterized queries only.
+* **Raw SQL (`sql_query`) only for** setting the tenant (`set_config` with a bind parameter) and recursive graph queries, each in one reviewed module.
+* Every tenant table has `tenant_id`, row-level security and `FORCE ROW LEVEL SECURITY` ([security.md](security.md)). One wrapper opens the transaction and sets the tenant; no tenant query runs outside it.
+* Constraints (`NOT NULL`, `UNIQUE`, foreign keys, `CHECK`) enforce invariants in the database. Indexes come from query plans; the reverse-lookup and edge indexes are needed from the start. Paginate every collection. Test isolation and concurrency for critical operations (two CI writes for one release). Treat pool exhaustion, timeouts and lost connections as normal. Never leak SQL errors.
+* **Migrations:** versioned, committed with the code, approved as schema changes. `down.sql` where feasible, else a recovery plan. Expand and contract: no rename, drop or retype that breaks the deployed version, and N-1 MUST run on the N schema (CI test). Never edit an applied migration. Run as a Helm pre-upgrade Job with a lock, never at startup. Test on an empty database and a representative previous schema. No secrets or environment data.
 
-## 6. PostgreSQL and Diesel rules
+## 6. Configuration, operations, deployment
 
-* Diesel is the only ORM and query builder unless an ADR allows another.
-* `diesel-async` on async paths. No synchronous Diesel on tokio worker threads.
-* Models and schema code live in infrastructure.
-* Explicit transactions for multi-step atomic work. Keep them short. No remote calls while a transaction is open.
-* Parameterized expressions only. Never concatenate untrusted input into SQL.
-* Raw SQL (`sql_query`) is allowed only for: setting the tenant on a transaction (`set_config` with a bind parameter), and recursive graph queries. Both use bind parameters and live in one reviewed module each. Anything else needs a stated reason.
-* Every tenant table has `tenant_id`, row-level security and `FORCE ROW LEVEL SECURITY` (see [security.md](security.md)). A single wrapper opens a transaction and sets the tenant. No code path may run a tenant query outside it.
-* Add indexes from query patterns and measurements, not speculation. Required from the start: the reverse lookup (package version to release) and graph edge indexes.
-* Use constraints (`NOT NULL`, `UNIQUE`, foreign keys, `CHECK`) to enforce invariants in the database as well.
-* Paginate every collection. No unbounded reads.
-* Define and test isolation and concurrency behavior for critical operations (for example, two CI writes for the same release).
-* Treat pool exhaustion, timeouts, connection loss and shutdown as normal operational failures.
-* Never leak SQL errors, schema names or database details to clients.
+Typed configuration validated at startup (flags, environment, file, defaults); no insecure production defaults. Explicit limits for connections, sizes, timeouts, retries and concurrency; retries are bounded, back off, and apply only to idempotent work. Graceful shutdown drains within a deadline; startup and shutdown are logged. Background work needs a lifecycle and failure behavior; SBOM parsing and work-item refresh run in the `worker` binary from a Postgres queue (`FOR UPDATE SKIP LOCKED`), not in API pods.
 
-### Migrations
+Containers: multi-stage builds, minimal non-root images with pinned digests, no secrets in layers, never `--dev-mode`. Helm: non-root, read-only root filesystem, resource limits, probes, network policies (backend reachable only from the gateway), Kubernetes Secrets. The gateway (APISIX) terminates TLS, routes, rate limits and may pre-validate JWTs; the backend always validates again and never trusts identity headers from the gateway. CI: `helm lint`, `kubeconform`, kind install, upgrade and rollback. Backups with a tested restore and stated RPO and RTO.
 
-* Every schema change has a versioned migration committed with the code change, and needs approval as a behavior or schema change.
-* Deterministic, reviewed, safe for the deployment model. Provide `down.sql` where feasible. Where rollback is unsafe, document why and the recovery plan.
-* Expand and contract for rolling deployments. No rename, drop or type change that breaks the version currently deployed without a rollout plan. Version N-1 of the application MUST run against the N schema (tested in CI).
-* Never edit a migration that may already have been applied. Add a new one.
-* Migrations run as a Helm pre-upgrade Job with a lock against concurrent runs. Never run destructive migrations as a side effect of application startup.
-* Test on an empty database and, for non-trivial changes, on a representative previous schema with data.
-* No secrets or environment-specific data in migrations.
+## 7. Dependencies, licenses
 
-## 7. Input validation and domain modelling
+Allow-list only (confirm with legal): MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, Zlib, Unicode-3.0, CC0-1.0. No copyleft (GPL, AGPL, LGPL), source-available, proprietary or field-of-use licenses, nor missing or ambiguous license metadata, without legal and architecture approval. Check the declared SPDX expression. `backend/deny.toml` enforces this (yanked and wildcard dependencies denied, unknown registries and Git sources denied, duplicate versions warn). An exception names the crate, version, license, reason and approver. Also run `cargo audit` and `npm audit`.
 
-* All external input is untrusted: HTTP, CLI, configuration, database records, files (SBOMs), messages.
-* Validate at the boundary before use cases run. `garde` for declarative DTO checks (length, range, format, nesting).
-* Domain newtypes with constructors for invariants that must hold afterward (for example `TenantId`, `ReleaseVersion`, `StageId`, `Purl`).
-* Validation annotations alone never decide authorization. A valid ID may still point to a missing or foreign resource.
-* Validate syntax and meaning. Normalize only where the domain contract defines it (version equality, purl normalization). No silent truncation, coercion or defaulting.
-* Validation errors are actionable and reveal no secrets or internals.
+## 8. Testing
 
-## 8. Errors and observability
+Every behavior change has tests at the right level: unit (rules, version ordering, purl normalization, errors); integration (use cases, row-level security, key queries); API (contract, authn and authz, malformed input); migration (empty, upgrade); failure paths (timeouts, database down, bad config); security (cross-tenant, token abuse, hostile SBOMs, redaction); property (forward and reverse lookups agree, ingest idempotent); golden (`tests/golden/`); performance (10x scale, latency limits). Deterministic, isolated, no public internet (stub work-item servers), disposable databases. Never pass by weakening assertions. Test behavior, not private details.
 
-* `thiserror` for typed errors in domain, application and libraries. Stable error codes at the boundary. No strings as control flow.
-* Do not swallow errors. If one is ignored on purpose, say why and emit telemetry where useful.
-* `tracing` events and spans with request and trace IDs. Required fields on request spans: `trace_id`, `tenant_id`, `route` (the template, not the raw path).
-* Logs MUST NOT contain passwords, tokens, authorization headers, keys, SBOM contents or unredacted secrets. No full request bodies by default.
-* Levels: `error` for failed operations needing attention, `warn` for unexpected but handled, `info` for lifecycle and business events, `debug` and `trace` for diagnostics.
-* Metrics cover request rate, error rate, latency, pool saturation, job queue health and dependency failures. Label by route template, never by tenant-supplied values.
-* `/healthz` (liveness) and `/readyz` (database reachable, migrations applied) are separate.
+### Test-first: TDD and BDD (G10)
 
-## 9. Configuration, operations and deployment
+* **TDD by default** for domain logic, use cases, parsers, queries, API behavior and every bug fix: write the test, see it fail for the right reason, write the least code to pass, refactor green. A bug fix starts with a failing regression test.
+* **BDD for user-visible behavior:** Given/When/Then scenarios in `docs/requirements/features/*.feature`, tagged with the requirement ID (for example `@REQ-STAGE-012`). A person approves the scenarios (G2). Agents write step definitions and code, and never edit a scenario to make it pass. Backend scenarios drive the real application through REST (a subset through MCP) on a disposable database; UI scenarios are Playwright tests with the same IDs. Tooling per ADR (m).
+* **Efficient:** many fast unit tests, fewer scenarios (one per rule, not per field, at API level where possible), few UI end-to-end tests. No tests that restate the implementation or mock everything.
+* **Exempt** (say so in the report): scaffolding, configuration, Dockerfiles, Helm and gateway files (lint and kind tests instead), styling-only UI, generated code, refactors covered by tests, spikes (discard or test before merge).
+* **Evidence:** the completion report names the failing run before the code and the passing run after. **CI:** every requirement ID has a scenario and every scenario an ID; no ignored, skipped or `@wip` scenarios on main. Optional later: mutation testing of the domain crate (`cargo-mutants`).
 
-* Configuration is typed, validated at startup and fails fast on missing or invalid values. Precedence: CLI flags, environment, config file, defaults.
-* No insecure defaults in production.
-* Explicit limits for connections, request sizes, timeouts, retries and concurrency.
-* Retries are bounded, use backoff, and only apply to idempotent operations or ones protected by an idempotency key.
-* Graceful shutdown: stop accepting work, drain or cancel in-flight work within a deadline, close resources. Startup and shutdown are logged.
-* A background loop needs a defined lifecycle, schedule, failure behavior and shutdown. SBOM parsing and work-item refresh run in the `worker` binary from a Postgres job queue (`FOR UPDATE SKIP LOCKED`), not in the API pods.
-* Helm chart: non-root user, read-only root filesystem, resource requests and limits, probes, network policies, secrets from Kubernetes Secrets. Checks in CI: `helm lint`, `kubeconform`, and an install, upgrade and rollback test on a kind cluster.
-* Backups and a tested restore for Postgres, with stated RPO and RTO.
+## 9. Architecture decisions
 
-## 10. Dependency, license and source policy
+An ADR in `docs/decisions/` comes first for: a new or replaced framework or persistence technology (including a graph database); crate boundaries or dependency direction; a new protocol, external service, gateway or trust boundary; authentication, authorization, cryptography, secrets or the tenant model; migration or deployment strategy; a non-allow-listed license or source; `unsafe` or a new runtime. It holds context, decision, alternatives, consequences, security and operational impact, and rollout. Never write an ADR to justify unapproved work; present options and wait.
 
-The default is allow-list only. A dependency with an unknown or unapproved license is rejected.
+## 10. Required files and CI gate
 
-Initial allow-list (confirm with legal): MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, Zlib, Unicode-3.0, CC0-1.0.
+`AGENTS.md`, `CLAUDE.md`, `ARCHITECTURE.md`, `DESIGN.md`, `SECURITY.md`, `backend/{deny.toml,rust-toolchain.toml,rustfmt.toml,Cargo.toml,Cargo.lock,migrations/}`, `docs/decisions/`, a CI pipeline.
 
-Without explicit legal and architecture approval, MUST NOT introduce: GPL, AGPL, LGPL and other copyleft licenses; source-available, proprietary, custom or field-of-use licenses; crates with missing, ambiguous or conflicting license metadata; dependencies whose license expression contains an unapproved license. Do not infer a license from a crate's name or badge. Check its declared SPDX expression and bundled notices. Do not delete license files shipped in dependency sources. The project keeps its own license and third-party notices.
+### CI gate
 
-`cargo-deny` runs in CI. Starting point for `deny.toml` (check against the pinned version):
-
-```toml
-[advisories]
-yanked = "deny"
-
-[licenses]
-version = 2
-confidence-threshold = 0.8
-allow = ["MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "Zlib", "Unicode-3.0", "CC0-1.0"]
-
-[bans]
-multiple-versions = "warn"
-wildcards = "deny"
-
-[sources]
-unknown-registry = "deny"
-unknown-git = "deny"
-```
-
-Do not add broad license exceptions to silence CI. Every exception names the crate, version constraint, license, reason and approver. Run `cargo audit` and `npm audit` as well.
-
-## 11. Rust coding standards
-
-* `cargo fmt --all -- --check` and `cargo clippy --workspace --all-targets --all-features -- -D warnings` (adapt features if `--all-features` is not a valid build).
-* No `unwrap()` or `expect()` in production paths. Tests and proven invariants may use them with clear intent.
-* No `panic!`, `todo!` or `unimplemented!` in production code.
-* Explicit types and small functions over clever abstractions. Borrow before cloning.
-* Avoid `Arc<Mutex<T>>` where ownership or message passing works.
-* Small public APIs. Document public types and functions.
-* Enums for finite state sets, not strings. Exhaustive `match` for domain states.
-* Named option structs instead of several boolean arguments.
-* Cohesive modules. No generic `utils` dumping grounds.
-* No macros unless they clearly cut repetition without hiding behavior.
-* No global lint suppression. Scope and explain any `allow` (and see guardrail G6).
-* Comments explain why, invariants and non-obvious constraints.
-* `unsafe` needs a written safety justification, minimal scope, focused tests and review, and an ADR.
-
-## 12. Testing
-
-Every behavior change includes tests at the right level.
-
-| Level | Covers |
-| --- | --- |
-| Unit | Domain rules, validation, version ordering, purl normalization, state transitions, error mapping |
-| Integration | Use cases and database adapters, row-level security, the three key queries |
-| API | Status codes, DTO contract against `api/openapi.yaml`, authn and authz, malformed requests |
-| Migration | Empty database, upgrade path, N-1 application on N schema |
-| Failure path | Timeouts, unavailable database, invalid configuration, cancellation |
-| Security | Cross-tenant access, token abuse, hostile SBOMs, secret redaction |
-| Property | Forward lookup and reverse lookup agree. Ingest is idempotent |
-| Golden | Fixture SBOMs and releases with expected answers in `tests/golden/` |
-| Performance | Generated data at 10x the stated scale with latency limits |
-
-* Deterministic and isolated. No public internet. Use stub servers for work-item systems.
-* Disposable databases or isolated schemas for database tests.
-* Never pass by weakening assertions or skipping cases. Add a regression test for each fixed bug.
-* Test behavior, not private implementation details.
-
-## 13. Architecture decisions and change control
-
-An ADR in `docs/decisions/` is required before:
-
-* adding or replacing a framework or persistence technology (including a graph database);
-* changing crate boundaries or dependency direction;
-* adding a network protocol, external service or trust boundary;
-* changing authentication, authorization, cryptography, secret handling or the tenant isolation model;
-* changing the migration or deployment strategy;
-* accepting a non-allow-listed license or a new dependency source;
-* introducing `unsafe` or a new runtime.
-
-An ADR contains context, decision, alternatives, consequences, security impact, operational impact and rollout plan. The agent MUST NOT write an ADR to justify an implementation that was not approved. If a task needs a decision, present the options and wait.
-
-## 14. Required repository files
-
-| File | Purpose |
-| --- | --- |
-| `AGENTS.md`, `CLAUDE.md` | Short, mandatory instructions for agents. Link here. |
-| `ARCHITECTURE.md` | System context, crate responsibilities, dependency direction, runtime flows |
-| `DESIGN.md` | UI design system |
-| `backend/deny.toml`, `backend/rust-toolchain.toml`, `backend/rustfmt.toml` | Dependency policy, toolchain pin, formatting |
-| `backend/Cargo.toml`, `backend/Cargo.lock` | Workspace, shared versions, lint policy; reproducible resolution |
-| `SECURITY.md` | Vulnerability reporting and security expectations |
-| `docs/decisions/` | Approved ADRs |
-| `backend/migrations/` | Versioned Diesel migrations |
-| CI pipeline | Runs the gate below |
-
-### CI gate (`make verify` at the repo root runs the same commands)
+`make verify` at the repo root runs the same checks as CI.
 
 ```text
-# backend/ (make -C backend verify)
-cargo fmt --all -- --check
-cargo check --workspace --all-targets
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace            # database tests need a disposable PostgreSQL
-cargo deny check
-cargo audit                       # to add
-# frontend/ (make verify-frontend)
-npm ci
-npm run format:check              # lint rules to add (ESLint, UI library ban)
-npm run test:ci
-ng build --configuration production
-npm audit --omit=dev --audit-level=high   # blocks on shipped dependencies
-npm audit                         # build-tooling advisories: warning, review required
-# shared
-spectral lint api/openapi.yaml    # to add; plus drift check against utoipa output and oasdiff
-helm lint deploy/helm && kubeconform      # to add
+backend:  cargo fmt --check · check · clippy -D warnings · test (disposable PostgreSQL, scenarios) · cargo deny check · cargo audit (to add)
+frontend: npm ci · format:check (ESLint and UI-library ban to add) · test:ci · ng build --configuration production
+          npm audit --omit=dev --audit-level=high (blocks) · npm audit (warning: build tooling)
+shared:   spectral lint · utoipa drift check · oasdiff · helm lint · kubeconform · container scan   (to add)
 ```
 
-## 15. Agent completion report
+## 11. Agent completion report
 
-At the end of each implementation task the agent reports:
+End every implementation task with: **1 Changes** (files, behavior). **2 Architecture** (components; dependency direction preserved). **3 Dependencies** (added or removed, with license and security review, or "none"). **4 Database** (migration and schema impact, or "none"). **5 Security** (validation, authorization, tenant isolation, secrets, unsafe, threats). **6 Verification** (exact commands and results; not-run is not passed; the red run before the code and the green run after, or why the change is exempt from test-first). **7 Exceptions** (every deviation with its approval or ADR; never silently waive a rule).
 
-1. **Changes:** files and behavior changed.
-2. **Architecture:** affected components, and confirmation that dependency direction is preserved.
-3. **Dependencies:** added or removed crates and features, with license and security review. Say "none" if unchanged.
-4. **Database:** migration and schema impact. Say "none" if unchanged.
-5. **Security:** validation, authorization, tenant isolation, secrets, unsafe code, threats considered.
-6. **Verification:** exact commands run and pass or fail. Separate not-run checks from passed checks.
-7. **Exceptions:** every deviation from the guardrails, with the approval or ADR reference. Do not silently waive a rule.
+## 12. Data, graph and search architecture
 
-## Reference documentation
+### 12.1 Adopted
 
-Axum, Diesel, diesel-async, Clap, Garde, Tokio, cargo-deny configuration, Rust API Guidelines.
+* **Single source of truth:** normalized PostgreSQL tables for service versions, packages, dependency edges and stage events; every view (graph, schedule, reverse lookup) is rebuildable from them. "Release" in outside notes means a **service version**, whose stage is derived from **stage events** ([api/openapi.yaml](../../api/openapi.yaml)).
+* **Indexes in both directions** on the edge table (source and target), `tenant_id` first, so forward ("what does this contain") and backward ("what is affected") traversals both use an index. Others from query plans.
+* **Search:** `pg_trgm` GIN indexes for names and package URLs; `tsvector` GIN for full text (for example release notes); tenant filter first. `pg_trgm` is a contrib extension: create it in a migration and confirm the managed Postgres allows it.
+* **Traversal:** forward and backward multi-hop queries with `WITH RECURSIVE` and `CYCLE` detection (PostgreSQL 14+), in the database. Pre-filter candidates (tenant, stage, search) before recursing and filter stage inside the query. Section 5 caps apply (depth, nodes with `truncated`, statement timeout).
+* **Named queries only** (`getDependencyGraph`, `listPackageDependents`, service-version dependents); no client-supplied joins or depths beyond the caps. Batch nested lookups; no N+1.
+* **No graph extension to start.** If task T9.1 shows the limits cannot be met after tuning, compare by ADR **pgGraph** (Rust `pgrx` extension that compiles the tables into a compressed graph; cost: custom extension everywhere, Postgres version coupling, row-level security to re-verify) and **Apache AGE** (openCypher; cost: `agtype`, separate graph storage, weaker row-level security fit; not planned).
+
+### 12.2 Proposed, not approved
+
+Each needs an ADR and approval (G7). Section 2 stands until then.
+
+| Proposal | Conflict | Recommendation |
+| --- | --- | --- |
+| GraphQL facade (`async-graphql`) with `searchReleases`, `forwardDependencies`, `impactedReleases`, DataLoader | The contract is REST: `x-roles` drives the role matrix, MCP mirrors REST, CI checks code against the spec. A second surface doubles contract, tests and approvals and adds depth, cost and introspection risks (A01, A06). Option B would need its own approved schema, the same use cases and checks, depth and complexity limits, introspection off in production, cross-tenant tests per query. | **REST only for v1.** The queries exist as REST operations; the missing service-version dependents lookup is a spec gap. Revisit if a client needs flexible nested reads. |
+| `sqlx` (`query!`, `query_as!`) instead of Diesel | Diesel is the only query layer; migrations use `diesel_migrations`. No mixing. | **Decide before T1.3.** For `sqlx`: compile-time checks of recursive and search SQL. Against: builds need a database or committed `.sqlx/` metadata, Diesel is stronger for plain CRUD, docs and tasks assume Diesel. Both work with the tenant wrapper. |
+| Actix, `async-graphql` | Baseline is axum; `async-graphql` follows the GraphQL decision. | Keep axum. Not adopted. |

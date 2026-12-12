@@ -1,59 +1,45 @@
 # Tracersaurus: agent instructions
 
-Tracersaurus is a multi-tenant release traceability service. It records what was in each release, when it shipped, which dependencies each service version carried (from CycloneDX and SPDX SBOMs), and how components depend on each other. Read [concepts_brief.md](concepts_brief.md) for scope, goals and open questions.
+Multi-tenant release traceability service: what was in each release, when it shipped, which dependencies each service version carried (CycloneDX and SPDX SBOMs), how components depend on each other. Scope and open questions: [concepts_brief.md](concepts_brief.md). Order of work: [tasks.md](tasks.md). `CLAUDE.md` imports this file.
 
-This file is the single source of instructions for all coding agents. `CLAUDE.md` imports it.
+## Stack and layout
 
-## Stack
+* `backend/` Rust (tokio, axum, diesel and diesel-async, garde, thiserror, tracing, utoipa), Postgres with row-level security. `frontend/` Angular with Angular Material. They share only `api/`; never import across them. Docker, Helm, Kubernetes, OIDC login.
+* Layers: domain, application, infrastructure, adapters (REST, MCP, CLI), composition roots in `backend/apps/`. Dependencies point inward.
 
-* Backend: Rust with tokio, axum, diesel and diesel-async, garde, thiserror, tracing, utoipa. Postgres with row-level security for tenant isolation. Full baseline in [architecture.md](docs/guardrails/architecture.md).
-* Layers: domain, application, infrastructure, adapters (REST, CLI), composition roots (`backend/apps/`). Dependencies point inward.
-* Layout: `backend/` (Rust) and `frontend/` (Angular) are separate. They share only `api/`. Never import across them.
-* UI: Angular with Angular Material. See [DESIGN.md](DESIGN.md).
-* Delivery: Docker images, Helm chart, Kubernetes. Login through OIDC.
-
-## Read before you change anything
+## Read first
 
 | Topic | File |
 | --- | --- |
-| All guardrails and their enforcement | [docs/guardrails/README.md](docs/guardrails/README.md) |
-| Architecture, frameworks, database, dependencies, testing, ADRs | [docs/guardrails/architecture.md](docs/guardrails/architecture.md) |
-| System context and crate map (once it exists) | `ARCHITECTURE.md` |
-| API design rules | [docs/guardrails/api-guidelines.md](docs/guardrails/api-guidelines.md) |
-| Security rules (OWASP Top 10) | [docs/guardrails/security.md](docs/guardrails/security.md) |
-| UI design system | [DESIGN.md](DESIGN.md) |
-| Product scope and open questions | [concepts_brief.md](concepts_brief.md) |
+| Guardrails and their enforcement | [docs/guardrails/README.md](docs/guardrails/README.md) |
+| Architecture, database, dependencies, testing, ADRs | [docs/guardrails/architecture.md](docs/guardrails/architecture.md) |
+| API rules / security (OWASP) / UI | [api-guidelines.md](docs/guardrails/api-guidelines.md), [security.md](docs/guardrails/security.md), [DESIGN.md](DESIGN.md) |
+| Auth, roles, API keys, dev mode, MCP | [docs/designs/auth-rbac-mcp.md](docs/designs/auth-rbac-mcp.md) |
+| Crate map (once it exists) | `ARCHITECTURE.md` |
 
-## Hard rules (summary; the guardrail files are authoritative)
+## Hard rules (the guardrail files are authoritative)
 
-1. **API specs change only with human approval.** Do not edit `api/**` (the OpenAPI files) unless a human has approved that exact change in this session. Propose the diff and stop.
-2. **Behavior changes only with human approval.** A behavior change is any change to what the system does for users or API clients: requirements in `docs/requirements/**`, golden test data in `tests/golden/**`, authorization rules, release or stage semantics, data retention. Refactors, bug fixes that restore documented behavior, and new tests for documented behavior do not need approval. If you cannot tell which kind it is, ask.
-3. **Security applies to every web-facing change.** Check the change against [docs/guardrails/security.md](docs/guardrails/security.md) (OWASP Top 10) before you finish. Tenant isolation is never optional.
-4. **UI follows Angular Material and [DESIGN.md](DESIGN.md).** No other component library. No custom colors outside the theme tokens.
-5. **Do not weaken the quality bar.** No skipped or deleted tests, no `#[allow]` or lint suppressions to get to green, no loosened thresholds. If a test is wrong, say so and ask.
-6. **Every requirement has an ID and a test.** Do not write behavior that has no requirement.
-7. **Architecture changes need an ADR and human approval.** Adding or replacing a framework, database technology, crate boundary, trust boundary, authentication or tenancy mechanism, license, `unsafe` or runtime needs an approved ADR in `docs/decisions/` first. Present options and wait. Never write an ADR to justify work already done.
-8. **Dependencies:** no new direct dependency without a written justification (purpose, why existing crates do not suffice, license, maintenance, advisories, features). Only allow-listed licenses. `Cargo.toml`, `backend/deny.toml`, `backend/rust-toolchain.toml` and `frontend/package.json` changes need approval.
-9. **Database:** schema changes need an approved migration. Never edit an applied migration. Expand and contract only.
-10. **Out of scope:** CVE matching, storing vulnerability data, creating or editing work items, workflow engines for stages.
+1. **API specs change only with human approval.** Do not edit `api/**` unless a person approved that exact change in this session; propose the diff and stop. Do not write to `api/` or any protected path through shell commands (`sed -i`, redirection, scripts) to avoid the prompt; use the edit tool so the diff is shown. The hook that asks on shell writes is a backstop, not permission.
+2. **Behavior changes only with human approval:** anything that changes what the system does for users or API clients (`docs/requirements/**`, `tests/golden/**`, authorization rules, release or stage semantics, retention). Refactors, fixes that restore documented behavior, and tests for documented behavior need none. Unsure: ask.
+3. **Security:** check every web-facing change against [security.md](docs/guardrails/security.md). Tenant isolation is never optional.
+4. **UI:** Angular Material and [DESIGN.md](DESIGN.md) only. No other component library, no colors outside theme tokens.
+5. **Do not weaken the quality bar:** no skipped or deleted tests, no lint suppressions to get green, no loosened thresholds. If a test is wrong, say so and ask.
+6. **Work test-first.** Write the test, see it fail, then write the code (TDD); a bug fix starts with a failing regression test. User-visible behavior is specified as Given/When/Then scenarios in `docs/requirements/features/` (BDD) that a person approves; never edit a scenario to make it pass. Every requirement has an ID and a scenario or test; no behavior without a requirement. Exemptions (scaffolding, config, Docker, Helm, styling, generated code, spikes) are listed in [architecture.md](docs/guardrails/architecture.md) section 8.
+7. **Architecture changes need an approved ADR** in `docs/decisions/` first (framework, database technology, crate or trust boundary, authentication or tenancy, license, `unsafe`, runtime). Present options and wait. Never write an ADR to justify finished work.
+8. **Dependencies:** justify every new direct dependency in writing (purpose, why existing crates fall short, license, maintenance, advisories, features). Allow-listed licenses only. Changes to `Cargo.toml`, `backend/deny.toml`, `backend/rust-toolchain.toml` and `frontend/package.json` need approval.
+9. **Database:** schema changes need an approved migration. Never edit an applied one. Expand and contract only.
+10. **Authentication:** roles are `user` and `viewer`. Never add a path that skips the role or tenant check. `--dev-mode` is the only sanctioned bypass and keeps its safeguards; never pass it in the Dockerfile, Helm chart, CI deployment or any shared environment.
+11. **MCP tools** call use cases only and follow the REST roles. A new use case needs its REST operation and MCP tool (or a written reason it has none) in the same approved change.
+12. **Out of scope:** CVE matching, storing vulnerability data, creating or editing work items, stage workflow engines.
 
 ## Workflow
 
-Use the Elephant and Goldfish model for design work. Skills live in `.claude/skills/`:
+Design work uses the Elephant and Goldfish model (`.claude/skills/`): `elephant` holds context and drafts into `docs/designs/`; `goldfish` reviews in a fresh context. Get a Goldfish review before asking for approval on a design that touches the API, security, tenancy or release semantics.
 
-* `elephant`: hold project context and draft specs, designs and plans.
-* `goldfish`: review a draft in a fresh context, with no conversation history.
+## Verification and reporting
 
-Design documents go in `docs/designs/`. Get a Goldfish review before asking for human approval on a design that touches the API, security, tenancy or release semantics.
-
-## Verification
-
-The gate is one command at the repo root: `make verify` (backend and frontend). `make help` lists all targets: build, release, run, dev, debug. It runs the CI gate listed in [architecture.md](docs/guardrails/architecture.md#ci-gate-make-verify-runs-the-same-commands). Do not report work as done until it passes, and never claim a check passed that you did not run. Report failures with their output.
-
-## Completion report
-
-End every implementation task with the seven-part report from [architecture.md](docs/guardrails/architecture.md#15-agent-completion-report): changes, architecture, dependencies, database, security, verification, exceptions.
+`make verify` at the repo root is the gate (`make help` lists targets). Do not report work done until it passes, and never claim a check passed that you did not run. End every implementation task with the seven-part report in [architecture.md](docs/guardrails/architecture.md#11-agent-completion-report).
 
 ## Git
 
-Do not commit or push unless asked. Commits are small and describe one change.
+Do not commit or push unless asked. Small commits, one change each.

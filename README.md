@@ -2,7 +2,8 @@
 
 Tracersaurus is an open-source release traceability service. It records what went into each release of your products, when each release was planned and when it actually shipped, and which dependencies each part carried.
 
-> **Status: concept stage.** There is no code yet. This README describes the intended tool. Scope, open questions and review findings are in [concepts_brief.md](concepts_brief.md).
+<img src="icon.png" alt="Release Tool Icon" width="200" height="200" />
+
 
 ## The problem
 
@@ -29,7 +30,7 @@ None of these exist yet. Phasing is not decided; see [concepts_brief.md](concept
 
 ### Tenants, projects and search
 
-* **Multi-tenant.** Each tenant sees only its own data.
+* **Multi-tenant.** Each tenant sees only its own data. Users log in through OIDC; the tenant comes from the token.
 * **Projects.** Create projects within a tenant. Projects carry labels.
 * **Search.** Find projects by name or by label.
 
@@ -63,6 +64,15 @@ None of these exist yet. Phasing is not decided; see [concepts_brief.md](concept
 
 * **REST API** to read everything and to write from pipelines.
 * **API keys** for pipelines. A pipeline uses one to update service versions, record stage changes, upload SBOMs and link dependencies.
+* **API keys per person.** Each user creates keys in the settings page. A key has the role `user` or `viewer`, never more than its owner. Pipelines and MCP clients use keys to update service versions, record stage changes, upload SBOMs and link dependencies. A key is shown once and stored only as a hash.
+* **MCP server.** AI assistants and agents (Claude, IDE agents, others) connect through the Model Context Protocol and use the same functions as the REST API: search projects and packages, read schedules and dependency graphs, and, with a `user` key, record releases and link dependencies. Tenant isolation, roles and rate limits are the same as for REST. A `viewer` key sees only read tools.
+
+### Access control
+
+* **Two roles.** `user` can read and write. `viewer` can read only. The role comes from a claim in the login token (JWT).
+* **Dev mode.** `tracersaurus serve --dev-mode` turns authorization off for local work. Every request runs as a `user` in a tenant named `demo`. It refuses to start on a non-loopback address or together with a configured identity provider, and it cannot be enabled by environment variable or config file.
+
+See [docs/designs/auth-rbac-mcp.md](docs/designs/auth-rbac-mcp.md).
 
 ## What it is not
 

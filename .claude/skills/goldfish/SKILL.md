@@ -39,7 +39,7 @@ If the plugin is not installed, spawn a general-purpose subagent for each lens a
 * Does every item in [security.md](../../../docs/guardrails/security.md) that applies have a stated answer?
 * Does the API change follow [api-guidelines.md](../../../docs/guardrails/api-guidelines.md)?
 * Does the UI follow [DESIGN.md](../../../DESIGN.md) and Angular Material?
-* Does every new behavior have a requirement ID and a test that a machine can run?
+* Does every new behavior have a requirement ID, Given/When/Then scenarios and a test that a machine can run, and does the plan write the failing test first (or state why it is exempt)?
 
 ## Rules
 
