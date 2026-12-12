@@ -1,0 +1,33 @@
+# T1.16: build, test and scan the backend container image.
+# The same checks run locally with `make docker-test-backend docker-scan-backend`.
+name: backend-image
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - backend/**
+      - Makefile
+      - .github/workflows/backend-image.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backend-image-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  image:
+    name: build, test and scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build and test the image
+        run: make docker-test-backend
+
+      - name: Scan the image (HIGH and CRITICAL fail)
+        run: make docker-scan-backend
