@@ -66,7 +66,7 @@ release-backend: check-backend-tools ## Build the optimized backend binary
 	cd $(BACKEND) && cargo build --release --locked
 
 release-frontend: check-frontend-tools ## Build the optimized frontend bundle
-	cd $(FRONTEND) && npx ng build --configuration production && node --test tests/self-hosted-assets.test.mjs
+	cd $(FRONTEND) && npx ng build --configuration production
 
 # ---- run (optimized, no watch) ---------------------------------------------
 
@@ -110,6 +110,7 @@ verify-backend: check-backend-tools check-verify-tools
 
 verify-frontend: check-frontend-tools
 	cd $(FRONTEND) && npm run format:check && npm run test:ci && npx ng build --configuration production
+	cd $(FRONTEND) && node --test tests/self-hosted-assets.test.mjs
 	cd $(FRONTEND) && npm audit --omit=dev --audit-level=high
 	@cd $(FRONTEND) && npm audit --audit-level=high >/dev/null 2>&1 || echo "WARNING: npm audit reports advisories in build tooling (dev dependencies). Review with: cd $(FRONTEND) && npm audit"
 
