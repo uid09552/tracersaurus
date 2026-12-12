@@ -23,10 +23,11 @@ html {
 }
 
 body {
-  // Default the application to a light color theme. This can be changed to
-  // `dark` to enable the dark color theme, or to `light dark` to defer to the
-  // user's system settings.
-  color-scheme: light;
+  // Light and dark themes from day one (DESIGN.md): mat.theme() emits every
+  // --mat-sys-* color as light-dark(...), and `color-scheme: light dark` defers
+  // to the user's system settings. A user-facing toggle arrives with the app
+  // shell (T1.10).
+  color-scheme: light dark;
 
   // Set a default background, font and text colors for the application using
   // Angular Material's system-level CSS variables. Learn more about these
