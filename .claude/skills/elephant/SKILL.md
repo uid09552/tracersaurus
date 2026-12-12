@@ -13,7 +13,7 @@ Read, in this order:
 
 1. [AGENTS.md](../../../AGENTS.md) and the files it links (guardrails, [DESIGN.md](../../../DESIGN.md)).
 2. [concepts_brief.md](../../../concepts_brief.md) for scope and open questions.
-3. Existing designs in `docs/designs/`, the glossary and requirements in `docs/requirements/`, and the OpenAPI file in `api/`, where they exist.
+3. [ARCHITECTURE.md](../../../ARCHITECTURE.md), the ADRs in `docs/decisions/`, existing designs in `docs/designs/`, the glossary and requirements in `docs/requirements/`, and the OpenAPI file in `api/`, where they exist.
 
 If a question that blocks the design is still open in the brief, ask the user. Do not guess.
 

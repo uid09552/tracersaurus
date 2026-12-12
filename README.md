@@ -104,10 +104,14 @@ The project is developed by AI coding agents under written guardrails. People de
 | `backend/` | Rust workspace: HTTP service and CLI (`tracersaurus serve`). Builds and tests on its own. |
 | `frontend/` | Angular app with Angular Material. Builds and tests on its own. |
 | `api/` | OpenAPI contract shared by both. Changes need human approval. |
-| `docs/` | Guardrails, designs, requirements, decisions |
+| `ARCHITECTURE.md` | What the system is made of and how the parts fit |
+| `docs/guardrails/` | Rules for agents and people, with their enforcement |
+| `docs/decisions/` | Architecture decision records |
+| `docs/designs/` | Feature designs before approval |
+| `docs/` (other) | Requirements, guides |
 | `concepts_brief.md` | Scope, review findings, open questions |
 
-The backend and the frontend never import from each other. They share only the contract in `api/`. More directories (`backend/migrations/`, `deploy/`) will appear with the first implementation. See [architecture.md](docs/guardrails/architecture.md) for the planned layout.
+The backend and the frontend never import from each other. They share only the contract in `api/`. More directories (`backend/migrations/`, `deploy/`) will appear with the first implementation. See [ARCHITECTURE.md](ARCHITECTURE.md) for the planned layout and design.
 
 ## Getting started
 

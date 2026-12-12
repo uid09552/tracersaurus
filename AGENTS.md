@@ -12,10 +12,11 @@ Multi-tenant release traceability service: what was in each release, when it shi
 | Topic | File |
 | --- | --- |
 | Guardrails and their enforcement | [docs/guardrails/README.md](docs/guardrails/README.md) |
-| Architecture, database, dependencies, testing, ADRs | [docs/guardrails/architecture.md](docs/guardrails/architecture.md) |
+| What the system is: layers, stack, data design | [ARCHITECTURE.md](ARCHITECTURE.md) |
+| Rules: layering, database, dependencies, testing, ADRs | [docs/guardrails/architecture.md](docs/guardrails/architecture.md) |
+| Why choices were made (ADRs) | [docs/decisions/](docs/decisions/README.md) |
 | API rules / security (OWASP) / UI | [api-guidelines.md](docs/guardrails/api-guidelines.md), [security.md](docs/guardrails/security.md), [DESIGN.md](DESIGN.md) |
 | Auth, roles, API keys, dev mode, MCP | [docs/designs/auth-rbac-mcp.md](docs/designs/auth-rbac-mcp.md) |
-| Crate map (once it exists) | `ARCHITECTURE.md` |
 
 ## Hard rules (the guardrail files are authoritative)
 
@@ -24,7 +25,7 @@ Multi-tenant release traceability service: what was in each release, when it shi
 3. **Security:** check every web-facing change against [security.md](docs/guardrails/security.md). Tenant isolation is never optional.
 4. **UI:** Angular Material and [DESIGN.md](DESIGN.md) only. No other component library, no colors outside theme tokens.
 5. **Do not weaken the quality bar:** no skipped or deleted tests, no lint suppressions to get green, no loosened thresholds. If a test is wrong, say so and ask.
-6. **Work test-first.** Write the test, see it fail, then write the code (TDD); a bug fix starts with a failing regression test. User-visible behavior is specified as Given/When/Then scenarios in `docs/requirements/features/` (BDD) that a person approves; never edit a scenario to make it pass. Every requirement has an ID and a scenario or test; no behavior without a requirement. Exemptions (scaffolding, config, Docker, Helm, styling, generated code, spikes) are listed in [architecture.md](docs/guardrails/architecture.md) section 8.
+6. **Work test-first.** Write the test, see it fail, then write the code (TDD); a bug fix starts with a failing regression test. User-visible behavior is specified as Given/When/Then scenarios in `docs/requirements/features/` (BDD) that a person approves; never edit a scenario to make it pass. Every requirement has an ID and a scenario or test; no behavior without a requirement. Exemptions (scaffolding, config, Docker, Helm, styling, generated code, spikes) are listed in [architecture.md](docs/guardrails/architecture.md#test-first-tdd-and-bdd-g10).
 7. **Architecture changes need an approved ADR** in `docs/decisions/` first (framework, database technology, crate or trust boundary, authentication or tenancy, license, `unsafe`, runtime). Present options and wait. Never write an ADR to justify finished work.
 8. **Dependencies:** justify every new direct dependency in writing (purpose, why existing crates fall short, license, maintenance, advisories, features). Allow-listed licenses only. Changes to `Cargo.toml`, `backend/deny.toml`, `backend/rust-toolchain.toml` and `frontend/package.json` need approval.
 9. **Database:** schema changes need an approved migration. Never edit an applied one. Expand and contract only.
@@ -38,7 +39,7 @@ Design work uses the Elephant and Goldfish model (`.claude/skills/`): `elephant`
 
 ## Verification and reporting
 
-`make verify` at the repo root is the gate (`make help` lists targets). Do not report work done until it passes, and never claim a check passed that you did not run. End every implementation task with the seven-part report in [architecture.md](docs/guardrails/architecture.md#11-agent-completion-report).
+`make verify` at the repo root is the gate (`make help` lists targets). Do not report work done until it passes, and never claim a check passed that you did not run. End every implementation task with the seven-part report in [architecture.md](docs/guardrails/architecture.md#agent-completion-report).
 
 ## Git
 
