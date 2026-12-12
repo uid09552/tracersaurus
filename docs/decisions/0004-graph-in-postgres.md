@@ -30,7 +30,7 @@ The key questions 2 and 3 ([ADR 0001](0001-domain-model.md)) need forward ("what
 
 * Edge tables indexed in both directions, `tenant_id` first (`(tenant_id, from_id)` and `(tenant_id, to_id)`).
 * Candidates pre-filtered (tenant, stage, search) before recursing; the stage filter runs inside the query.
-* Caps: `depth` (default 10, maximum 20), `maxNodes` (default 500, maximum 5,000) with `truncated: true`, and a statement timeout of 5 seconds for graph queries.
+* Caps as in the contract: `depth` (default 3, maximum 10), `maxNodes` (default 1,000, maximum 5,000) with `truncated: true`, and a statement timeout of 5 seconds for graph queries.
 * `CYCLE … SET is_cycle USING path` so a link already on the path is not followed again.
 * Only named queries (`getDependencyGraph`, `listPackageDependents`, the service-version dependents operation from T0.6a). Clients cannot pass joins or depths beyond the caps.
 * A flattened index (D) for reverse lookup is allowed in T8.2 if measurements need it, rebuilt from the tables.

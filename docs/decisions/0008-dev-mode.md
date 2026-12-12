@@ -19,7 +19,7 @@ Developers and tests need to run the service without an identity provider. Turni
 
 ## Recommendation
 
-**A**, with the nine safeguards of the design as requirements (REQ-DEV-001 to REQ-DEV-009 in [docs/requirements/dev-mode.md](../requirements/dev-mode.md)):
+**A**, with the nine safeguards of the design as requirements (REQ-DEV-001 to REQ-DEV-010 in [docs/requirements/dev-mode.md](../requirements/dev-mode.md)):
 
 1. Refuse to start unless every bind address is loopback; no override.
 2. Refuse to start if an OIDC issuer is configured.
