@@ -60,7 +60,7 @@ release-backend: check-backend-tools ## Build the optimized backend binary
 	cd $(BACKEND) && cargo build --release --locked
 
 release-frontend: check-frontend-tools ## Build the optimized frontend bundle
-	cd $(FRONTEND) && npx ng build --configuration production
+	cd $(FRONTEND) && npx ng build --configuration production && node --test tests/self-hosted-assets.test.mjs
 
 # ---- run (optimized, no watch) ---------------------------------------------
 
