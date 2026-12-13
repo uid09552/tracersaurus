@@ -107,8 +107,10 @@ debug-frontend: check-frontend-tools ## Frontend dev server with source maps (op
 
 verify: verify-ci verify-backend verify-frontend ## The gate: all checks for CI scripts, backend and frontend
 
-verify-ci: ## Test the CI scripts (approval-label gate)
+verify-ci: ## Test the CI scripts (approval-label gate) and check no --dev-mode in deployment files
 	.github/scripts/approval-gate.test.sh
+	.github/scripts/no-dev-mode-in-deploy.test.sh
+	.github/scripts/no-dev-mode-in-deploy.sh
 
 verify-backend: check-backend-tools check-verify-tools
 	$(MAKE) -C $(BACKEND) verify
