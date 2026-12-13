@@ -40,6 +40,8 @@ Pipelines and MCP clients need credentials that work without an interactive logi
 
 Pending approval.
 
+**Proposed answers from the T0.7a review** (2026-12-13; a person confirms or changes them; see [the design](../designs/auth-rbac-mcp.md), section 5). The owner's role is the one stored at the owner's last JWT request and a key is rejected when it is older than 30 days (`key_owner_max_staleness`), which is the accepted gap and its bound. Key failures all return the same 401. The audit source is `apiKey`, as in the contract, not `ci`. The key id is looked up through one narrow `SECURITY DEFINER` function before the tenant is known. Default key lifetime 90 days, maximum 365. Failed-attempt limits count per source address, not per key id alone.
+
 ## Consequences
 
 * **Security.** A04: high-entropy secrets, only a hash stored. A06: a stolen key cannot mint keys and expires within a year. A09: keys never logged. Secret scanning can match `trsk_[a-z2-7]{12}_[A-Z2-7]{52}`.

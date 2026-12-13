@@ -34,7 +34,9 @@ The README promises an MCP server that offers the same functions as REST, with t
 
 ## Decision
 
-Pending approval. Whether write tools need an extra confirmation argument is decided separately (T8b.10).
+Pending approval.
+
+**Proposed answers from the T0.7a review** (2026-12-13; a person confirms or changes them; see [the design](../designs/auth-rbac-mcp.md), sections 7 and 12). Open question 4: no stdio in v1, later only as a thin proxy to `/mcp` with an API key. Question 5: no confirmation argument; use `viewer` keys for assistants and `destructiveHint` annotations. Authorization on every request with nothing cached in the session; `Origin` validation; v1 clients use API keys and the OAuth discovery flow is deferred; a separate audience for JWTs on `/mcp`. Delivery order: read tools first, then write tools. Whether write tools need an extra confirmation argument is decided separately (T8b.10).
 
 ## Consequences
 

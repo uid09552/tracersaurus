@@ -41,6 +41,8 @@ People log in through an OIDC identity provider. The backend must decide, on eve
 
 Pending approval.
 
+**Proposed answers from the T0.7a review** (2026-12-13; a person confirms or changes them; see [the design](../designs/auth-rbac-mcp.md), sections 4 and 12). Open question 1: no third role in v1, stage changes are audited. Question 2: one identity provider in v1, one tenant per token, users keyed on `(tenant, issuer, sub)`. Question 6: claim names default `tenant` and `roles` with dotted paths for nested claims and an optional role-name mapping; the provider in use is still to be named by the operator. Added rules: 60-second clock skew, `exp` required, maximum token lifetime 1 hour by default, access tokens only, JWKS refresh at most once a minute and one hour of cached keys when the endpoint is down.
+
 ## Consequences
 
 * **Security.** A07: full claim validation, short token lifetime (15 minutes or less, set at the provider). A01: deny by default, role matrix test over every operation (T1.8). A10: an unknown or missing role means no access.
