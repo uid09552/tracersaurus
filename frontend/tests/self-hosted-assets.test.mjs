@@ -22,17 +22,16 @@ test('stylesheets make no external requests', () => {
 });
 
 test('every font file a stylesheet references is shipped', () => {
+  // Siemens iX falls back to system fonts and ships none; any font a later
+  // change adds must be shipped with the build, never loaded from elsewhere.
   const urls = stylesheets().flatMap((css) =>
-    [...read(css).matchAll(/url\(\s*["']?([^"')]+\.woff2)["']?\s*\)/g)].map((m) => m[1]),
+    [...read(css).matchAll(/url\(\s*["']?([^"')]+\.(?:woff2?|ttf|otf))["']?\s*\)/g)].map((m) => m[1]),
   );
-  assert.ok(urls.length >= 4, `expected Roboto 300/400/500 and Material Symbols, found ${urls.length}`);
   for (const url of urls) {
     assert.ok(existsSync(join(out, url.replace(/^\.?\//, ''))), url);
   }
 });
 
-test('license text ships with the vendored fonts', () => {
-  for (const name of ['roboto-OFL.txt', 'material-symbols-OFL.txt']) {
-    assert.match(read(`licenses/${name}`), /SIL OPEN FONT LICENSE/i, name);
-  }
+test('the build loads no script from another origin', () => {
+  assert.doesNotMatch(read('index.html'), /<script[^>]+src\s*=\s*["']https?:\/\//);
 });

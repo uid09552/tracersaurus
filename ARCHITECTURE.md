@@ -27,7 +27,7 @@ What Tracersaurus is made of and how the parts fit. The rules for changing it ar
 ```text
 backend/   Cargo workspace. Builds, tests and ships on its own.
            crates/{domain,application,infrastructure,api,mcp}/   apps/{service,worker}/   migrations/
-frontend/  Angular app with Angular Material. Builds, tests and ships on its own.
+frontend/  Angular app with Siemens iX. Builds, tests and ships on its own.
 api/       openapi.yaml (the REST contract), mcp-tools.json (the MCP tool contract)
 deploy/    helm/, apisix/, compose/
 docs/      decisions/ designs/ guardrails/ requirements/ guides/        tests/golden/
@@ -69,7 +69,7 @@ Existing choices win unless an ADR changes them. One library per concern.
 | JWT | `jsonwebtoken` or equivalent (ADR) | Asymmetric algorithms only. |
 | Tests | Built-in harness, `cucumber` for BDD (ADR), Playwright for UI | |
 | Dependency policy | `cargo-deny` | |
-| UI | Angular, Angular Material, Material Design 3 | [DESIGN.md](DESIGN.md). |
+| UI | Angular, Siemens iX | [DESIGN.md](DESIGN.md). |
 | Delivery | Docker, Helm, Kubernetes, Apache APISIX | Gateway ADR pending. |
 
 ## 5. Data, graph and search

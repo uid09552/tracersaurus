@@ -1,21 +1,9 @@
-import {
-  ApplicationConfig,
-  inject,
-  provideAppInitializer,
-  provideBrowserGlobalErrorListeners,
-} from '@angular/core';
-import { MatIconRegistry } from '@angular/material/icon';
+import { ApplicationConfig, provideBrowserGlobalErrorListeners } from '@angular/core';
 import { provideRouter } from '@angular/router';
 
 import { routes } from './app.routes';
+import { provideIx } from './shell/ix';
 
 export const appConfig: ApplicationConfig = {
-  providers: [
-    provideBrowserGlobalErrorListeners(),
-    provideRouter(routes),
-    // mat-icon renders Material Symbols (self-hosted, see src/fonts/fonts.scss).
-    provideAppInitializer(() => {
-      inject(MatIconRegistry).setDefaultFontSetClass('material-symbols-outlined');
-    }),
-  ],
+  providers: [provideBrowserGlobalErrorListeners(), provideRouter(routes), provideIx()],
 };

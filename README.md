@@ -83,7 +83,7 @@ See [docs/designs/auth-rbac-mcp.md](docs/designs/auth-rbac-mcp.md).
 ## Design in brief
 
 * **Multi-tenant.** Roughly 10-20 tenants, each with about 20 projects and about 100 services per project. All users in a tenant see the same data. Tenants are isolated in the database with Postgres row-level security.
-* **Stack.** Rust (axum, diesel), Postgres, Angular with Angular Material, OIDC login, Docker images, a Helm chart for Kubernetes.
+* **Stack.** Rust (axum, diesel), Postgres, Angular with Siemens iX, OIDC login, Docker images, a Helm chart for Kubernetes.
 * **Dependency graph** is served from Postgres. A separate graph database is not planned.
 * **Release history is append-only.** A correction is a new entry with a reason, so the answer to "what was in 3.4" does not silently change.
 * **API first.** The contract is in [api/](api/). Code and the generated UI client follow it.
@@ -102,7 +102,7 @@ The project is developed by AI coding agents under written guardrails. People de
 | Path | Purpose |
 | --- | --- |
 | `backend/` | Rust workspace: HTTP service and CLI (`tracersaurus serve`). Builds and tests on its own. |
-| `frontend/` | Angular app with Angular Material. Builds and tests on its own. |
+| `frontend/` | Angular app with Siemens iX. Builds and tests on its own. |
 | `api/` | OpenAPI contract shared by both. Changes need human approval. |
 | `ARCHITECTURE.md` | What the system is made of and how the parts fit |
 | `docs/guardrails/` | Rules for agents and people, with their enforcement |

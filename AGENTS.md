@@ -4,7 +4,7 @@ Multi-tenant release traceability service: what was in each release, when it shi
 
 ## Stack and layout
 
-* `backend/` Rust (tokio, axum, diesel and diesel-async, garde, thiserror, tracing, utoipa), Postgres with row-level security. `frontend/` Angular with Angular Material. They share only `api/`; never import across them. Docker, Helm, Kubernetes, OIDC login.
+* `backend/` Rust (tokio, axum, diesel and diesel-async, garde, thiserror, tracing, utoipa), Postgres with row-level security. `frontend/` Angular with Siemens iX. They share only `api/`; never import across them. Docker, Helm, Kubernetes, OIDC login.
 * Layers: domain, application, infrastructure, adapters (REST, MCP, CLI), composition roots in `backend/apps/`. Dependencies point inward.
 
 ## Read first
@@ -23,7 +23,7 @@ Multi-tenant release traceability service: what was in each release, when it shi
 1. **API specs change only with human approval.** Do not edit `api/**` unless a person approved that exact change in this session; propose the diff and stop. Do not write to `api/` or any protected path through shell commands (`sed -i`, redirection, scripts) to avoid the prompt; use the edit tool so the diff is shown. The hook that asks on shell writes is a backstop, not permission.
 2. **Behavior changes only with human approval:** anything that changes what the system does for users or API clients (`docs/requirements/**`, `tests/golden/**`, authorization rules, release or stage semantics, retention). Refactors, fixes that restore documented behavior, and tests for documented behavior need none. Unsure: ask.
 3. **Security:** check every web-facing change against [security.md](docs/guardrails/security.md). Tenant isolation is never optional.
-4. **UI:** Angular Material and [DESIGN.md](DESIGN.md) only. No other component library, no colors outside theme tokens.
+4. **UI:** Siemens iX and [DESIGN.md](DESIGN.md) only. No other component library, no colors outside theme tokens.
 5. **Do not weaken the quality bar:** no skipped or deleted tests, no lint suppressions to get green, no loosened thresholds. If a test is wrong, say so and ask.
 6. **Work test-first.** Write the test, see it fail, then write the code (TDD); a bug fix starts with a failing regression test. User-visible behavior is specified as Given/When/Then scenarios in `docs/requirements/features/` (BDD) that a person approves; never edit a scenario to make it pass. Every requirement has an ID and a scenario or test; no behavior without a requirement. Exemptions (scaffolding, config, Docker, Helm, styling, generated code, spikes) are listed in [architecture.md](docs/guardrails/architecture.md#test-first-tdd-and-bdd-g10).
 7. **Architecture changes need an approved ADR** in `docs/decisions/` first (framework, database technology, crate or trust boundary, authentication or tenancy, license, `unsafe`, runtime). Present options and wait. Never write an ADR to justify finished work.
