@@ -1,0 +1,7 @@
+//! Application layer: use cases and the ports they need.
+//!
+//! Depends only on `domain`. No HTTP, CLI or database types; adapters and
+//! infrastructure depend on this crate, never the other way round
+//! (`scripts/check-layers.sh`).
+
+pub mod ports;

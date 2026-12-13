@@ -46,7 +46,7 @@ Implementation order for Tracersaurus. Sources: [README.md](README.md) (planned 
 
 | ID | Task | Needs | Approval | Done when |
 | --- | --- | --- | --- | --- |
-| T1.1 ([#17](https://github.com/uid09552/tracersaurus/issues/17)) | [ ] Crates `domain`, `application`, `infrastructure` with the dependency direction from the architecture guardrails | T0.7 | — | Dependency-direction check in CI |
+| T1.1 ([#17](https://github.com/uid09552/tracersaurus/issues/17)) | [x] Crates `domain`, `application`, `infrastructure` with the dependency direction from the architecture guardrails | T0.7 | — | Dependency-direction check in CI |
 | T1.2 ([#18](https://github.com/uid09552/tracersaurus/issues/18)) | [ ] Typed configuration (file, environment, flags), validated at startup | T1.1 | — | Invalid configuration fails at start with a clear message (test) |
 | T1.3 ([#19](https://github.com/uid09552/tracersaurus/issues/19)) | [ ] Postgres with the persistence library from ADR (j) (default: Diesel with diesel-async; `sqlx` only if the ADR says so) and a bounded pool; versioned migrations; extensions `pg_trgm` created in a migration; `migrate` CLI command; `/readyz` (database reachable, migrations applied) | T1.1 | Yes (schema) | Migration test on an empty database; `/readyz` returns 503 without a database |
 | T1.4 ([#20](https://github.com/uid09552/tracersaurus/issues/20)) | [ ] Tenant isolation: `tenants` table, row-level security with `FORCE`, non-owner role, a single transaction wrapper that sets the tenant, schema lint | T1.3, T0.7a | Yes | Lint fails on a table without a policy; a query with no tenant returns zero rows |

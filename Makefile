@@ -35,11 +35,13 @@ check-frontend-tools:
 
 check-verify-tools:
 	$(call need,cargo-deny,Install with: cargo install cargo-deny --locked)
+	$(call need,jq,Install jq: https://jqlang.org/download/)
 
 check-tools: check-backend-tools check-frontend-tools check-verify-tools ## Check that required tools are installed
 	@echo "cargo:      $$(cargo --version)"
 	@echo "rustc:      $$(rustc --version)"
 	@echo "cargo-deny: $$(cargo-deny --version)"
+	@echo "jq:         $$(jq --version)"
 	@echo "node:       $$(node --version)"
 	@echo "npm:        $$(npm --version)"
 
