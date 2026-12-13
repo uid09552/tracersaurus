@@ -111,12 +111,23 @@ fn tls_config(roots: RootCertStore) -> Result<Arc<ClientConfig>, KeySourceError>
     if roots.is_empty() {
         return Err(KeySourceError::NoTrustedRoots);
     }
-    // `ring` is the only crypto provider compiled in, so the builder uses it.
-    // rustls is pinned to 0.23.47 (ADR 0017); later releases deprecate this path.
-    let config = ClientConfig::builder()
+    let config = ClientConfig::builder_with_provider(ring_provider())
+        .with_safe_default_protocol_versions()
+        .map_err(|_| KeySourceError::NoTrustedRoots)?
         .with_root_certificates(roots)
         .with_no_client_auth();
     Ok(Arc::new(config))
+}
+
+/// The `ring` crypto provider (ADR 0017, option A).
+///
+/// rustls 0.23.48 deprecated every way to get it ("no support for
+/// post-quantum algorithms"). This is the single, approved suppression of the
+/// `deprecated` lint in the repository; it goes away with a move to a
+/// provider with post-quantum key exchange.
+#[allow(deprecated)]
+fn ring_provider() -> Arc<rustls::crypto::CryptoProvider> {
+    Arc::new(rustls::crypto::ring::default_provider())
 }
 
 enum Mode {
@@ -362,7 +373,8 @@ mod tests {
         let certs = CertificateDer::pem_slice_iter(SERVER_CERT.as_bytes())
             .collect::<Result<Vec<_>, _>>()?;
         let key = PrivateKeyDer::from_pem_slice(SERVER_KEY.as_bytes())?;
-        let config = ServerConfig::builder()
+        let config = ServerConfig::builder_with_provider(ring_provider())
+            .with_safe_default_protocol_versions()?
             .with_no_client_auth()
             .with_single_cert(certs, key)?;
         let tcp = TcpListener::bind("127.0.0.1:0").await?;
