@@ -10,6 +10,7 @@ mod auth;
 mod dev;
 mod json;
 mod metrics;
+pub mod openapi;
 mod pagination;
 mod problem;
 mod query;
