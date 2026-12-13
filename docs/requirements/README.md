@@ -56,7 +56,7 @@ Every bullet under "Planned features" and "What it is not" in the [README](../..
 | API keys per person | REQ-KEY-001 to REQ-KEY-008 |
 | MCP server | REQ-MCP-001 to REQ-MCP-006 |
 | Two roles | REQ-AUTH-004, REQ-AUTH-005, REQ-KEY-004 |
-| Dev mode | REQ-DEV-001 to REQ-DEV-013 |
+| Dev mode | REQ-DEV-001 to REQ-DEV-014 |
 | Release history is append-only (design in brief) | REQ-EVT-005, REQ-EVT-010 |
 | Not a vulnerability scanner | REQ-SCOPE-001 |
 | Not a work tracker | REQ-SCOPE-002 |

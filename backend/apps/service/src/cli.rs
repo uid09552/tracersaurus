@@ -2,7 +2,8 @@
 
 use std::{collections::BTreeMap, net::SocketAddr, path::PathBuf};
 
-use clap::{Args, Parser, Subcommand};
+use clap::{Args, Parser, Subcommand, ValueEnum};
+use tracersaurus_domain::Role;
 
 /// Tracersaurus: release traceability service.
 #[derive(Debug, Parser)]
@@ -79,6 +80,28 @@ pub struct ServeArgs {
     /// set. Only a flag: there is no environment variable and no config key.
     #[arg(long)]
     pub dev_mode: bool,
+
+    /// The role of the dev user (default: user). Only with --dev-mode; it can
+    /// only lower the rights, so read-only behavior is testable.
+    #[arg(long, value_enum, requires = "dev_mode")]
+    pub dev_role: Option<DevRole>,
+}
+
+/// The roles dev mode can run as.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum DevRole {
+    User,
+    Viewer,
+}
+
+impl ServeArgs {
+    /// The role of the dev user.
+    pub fn dev_role(&self) -> Role {
+        match self.dev_role {
+            Some(DevRole::Viewer) => Role::Viewer,
+            Some(DevRole::User) | None => Role::User,
+        }
+    }
 }
 
 impl ServeArgs {
@@ -101,6 +124,7 @@ impl ServeArgs {
 #[cfg(test)]
 mod tests {
     use clap::{CommandFactory, Parser};
+    use tracersaurus_domain::Role;
 
     use super::{Cli, Command, ServeArgs, TenantArgs, TenantCommand};
 
@@ -174,6 +198,42 @@ mod tests {
         assert!(Cli::try_parse_from(["tracersaurus", "serve", "--dev-mode=true"]).is_err());
         assert!(Cli::try_parse_from(["tracersaurus", "migrate", "--dev-mode"]).is_err());
         assert!(Cli::try_parse_from(["tracersaurus", "tenant", "list", "--dev-mode"]).is_err());
+    }
+
+    #[test]
+    fn dev_role_lowers_the_dev_user_and_needs_dev_mode() {
+        let parse = |args: &[&str]| {
+            let mut all = vec!["tracersaurus", "serve"];
+            all.extend_from_slice(args);
+            Cli::try_parse_from(all).ok().and_then(serve_args)
+        };
+        let role = |args: &[&str]| parse(args).map(|a| a.dev_role());
+        assert_eq!(role(&["--dev-mode"]), Some(Role::User));
+        assert_eq!(
+            role(&["--dev-mode", "--dev-role", "viewer"]),
+            Some(Role::Viewer)
+        );
+        assert_eq!(
+            role(&["--dev-mode", "--dev-role", "user"]),
+            Some(Role::User)
+        );
+        for refused in [
+            &["--dev-role", "viewer"][..],
+            &["--dev-mode", "--dev-role", "admin"],
+            &["--dev-mode", "--dev-role"],
+            &["--dev-mode", "--dev-role", "VIEWER"],
+        ] {
+            assert!(parse(refused).is_none(), "{refused:?}");
+        }
+        let cli = Cli::try_parse_from([
+            "tracersaurus",
+            "serve",
+            "--dev-mode",
+            "--dev-role",
+            "viewer",
+        ]);
+        let flags = cli.ok().and_then(serve_args).map(|a| a.flags());
+        assert!(flags.is_some_and(|f| !f.contains_key("dev_role")));
     }
 
     #[test]

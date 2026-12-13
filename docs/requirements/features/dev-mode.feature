@@ -133,3 +133,20 @@ Feature: Dev mode
     When the dev mode warning is scheduled
     Then it repeats every 60 seconds
 
+  @REQ-DEV-014
+  Scenario: Dev mode can run as a viewer
+    Given the server runs "serve --dev-mode --dev-role viewer --bind 127.0.0.1:8080"
+    When a caller requests GET /me
+    Then the response has subject "dev", tenant "demo" and role "viewer"
+    And a request to an operation that needs role "user" gets 403
+
+  @REQ-DEV-014
+  Scenario Outline: The dev role is restricted
+    When I start "<command>"
+    Then the process exits with a non-zero status
+
+    Examples:
+      | command                                      |
+      | serve --dev-role viewer                      |
+      | serve --dev-mode --dev-role admin            |
+      | serve --dev-mode --dev-role                  |

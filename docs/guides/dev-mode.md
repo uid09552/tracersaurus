@@ -7,6 +7,7 @@ migrated database (`database_url`); it creates the tenant `demo` on start.
 ```sh
 tracersaurus migrate
 tracersaurus serve --dev-mode        # listens on 127.0.0.1:8080 by default
+tracersaurus serve --dev-mode --dev-role viewer   # the same, read-only
 ```
 
 Safeguards (all refuse to start, there is no override):
@@ -26,6 +27,7 @@ While it runs:
   reserved for dev mode).
 
 * Every request runs as the real user record `dev` (role `user`) in tenant `demo`.
+  With `--dev-role viewer` the role is `viewer`, to test read-only behavior (`--dev-role` needs `--dev-mode`; only `user` and `viewer` are accepted).
   Tokens and API keys are ignored. `GET /api/v1/me` returns `devMode: true` and
   `authMethod: dev`.
 

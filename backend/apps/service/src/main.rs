@@ -56,7 +56,7 @@ async fn main() -> anyhow::Result<()> {
     tracing::info!(?config, "configuration loaded");
 
     match cli.command {
-        Command::Serve(args) => server::serve(config, args.dev_mode).await,
+        Command::Serve(args) => server::serve(config, args.dev_mode.then(|| args.dev_role())).await,
         Command::Migrate(_) => database::migrate(&config).await,
         Command::Tenant(args) => tenants::run(&config, args.command).await,
     }
