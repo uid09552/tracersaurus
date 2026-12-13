@@ -19,6 +19,7 @@ use axum::{
 use serde::Serialize;
 use tracersaurus_application::auth::{AuthContext, AuthError, AuthMethod, Authenticator};
 use tracersaurus_domain::Role;
+use utoipa::ToSchema;
 
 use crate::{ApiError, Identity};
 
@@ -186,16 +187,16 @@ async fn token_context(
         })
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
-struct TenantView {
+pub(crate) struct TenantView {
     id: String,
     name: String,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
-struct Me {
+pub(crate) struct Me {
     subject: String,
     display_name: String,
     tenant: TenantView,
@@ -205,7 +206,17 @@ struct Me {
 }
 
 /// `GET /me`: the caller, their tenant and role.
-async fn me(Extension(context): Extension<AuthContext>) -> Json<Me> {
+#[utoipa::path(
+    get,
+    path = "/me",
+    operation_id = "getMe",
+    responses(
+        (status = 200, description = "The caller", body = Me),
+        (status = 401, description = "Unauthorized"),
+        (status = 429, description = "Too many requests"),
+    )
+)]
+pub(crate) async fn me(Extension(context): Extension<AuthContext>) -> Json<Me> {
     Json(Me {
         subject: context.subject,
         display_name: context.display_name,
