@@ -14,14 +14,14 @@ use std::{
 };
 
 use axum::{
-    extract::{ConnectInfo, Request, State},
+    extract::{ConnectInfo, MatchedPath, Request, State},
     http::{HeaderValue, header},
     middleware::Next,
     response::{IntoResponse, Response},
 };
 use tokio::sync::Semaphore;
 
-use crate::problem::ApiError;
+use crate::{metrics::Metrics, problem::ApiError};
 
 /// Identifies one request in responses, problems and (later) logs.
 #[derive(Debug, Clone)]
@@ -176,4 +176,54 @@ pub async fn limit_rate(
         Ok(()) => next.run(request).await,
         Err(retry_after) => ApiError::too_many_requests(retry_after).into_response(),
     }
+}
+
+/// Who made the request, once authentication has run. The authentication layer
+/// (T1.5) puts it in the response extensions, so the request log can name the
+/// tenant and user without the logger knowing about tokens.
+#[derive(Debug, Clone)]
+pub struct Identity {
+    pub tenant_id: String,
+    pub user: String,
+}
+
+/// One log line and the RED metrics per request. Only whitelisted fields are
+/// logged: ids, method, route template, status and time. Never headers, query
+/// strings, raw paths or bodies, so tokens and API keys cannot leak here.
+pub async fn observe(
+    State(metrics): State<Arc<Metrics>>,
+    request: Request,
+    next: Next,
+) -> Response {
+    let started = Instant::now();
+    let method = request.method().as_str().to_owned();
+    let route = request
+        .extensions()
+        .get::<MatchedPath>()
+        .map_or_else(|| "unmatched".to_owned(), |path| path.as_str().to_owned());
+    let trace_id = request
+        .extensions()
+        .get::<TraceId>()
+        .map(|id| id.0.clone())
+        .unwrap_or_default();
+
+    let response = next.run(request).await;
+
+    let elapsed = started.elapsed();
+    let status = response.status().as_u16();
+    metrics.record(&method, &route, status, elapsed);
+    let identity = response.extensions().get::<Identity>();
+    let tenant_id = identity.map(|identity| identity.tenant_id.as_str());
+    let user = identity.map(|identity| identity.user.as_str());
+    let duration_ms = elapsed.as_secs_f64() * 1000.0;
+    if status >= 500 {
+        tracing::error!(
+            %trace_id, %method, %route, status, duration_ms, tenant_id, user, "request"
+        );
+    } else {
+        tracing::info!(
+            %trace_id, %method, %route, status, duration_ms, tenant_id, user, "request"
+        );
+    }
+    response
 }

@@ -1504,6 +1504,8 @@ dependencies = [
  "tower",
  "tower-http",
  "tracersaurus-application",
+ "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]
@@ -1530,6 +1532,7 @@ dependencies = [
  "tracersaurus-application",
  "tracersaurus-domain",
  "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]

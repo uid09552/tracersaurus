@@ -104,6 +104,40 @@ pub fn pool(settings: &DbSettings) -> Result<Pool, DbError> {
         .build_unchecked(manager))
 }
 
+/// How busy the pool is, for metrics.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PoolState {
+    /// Connections open now, idle or not.
+    pub connections: u32,
+    pub idle: u32,
+    /// Connections handed out right now.
+    pub in_use: u32,
+    /// The configured maximum.
+    pub max: u32,
+}
+
+impl PoolState {
+    /// Share of the pool in use, from 0.0 to 1.0. At 1.0 new requests wait.
+    pub fn saturation(&self) -> f64 {
+        if self.max == 0 {
+            0.0
+        } else {
+            f64::from(self.in_use) / f64::from(self.max)
+        }
+    }
+}
+
+/// A snapshot of `pool`, whose configured size is `max`.
+pub fn pool_state(pool: &Pool, max: u32) -> PoolState {
+    let state = pool.state();
+    PoolState {
+        connections: state.connections,
+        idle: state.idle_connections,
+        in_use: state.connections.saturating_sub(state.idle_connections),
+        max,
+    }
+}
+
 /// Versions of the migrations compiled into this binary, oldest first.
 pub fn embedded_versions() -> Vec<String> {
     MigrationSource::<Pg>::migrations(&MIGRATIONS)

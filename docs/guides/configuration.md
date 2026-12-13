@@ -26,6 +26,7 @@ Keys are flat. The environment variable for a key is `TRACERSAURUS_` plus the ke
 | `rate_limit_per_minute` | 600 | 1 to 1000000 | |
 | `max_concurrent_requests` | 512 | 1 to 100000 | Requests handled at once; more get a 503 problem with `Retry-After`. |
 | `shutdown_grace_secs` | 25 | 1 to 300 | After SIGTERM, in-flight requests get this long to finish before they are closed. |
+| `metrics_bind` | none (off) | socket address | Address of the Prometheus `/metrics` listener. Keep it off the public network: it is not authenticated. See `docs/guides/observability.md`. |
 
 The OIDC keys and the claim names are read and checked now and used by T1.5. The database keys are used since T1.3, the limits since T1.6.
 

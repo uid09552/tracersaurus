@@ -153,6 +153,28 @@ async fn the_pool_is_bounded_and_acquire_times_out() -> TestResult {
     database.drop().await
 }
 
+#[tokio::test]
+async fn pool_state_shows_connections_in_use() -> TestResult {
+    let database = TestDb::create().await?;
+    let pool = db::pool(&DbSettings {
+        url: database.url.clone(),
+        pool_size: 3,
+        connect_timeout: Duration::from_secs(2),
+    })?;
+    assert_eq!(db::pool_state(&pool, 3).in_use, 0);
+
+    let held = pool.get().await?;
+    let state = db::pool_state(&pool, 3);
+    assert_eq!(state.in_use, 1);
+    assert_eq!(state.max, 3);
+    assert!((state.saturation() - 1.0 / 3.0).abs() < 1e-9);
+
+    drop(held);
+    assert_eq!(db::pool_state(&pool, 3).in_use, 0);
+    drop(pool);
+    database.drop().await
+}
+
 #[test]
 fn every_migration_has_a_down_script() -> TestResult {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../migrations");
