@@ -7,3 +7,7 @@ coverage/
 scripts/
 **/.env
 **/.env.*
+src/app/api/generated/
+test-results/
+playwright-report/
+e2e/
