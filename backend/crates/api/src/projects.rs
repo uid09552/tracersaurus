@@ -131,7 +131,7 @@ pub(crate) struct ProjectView {
     audit: Audit,
 }
 
-fn time(at: SystemTime) -> String {
+pub(crate) fn time(at: SystemTime) -> String {
     rfc3339(at)
 }
 

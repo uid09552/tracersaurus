@@ -240,12 +240,12 @@ pub struct Projects {
     audit: Arc<dyn AuditLog>,
 }
 
-fn is_id(text: &str) -> bool {
+pub(crate) fn is_id(text: &str) -> bool {
     TenantId::new(text).is_ok()
 }
 
 /// A strong validator: one quoted string of printable ASCII, no `W/`, not `*`.
-fn well_formed(etag: &str) -> bool {
+pub(crate) fn well_formed(etag: &str) -> bool {
     let inner = etag
         .strip_prefix('"')
         .and_then(|rest| rest.strip_suffix('"'));

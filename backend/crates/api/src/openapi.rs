@@ -11,6 +11,7 @@ use crate::{
         Actor, Audit, LabelPage, LabelUsageView, ProjectCreate, ProjectPage, ProjectUpdate,
         ProjectView,
     },
+    services::{ServiceCreate, ServicePage, ServiceUpdate, ServiceView},
     stages::{StageCreate, StageList, StageOrder, StageUpdate, StageView},
 };
 
@@ -26,7 +27,11 @@ use crate::{
         crate::stages::list_stages,
         crate::stages::create_stage,
         crate::stages::update_stage,
-        crate::stages::reorder_stages
+        crate::stages::reorder_stages,
+        crate::services::create_service,
+        crate::services::get_service,
+        crate::services::update_service,
+        crate::services::list_services
     ),
     components(schemas(
         Me,
@@ -43,7 +48,11 @@ use crate::{
         StageList,
         StageCreate,
         StageUpdate,
-        StageOrder
+        StageOrder,
+        ServiceCreate,
+        ServiceUpdate,
+        ServiceView,
+        ServicePage
     ))
 )]
 struct ApiDoc;

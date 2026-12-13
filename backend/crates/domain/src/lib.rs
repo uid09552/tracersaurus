@@ -5,12 +5,16 @@
 
 mod project;
 mod role;
+mod service;
+#[cfg(test)]
+mod service_tests;
 mod tenant;
 mod time;
 mod version;
 
 pub use project::{FieldProblem, check_description, check_labels, check_name, stage_names};
 pub use role::Role;
+pub use service::{check_purl, check_tags};
 pub use tenant::{
     DEV_TENANT_NAME, TenantDisplayName, TenantDisplayNameError, TenantId, TenantIdError,
     TenantName, TenantNameError,

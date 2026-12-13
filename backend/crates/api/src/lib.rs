@@ -15,6 +15,7 @@ mod pagination;
 mod problem;
 mod projects;
 mod query;
+mod services;
 mod stack;
 mod stages;
 
@@ -39,6 +40,7 @@ pub use pagination::{Cursor, MAX_CURSOR_LEN, Page};
 pub use problem::{ApiError, FieldError};
 pub use projects::routes as project_routes;
 pub use query::{ListQuery, QuerySpec, Sort};
+pub use services::routes as service_routes;
 pub use stack::{Identity, TraceId};
 pub use stages::routes as stage_routes;
 
