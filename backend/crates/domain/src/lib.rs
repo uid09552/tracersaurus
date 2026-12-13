@@ -8,6 +8,7 @@ mod role;
 mod service;
 #[cfg(test)]
 mod service_tests;
+mod stage_state;
 mod tenant;
 mod time;
 mod version;
@@ -16,11 +17,12 @@ mod version_order;
 pub use project::{FieldProblem, check_description, check_labels, check_name, stage_names};
 pub use role::Role;
 pub use service::{check_purl, check_tags};
+pub use stage_state::{EventFacts, EventKind, StageState, StageStatus, derive_status, is_date};
 pub use tenant::{
     DEV_TENANT_NAME, TenantDisplayName, TenantDisplayNameError, TenantId, TenantIdError,
     TenantName, TenantNameError,
 };
-pub use time::{rfc3339, truncate_to_micros, unix_micros};
+pub use time::{parse_rfc3339, rfc3339, truncate_to_micros, unix_micros};
 pub use version::{VersionString, VersionStringError};
 pub use version_order::{
     SortKey, compare_order, compare_total, latest_version, sort_key, sort_versions,

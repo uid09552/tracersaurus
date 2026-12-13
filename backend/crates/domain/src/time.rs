@@ -38,6 +38,73 @@ pub fn rfc3339(at: SystemTime) -> String {
     out
 }
 
+/// Parses an RFC 3339 timestamp (`2027-01-16T09:30:00Z`, with an optional fraction
+/// of up to 6 digits and a `Z` or `+hh:mm` / `-hh:mm` offset). `None` if it is
+/// not one, or lies before 1970.
+pub fn parse_rfc3339(text: &str) -> Option<SystemTime> {
+    let b = text.as_bytes();
+    if b.len() < 20 || !text.is_ascii() || b[10] != b'T' && b[10] != b't' {
+        return None;
+    }
+    let num = |range: std::ops::Range<usize>| -> Option<i64> {
+        let part = text.get(range)?;
+        part.bytes()
+            .all(|c| c.is_ascii_digit())
+            .then(|| part.parse().ok())?
+    };
+    if !crate::is_date(&text[..10]) || b[13] != b':' || b[16] != b':' {
+        return None;
+    }
+    let (year, month, day) = (num(0..4)?, num(5..7)?, num(8..10)?);
+    let (hour, minute, second) = (num(11..13)?, num(14..16)?, num(17..19)?);
+    if hour > 23 || minute > 59 || second > 60 {
+        return None;
+    }
+    let mut at = 19;
+    let mut micros = 0i64;
+    if b[at] == b'.' {
+        let digits = text[at + 1..]
+            .bytes()
+            .take_while(u8::is_ascii_digit)
+            .count();
+        if digits == 0 || digits > 6 {
+            return None;
+        }
+        micros = num(at + 1..at + 1 + digits)? * 10i64.pow(u32::try_from(6 - digits).ok()?);
+        at += 1 + digits;
+    }
+    let offset = match &text[at..] {
+        "Z" | "z" => 0,
+        rest if rest.len() == 6 && (rest.starts_with('+') || rest.starts_with('-')) => {
+            if &rest[3..4] != ":" {
+                return None;
+            }
+            let (h, m) = (num(at + 1..at + 3)?, num(at + 4..at + 6)?);
+            if h > 23 || m > 59 {
+                return None;
+            }
+            let secs = h * 3600 + m * 60;
+            if rest.starts_with('+') { secs } else { -secs }
+        }
+        _ => return None,
+    };
+    let days = days_from_civil(year, month, day);
+    let secs = days * 86_400 + hour * 3600 + minute * 60 + second.min(59) - offset;
+    let total = secs.checked_mul(1_000_000)?.checked_add(micros)?;
+    Some(UNIX_EPOCH + Duration::from_micros(u64::try_from(total).ok()?))
+}
+
+/// Calendar date to days since 1970-01-01 (the inverse of `civil_from_days`).
+fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
+    let y = if month <= 2 { year - 1 } else { year };
+    let era = y.div_euclid(400);
+    let yoe = y.rem_euclid(400);
+    let mp = if month > 2 { month - 3 } else { month + 9 };
+    let doy = (153 * mp + 2) / 5 + day - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + doe - 719_468
+}
+
 /// Days since 1970-01-01 to a calendar date (Howard Hinnant's algorithm).
 fn civil_from_days(days: i64) -> (i64, i64, i64) {
     let z = days + 719_468;
@@ -58,6 +125,53 @@ mod tests {
 
     fn at(secs: u64, micros: u32) -> SystemTime {
         UNIX_EPOCH + Duration::new(secs, micros * 1000)
+    }
+
+    #[test]
+    fn parses_what_it_formats_and_offsets() {
+        for secs in [0, 1, 86_399, 951_782_400, 1_800_000_000, 4_102_444_800] {
+            for micros in [0, 1, 123_456, 999_999] {
+                let t = at(secs, micros);
+                assert_eq!(parse_rfc3339(&rfc3339(t)), Some(t), "{secs} {micros}");
+            }
+        }
+        assert_eq!(
+            parse_rfc3339("2027-01-16T09:30:00Z"),
+            Some(at(1_800_091_800, 0))
+        );
+        assert_eq!(
+            parse_rfc3339("2027-01-16T10:30:00+01:00"),
+            Some(at(1_800_091_800, 0))
+        );
+        assert_eq!(
+            parse_rfc3339("2027-01-16T04:30:00-05:00"),
+            Some(at(1_800_091_800, 0))
+        );
+        assert_eq!(
+            parse_rfc3339("2027-01-16T09:30:00.5Z"),
+            Some(at(1_800_091_800, 500_000))
+        );
+    }
+
+    #[test]
+    fn rejects_what_is_not_rfc3339() {
+        for bad in [
+            "",
+            "2027-01-16",
+            "2027-01-16T09:30:00",
+            "2027-01-16 09:30:00Z",
+            "2027-02-30T00:00:00Z",
+            "2027-01-16T24:00:00Z",
+            "2027-01-16T09:60:00Z",
+            "2027-01-16T09:30:00.Z",
+            "2027-01-16T09:30:00.1234567Z",
+            "2027-01-16T09:30:00+0100",
+            "2027-01-16T09:30:00+24:00",
+            "1969-12-31T23:59:59Z",
+            "2027-01-16T09:30:00Zjunk",
+        ] {
+            assert_eq!(parse_rfc3339(bad), None, "{bad}");
+        }
     }
 
     #[test]

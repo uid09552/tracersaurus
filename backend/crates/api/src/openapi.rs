@@ -12,6 +12,7 @@ use crate::{
         ProjectView,
     },
     services::{ServiceCreate, ServicePage, ServiceUpdate, ServiceView},
+    stage_events::{StageEventCreate, StageEventPage, StageEventView},
     stage_rules::{StageRuleItem, StageRulesBody},
     stages::{StageCreate, StageList, StageOrder, StageUpdate, StageView},
     versions::{StageStatusView, VersionPage, VersionPutBody, VersionUpdateBody, VersionView},
@@ -39,7 +40,9 @@ use crate::{
         crate::versions::update_version,
         crate::versions::list_versions,
         crate::stage_rules::get_stage_rules,
-        crate::stage_rules::set_stage_rules
+        crate::stage_rules::set_stage_rules,
+        crate::stage_events::record_event,
+        crate::stage_events::list_events
     ),
     components(schemas(
         Me,
@@ -67,7 +70,10 @@ use crate::{
         VersionPage,
         VersionPutBody,
         VersionUpdateBody,
-        StageStatusView
+        StageStatusView,
+        StageEventView,
+        StageEventCreate,
+        StageEventPage
     ))
 )]
 struct ApiDoc;

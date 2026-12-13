@@ -12,7 +12,11 @@ use crate::projects::{
 use crate::services::{
     ServiceChange, ServiceError, ServiceItem, ServiceQuery, ServiceRecord, ServiceRepository,
 };
-use crate::stage_rules::{RuleInput, RulesState, StageRuleError, StageRuleRepository};
+use crate::stage_events::{
+    Decider, Decision, Overview, Recorded, Snapshot, StageEventError, StageEventItem,
+    StageEventRepository, StageInfo,
+};
+use crate::stage_rules::{Requirement, RuleInput, RulesState, StageRuleError, StageRuleRepository};
 use crate::stages::{
     StageChange, StageError, StageItem, StageRepository, check_create, check_reorder, check_update,
     in_order,
@@ -24,6 +28,9 @@ use crate::versions::{
 
 type Fut<'a, T> = std::pin::Pin<Box<dyn std::future::Future<Output = T> + Send + 'a>>;
 
+/// (tenant, version, key) to the request and the event ID.
+type KeyStore = HashMap<(String, String, String), (String, String)>;
+
 /// Projects in memory, tenant-scoped like the database: another tenant's
 /// project is never found, by name or by ID.
 #[derive(Default)]
@@ -34,6 +41,10 @@ pub struct InMemoryProjects {
     versions: Mutex<Vec<(String, VersionItem)>>,
     /// Per service: the counter and the stored rules.
     rules: Mutex<HashMap<String, (i64, Vec<RuleInput>)>>,
+    /// Stage events, append-only, with the tenant.
+    events: Mutex<Vec<(String, StageEventItem)>>,
+    /// Idempotency keys: (tenant, version, key) to the request and the event.
+    keys: Mutex<KeyStore>,
 }
 
 impl InMemoryProjects {
@@ -818,6 +829,206 @@ impl VersionRepository for InMemoryProjects {
             }
             item.updated_at = Some(change.at);
             Ok(item.clone())
+        })
+    }
+}
+
+impl InMemoryProjects {
+    /// The requirement of a stage for a service: optional without a stored rule.
+    fn requirement_of(&self, service_id: &str, stage_id: &str) -> Requirement {
+        lock(&self.rules)
+            .get(service_id)
+            .and_then(|(_, items)| items.iter().find(|r| r.stage_id == stage_id))
+            .map_or(Requirement::Optional, |r| r.requirement)
+    }
+
+    /// The events of a version, oldest first, with `superseded_by` filled in.
+    fn events_of(&self, tenant: &str, version_id: &str) -> Vec<StageEventItem> {
+        ordered(
+            lock(&self.events)
+                .iter()
+                .filter(|(t, e)| t == tenant && e.service_version_id == version_id)
+                .map(|(_, e)| e.clone())
+                .collect(),
+        )
+    }
+}
+
+/// Oldest first, and `superseded_by` derived from the `supersedes` of the others.
+fn ordered(mut events: Vec<StageEventItem>) -> Vec<StageEventItem> {
+    let pairs: Vec<(String, String)> = events
+        .iter()
+        .filter_map(|e| e.supersedes.clone().map(|s| (s, e.id.clone())))
+        .collect();
+    for event in &mut events {
+        event.superseded_by = pairs
+            .iter()
+            .find(|(old, _)| *old == event.id)
+            .map(|(_, new)| new.clone());
+    }
+    events.sort_by(|a, b| (a.recorded_at, &a.id).cmp(&(b.recorded_at, &b.id)));
+    events
+}
+
+impl StageEventRepository for InMemoryProjects {
+    fn record<'a>(
+        &'a self,
+        tenant: &'a TenantId,
+        service_version_id: &'a str,
+        stage_id: &'a str,
+        key: &'a str,
+        decide: Decider,
+    ) -> Fut<'a, Result<Recorded, StageEventError>> {
+        Box::pin(async move {
+            // One lock for the whole step stands in for the row lock of the database.
+            let mut store = lock(&self.events);
+            let version = lock(&self.versions)
+                .iter()
+                .find(|(t, v)| t == tenant.as_str() && v.id == service_version_id)
+                .map(|(_, v)| v.clone())
+                .ok_or(StageEventError::NotFound)?;
+            let stages = lock(&self.stages)
+                .get(&version.project_id)
+                .cloned()
+                .unwrap_or_default();
+            let stage_active = stages.iter().any(|s| s.id == stage_id && !s.archived);
+            let requirement = self.requirement_of(&version.service_id, stage_id);
+            let skippable = crate::stages::in_order(&stages, false)
+                .into_iter()
+                .filter(|s| {
+                    self.requirement_of(&version.service_id, &s.id) == Requirement::Optional
+                })
+                .map(|s| s.name)
+                .collect();
+            let all = ordered(
+                store
+                    .iter()
+                    .filter(|(t, e)| {
+                        t == tenant.as_str() && e.service_version_id == service_version_id
+                    })
+                    .map(|(_, e)| e.clone())
+                    .collect(),
+            );
+            let map_key = (
+                tenant.to_string(),
+                service_version_id.to_owned(),
+                key.to_owned(),
+            );
+            let replay = lock(&self.keys).get(&map_key).and_then(|(request, id)| {
+                all.iter()
+                    .find(|e| &e.id == id)
+                    .map(|e| (request.clone(), e.clone()))
+            });
+            let last_recorded_at = all.iter().map(|e| e.recorded_at).max();
+            let snapshot = Snapshot {
+                last_recorded_at,
+                version_archived: version.archived,
+                project_id: version.project_id.clone(),
+                stage_active,
+                requirement,
+                skippable,
+                events: all
+                    .iter()
+                    .filter(|e| e.stage_id == stage_id)
+                    .cloned()
+                    .collect(),
+                replay: replay.clone(),
+            };
+            match decide(&snapshot)? {
+                Decision::Replay => {
+                    let (_, event) = replay.ok_or(StageEventError::Unavailable)?;
+                    Ok(Recorded {
+                        event,
+                        replayed: true,
+                    })
+                }
+                Decision::Insert(row) => {
+                    let event = StageEventItem {
+                        id: format!("40000000-0000-4000-8000-{:012x}", store.len() + 1),
+                        service_version_id: service_version_id.to_owned(),
+                        project_id: row.project_id,
+                        stage_id: stage_id.to_owned(),
+                        kind: row.kind,
+                        planned_date: row.planned_date,
+                        actual_at: row.actual_at,
+                        reason: row.reason,
+                        requirement_at_event: row.requirement_at_event,
+                        supersedes: row.supersedes,
+                        superseded_by: None,
+                        source: row.source,
+                        recorded_at: row.recorded_at,
+                        recorded_by: row.recorded_by,
+                    };
+                    lock(&self.keys).insert(map_key, (row.request, event.id.clone()));
+                    store.push((tenant.to_string(), event.clone()));
+                    Ok(Recorded {
+                        event,
+                        replayed: false,
+                    })
+                }
+            }
+        })
+    }
+
+    fn list<'a>(
+        &'a self,
+        tenant: &'a TenantId,
+        service_version_id: &'a str,
+        stage_id: Option<&'a str>,
+        after: Option<(String, String)>,
+        limit: u32,
+    ) -> Fut<'a, Result<Vec<StageEventItem>, StageEventError>> {
+        Box::pin(async move {
+            let known = lock(&self.versions)
+                .iter()
+                .any(|(t, v)| t == tenant.as_str() && v.id == service_version_id);
+            if !known {
+                return Err(StageEventError::NotFound);
+            }
+            Ok(self
+                .events_of(tenant.as_str(), service_version_id)
+                .into_iter()
+                .filter(|e| stage_id.is_none_or(|s| e.stage_id == s))
+                .filter(|e| {
+                    after.as_ref().is_none_or(|(k, id)| {
+                        (e.sort_key(), e.id.clone()) > (k.clone(), id.clone())
+                    })
+                })
+                .take(limit as usize + 1)
+                .collect())
+        })
+    }
+
+    fn overview<'a>(
+        &'a self,
+        tenant: &'a TenantId,
+        service_version_id: &'a str,
+    ) -> Fut<'a, Result<Option<Overview>, StageEventError>> {
+        Box::pin(async move {
+            let Some(version) = lock(&self.versions)
+                .iter()
+                .find(|(t, v)| t == tenant.as_str() && v.id == service_version_id)
+                .map(|(_, v)| v.clone())
+            else {
+                return Ok(None);
+            };
+            let stages = lock(&self.stages)
+                .get(&version.project_id)
+                .cloned()
+                .unwrap_or_default();
+            let stages = crate::stages::in_order(&stages, false)
+                .into_iter()
+                .map(|s| StageInfo {
+                    requirement: self.requirement_of(&version.service_id, &s.id),
+                    id: s.id,
+                    name: s.name,
+                    release_of_record: s.release_of_record,
+                })
+                .collect();
+            Ok(Some(Overview {
+                stages,
+                events: self.events_of(tenant.as_str(), service_version_id),
+            }))
         })
     }
 }

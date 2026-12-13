@@ -8,6 +8,7 @@ pub mod auth;
 pub mod ports;
 pub mod projects;
 pub mod services;
+pub mod stage_events;
 pub mod stage_rules;
 pub mod stages;
 pub mod tenants;
@@ -16,6 +17,8 @@ pub mod versions;
 
 #[cfg(test)]
 mod projects_tests;
+#[cfg(test)]
+mod stage_events_tests;
 #[cfg(test)]
 mod stage_rules_tests;
 

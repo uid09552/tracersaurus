@@ -22,13 +22,14 @@ use serde_json::{Value, json};
 use tower::ServiceExt;
 use tracersaurus_api::{
     Authentication, Limits, Metrics, builtin_operations, project_routes, router_observed,
-    service_routes, stage_routes, stage_rule_routes, v1, version_routes,
+    service_routes, stage_event_routes, stage_routes, stage_rule_routes, v1, version_routes,
 };
 use tracersaurus_application::{
     auth::{AuthError, Authenticator, ClaimSettings, Principal, UserDirectory},
     ports::{AuditEvent, AuditLog, FixedClock, Readiness, TokenVerifier},
     projects::Projects,
     services::Services,
+    stage_events::StageEvents,
     stage_rules::StageRules,
     stages::Stages,
     testing::InMemoryProjects,
@@ -81,8 +82,8 @@ fn fixtures() -> Vec<(&'static str, Fixture)> {
         ("putServiceVersion", Project),
         ("getServiceVersion", Project),
         ("updateServiceVersion", Project),
-        ("listStageEvents", Pending("T4.2")),
-        ("recordStageEvent", Pending("T4.2")),
+        ("listStageEvents", Project),
+        ("recordStageEvent", Project),
         ("addDependency", Pending("T6.2")),
         ("removeDependency", Pending("T6.2")),
         ("listDependencies", Pending("T6.2")),
@@ -168,7 +169,13 @@ fn pending_means_no_route_and_a_checked_operation_has_one() -> TestResult {
         .chain(stage_routes(stages()).operations().iter().cloned())
         .chain(service_routes(services()).operations().iter().cloned())
         .chain(stage_rule_routes(rules()).operations().iter().cloned())
-        .chain(version_routes(versions()).operations().iter().cloned())
+        .chain(
+            version_routes(versions(), events())
+                .operations()
+                .iter()
+                .cloned(),
+        )
+        .chain(stage_event_routes(events()).operations().iter().cloned())
         .map(|o| (o.method.to_owned(), o.path))
         .collect();
     let operations = spec_operations()?;
@@ -297,6 +304,14 @@ fn versions() -> Arc<Versions> {
     ))
 }
 
+fn events() -> Arc<StageEvents> {
+    Arc::new(StageEvents::new(
+        Arc::new(InMemoryProjects::default()),
+        clock(),
+        Arc::new(Quiet),
+    ))
+}
+
 fn stages() -> Arc<Stages> {
     Arc::new(Stages::new(
         Arc::new(InMemoryProjects::default()),
@@ -311,7 +326,14 @@ fn app() -> Router {
 
 /// One store behind both use cases, so a stage can belong to a seeded project.
 fn app_with(projects: Arc<Projects>) -> Router {
-    app_over(projects, stages(), services(), rules(), versions())
+    app_over(
+        projects,
+        stages(),
+        services(),
+        rules(),
+        versions(),
+        events(),
+    )
 }
 
 fn app_over(
@@ -320,6 +342,7 @@ fn app_over(
     services: Arc<Services>,
     rules: Arc<StageRules>,
     versions: Arc<Versions>,
+    events: Arc<StageEvents>,
 ) -> Router {
     let authentication = Authentication::Tokens(Arc::new(Authenticator::new(
         Arc::new(Verifier),
@@ -335,7 +358,8 @@ fn app_over(
                 .merge(stage_routes(stages))
                 .merge(service_routes(services))
                 .merge(stage_rule_routes(rules))
-                .merge(version_routes(versions)),
+                .merge(version_routes(versions, events.clone()))
+                .merge(stage_event_routes(events)),
         ),
         Arc::new(Metrics::new()),
     )
@@ -401,7 +425,8 @@ async fn send(
     let mut request = Request::builder()
         .method(method)
         .uri(format!("/api/v1{path}"))
-        .header("authorization", format!("Bearer {token}"));
+        .header("authorization", format!("Bearer {token}"))
+        .header("idempotency-key", "cross-tenant-key-1");
     if body.is_some() {
         request = request.header("content-type", "application/json");
     }
@@ -552,7 +577,7 @@ async fn stage_operations_never_reach_another_tenants_project() -> TestResult {
     let store = Arc::new(InMemoryProjects::default());
     let projects = Arc::new(Projects::new(store.clone(), clock(), Arc::new(Quiet)));
     let stages = Arc::new(Stages::new(store, clock(), Arc::new(Quiet)));
-    let app = app_over(projects, stages, services(), rules(), versions());
+    let app = app_over(projects, stages, services(), rules(), versions(), events());
     let (status, _, made) = send(
         &app,
         "acme",
@@ -621,7 +646,7 @@ async fn service_operations_never_reach_another_tenants_services() -> TestResult
         clock(),
         Arc::new(Quiet),
     ));
-    let app = app_over(projects, stages, services, rules(), versions());
+    let app = app_over(projects, stages, services, rules(), versions(), events());
     let (status, _, made) = send(
         &app,
         "acme",
@@ -680,7 +705,7 @@ async fn stage_rule_operations_never_reach_another_tenants_service() -> TestResu
     let services = Arc::new(Services::new(store.clone(), clock(), Arc::new(Quiet)));
     let rules = Arc::new(StageRules::new(store.clone(), Arc::new(Quiet)));
     let stages = Arc::new(Stages::new(store, clock(), Arc::new(Quiet)));
-    let app = app_over(projects, stages, services, rules, versions());
+    let app = app_over(projects, stages, services, rules, versions(), events());
     let (_, _, made) = send(
         &app,
         "acme",
@@ -732,8 +757,9 @@ async fn version_operations_never_reach_another_tenants_versions() -> TestResult
     let store = Arc::new(InMemoryProjects::default());
     let projects = Arc::new(Projects::new(store.clone(), clock(), Arc::new(Quiet)));
     let services = Arc::new(Services::new(store.clone(), clock(), Arc::new(Quiet)));
-    let versions = Arc::new(Versions::new(store, clock(), Arc::new(Quiet)));
-    let app = app_over(projects, stages(), services, rules(), versions);
+    let versions = Arc::new(Versions::new(store.clone(), clock(), Arc::new(Quiet)));
+    let events = Arc::new(StageEvents::new(store, clock(), Arc::new(Quiet)));
+    let app = app_over(projects, stages(), services, rules(), versions, events);
     let (_, _, made) = send(
         &app,
         "acme",
@@ -799,5 +825,90 @@ async fn version_operations_never_reach_another_tenants_versions() -> TestResult
     );
     let (_, _, all) = send(&app, "acme", "GET", &list, None, None).await?;
     assert_eq!(all["items"].as_array().map(Vec::len), Some(1));
+    Ok(())
+}
+
+/// Stage events of another tenant's version: listing and recording both answer
+/// 404, and the version's own history and status stay as they were.
+#[tokio::test]
+async fn stage_event_operations_never_reach_another_tenants_versions() -> TestResult {
+    let store = Arc::new(InMemoryProjects::default());
+    let projects = Arc::new(Projects::new(store.clone(), clock(), Arc::new(Quiet)));
+    let services = Arc::new(Services::new(store.clone(), clock(), Arc::new(Quiet)));
+    let versions = Arc::new(Versions::new(store.clone(), clock(), Arc::new(Quiet)));
+    let stages = Arc::new(Stages::new(store.clone(), clock(), Arc::new(Quiet)));
+    let events = Arc::new(StageEvents::new(store, clock(), Arc::new(Quiet)));
+    let app = app_over(projects, stages, services, rules(), versions, events);
+    let (_, _, made) = send(
+        &app,
+        "acme",
+        "POST",
+        "/projects",
+        None,
+        Some(r#"{"name":"P"}"#),
+    )
+    .await?;
+    let project = made["id"].as_str().ok_or("id")?.to_owned();
+    let stage = made["stages"][0]["id"].as_str();
+    let stage = match stage {
+        Some(id) => id.to_owned(),
+        None => {
+            let (_, _, listed) = send(
+                &app,
+                "acme",
+                "GET",
+                &format!("/projects/{project}/stages"),
+                None,
+                None,
+            )
+            .await?;
+            listed["items"][0]["id"]
+                .as_str()
+                .ok_or("stage id")?
+                .to_owned()
+        }
+    };
+    let (_, _, service) = send(
+        &app,
+        "acme",
+        "POST",
+        &format!("/projects/{project}/services"),
+        None,
+        Some(r#"{"name":"S"}"#),
+    )
+    .await?;
+    let service = service["id"].as_str().ok_or("service id")?.to_owned();
+    let (_, _, version) = send(
+        &app,
+        "acme",
+        "PUT",
+        &format!("/services/{service}/versions/1.0.0"),
+        None,
+        Some("{}"),
+    )
+    .await?;
+    let id = version["id"].as_str().ok_or("version id")?.to_owned();
+    let path = format!("/service-versions/{id}/stage-events");
+    let body =
+        json!({"stageId": stage, "kind": "planned", "plannedDate": "2027-01-15"}).to_string();
+    let (status, _, _) = send(&app, "acme", "POST", &path, None, Some(&body)).await?;
+    assert_eq!(status, StatusCode::CREATED);
+    for (method, request_body) in [("GET", None), ("POST", Some(body.as_str()))] {
+        let (status, _, answer) = send(&app, "other", method, &path, None, request_body).await?;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{method}");
+        assert!(!answer.to_string().contains("2027-01-15"), "{answer}");
+    }
+    let (_, _, history) = send(&app, "acme", "GET", &path, None, None).await?;
+    assert_eq!(history["items"].as_array().map(Vec::len), Some(1));
+    let (_, _, seen) = send(
+        &app,
+        "other",
+        "GET",
+        &format!("/service-versions/{id}"),
+        None,
+        None,
+    )
+    .await?;
+    assert_eq!(seen["status"], json!(404));
     Ok(())
 }
