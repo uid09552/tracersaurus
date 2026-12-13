@@ -12,6 +12,7 @@ use crate::{
         ProjectView,
     },
     services::{ServiceCreate, ServicePage, ServiceUpdate, ServiceView},
+    stage_rules::{StageRuleItem, StageRulesBody},
     stages::{StageCreate, StageList, StageOrder, StageUpdate, StageView},
 };
 
@@ -31,7 +32,9 @@ use crate::{
         crate::services::create_service,
         crate::services::get_service,
         crate::services::update_service,
-        crate::services::list_services
+        crate::services::list_services,
+        crate::stage_rules::get_stage_rules,
+        crate::stage_rules::set_stage_rules
     ),
     components(schemas(
         Me,
@@ -52,7 +55,9 @@ use crate::{
         ServiceCreate,
         ServiceUpdate,
         ServiceView,
-        ServicePage
+        ServicePage,
+        StageRuleItem,
+        StageRulesBody
     ))
 )]
 struct ApiDoc;

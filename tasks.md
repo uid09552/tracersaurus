@@ -85,7 +85,7 @@ README: stages per project, stage rules per service (mandatory, optional), regis
 | --- | --- | --- | --- | --- |
 | T3.1 ([#40](https://github.com/uid09552/tracersaurus/issues/40)) | [x] Stages: create, rename, archive, reorder, release-of-record flag (`listStages`, `createStage`, `updateStage`, `reorderStages`) | T2.1 | Yes (schema) | Rename keeps the ID; exactly one release-of-record stage (tests) |
 | T3.2 ([#41](https://github.com/uid09552/tracersaurus/issues/41)) | [x] Services: register, update, archive, tags, optional purl; list with name and tag filters (`createService`, `getService`, `updateService`, `listServices`) | T2.1 | Yes (schema) | Tag filter golden cases pass |
-| T3.3 ([#42](https://github.com/uid09552/tracersaurus/issues/42)) | [ ] Stage rules per service (`getStageRules`, `setStageRules`) | T3.1, T3.2 | — | Missing rule means optional, per [ADR 0001](docs/decisions/0001-domain-model.md) (test) |
+| T3.3 ([#42](https://github.com/uid09552/tracersaurus/issues/42)) | [x] Stage rules per service (`getStageRules`, `setStageRules`) | T3.1, T3.2 | — | Missing rule means optional, per [ADR 0001](docs/decisions/0001-domain-model.md) (test) |
 | T3.4 ([#43](https://github.com/uid09552/tracersaurus/issues/43)) | [ ] UI: project settings (stages with drag-to-reorder, release-of-record), service list and service detail with tag editor (key autocomplete) and stage rules | T3.1 to T3.3 | — | Playwright flows |
 
 ## Phase 4 — Versions, release notes, stage workflow and API keys
