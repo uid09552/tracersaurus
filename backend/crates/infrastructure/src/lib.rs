@@ -4,5 +4,6 @@
 //! (`scripts/check-layers.sh`).
 
 mod clock;
+pub mod db;
 
 pub use clock::SystemClock;
