@@ -9,6 +9,9 @@ use crate::projects::{
     CreatedProject, LabelUsage, Project, ProjectChange, ProjectError, ProjectQuery, ProjectRecord,
     ProjectRepository, SortField, Stage,
 };
+use crate::services::{
+    ServiceChange, ServiceError, ServiceItem, ServiceQuery, ServiceRecord, ServiceRepository,
+};
 use crate::stages::{
     StageChange, StageError, StageItem, StageRepository, check_create, check_reorder, check_update,
     in_order,
@@ -22,6 +25,7 @@ type Fut<'a, T> = std::pin::Pin<Box<dyn std::future::Future<Output = T> + Send +
 pub struct InMemoryProjects {
     rows: Mutex<Vec<(String, Project)>>,
     stages: Mutex<HashMap<String, Vec<StageItem>>>,
+    services: Mutex<Vec<(String, ServiceItem)>>,
 }
 
 impl InMemoryProjects {
@@ -399,6 +403,160 @@ impl StageRepository for InMemoryProjects {
                 }
             }
             Ok(in_order(items, false))
+        })
+    }
+}
+
+fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+impl ServiceRepository for InMemoryProjects {
+    fn create<'a>(
+        &'a self,
+        tenant: &'a TenantId,
+        record: ServiceRecord,
+    ) -> Fut<'a, Result<ServiceItem, ServiceError>> {
+        Box::pin(async move {
+            let known = lock(&self.rows)
+                .iter()
+                .any(|(t, p)| t == tenant.as_str() && p.id == record.project_id);
+            if !known {
+                return Err(ServiceError::NotFound);
+            }
+            let mut rows = lock(&self.services);
+            if rows
+                .iter()
+                .any(|(_, s)| s.project_id == record.project_id && s.name == record.name)
+            {
+                return Err(ServiceError::Conflict);
+            }
+            let item = ServiceItem {
+                id: format!("20000000-0000-4000-8000-{:012x}", rows.len() + 1),
+                project_id: record.project_id,
+                name: record.name,
+                description: record.description,
+                purl: record.purl,
+                tags: record.tags,
+                archived: false,
+                created_at: record.at,
+                created_by: record.actor,
+                updated_at: None,
+            };
+            rows.push((tenant.to_string(), item.clone()));
+            Ok(item)
+        })
+    }
+
+    fn get<'a>(
+        &'a self,
+        tenant: &'a TenantId,
+        id: &'a str,
+    ) -> Fut<'a, Result<Option<ServiceItem>, ServiceError>> {
+        Box::pin(async move {
+            Ok(lock(&self.services)
+                .iter()
+                .find(|(t, s)| t == tenant.as_str() && s.id == id)
+                .map(|(_, s)| s.clone()))
+        })
+    }
+
+    fn list<'a>(
+        &'a self,
+        tenant: &'a TenantId,
+        project_id: &'a str,
+        query: &'a ServiceQuery,
+    ) -> Fut<'a, Result<Vec<ServiceItem>, ServiceError>> {
+        Box::pin(async move {
+            let known = lock(&self.rows)
+                .iter()
+                .any(|(t, p)| t == tenant.as_str() && p.id == project_id);
+            if !known {
+                return Err(ServiceError::NotFound);
+            }
+            let needle = query.q.as_deref().map(str::to_lowercase);
+            let filters = query.filters();
+            let key = |s: &ServiceItem| -> (String, i64, String) {
+                match query.sort {
+                    SortField::Name => (s.name.clone(), 0, s.id.clone()),
+                    SortField::CreatedAt => (
+                        String::new(),
+                        s.sort_key(SortField::CreatedAt).parse().unwrap_or(0),
+                        s.id.clone(),
+                    ),
+                }
+            };
+            let mut found: Vec<ServiceItem> = lock(&self.services)
+                .iter()
+                .filter(|(t, s)| {
+                    t == tenant.as_str()
+                        && s.project_id == project_id
+                        && !s.archived
+                        && needle
+                            .as_ref()
+                            .is_none_or(|n| s.name.to_lowercase().contains(n))
+                        && query.name.as_ref().is_none_or(|n| &s.name == n)
+                        && filters.iter().all(|f| f.matches(&s.tags))
+                })
+                .map(|(_, s)| s.clone())
+                .collect();
+            found.sort_by_key(|s| key(s));
+            if query.descending {
+                found.reverse();
+            }
+            if let Some((after_key, after_id)) = &query.after {
+                let last = match query.sort {
+                    SortField::Name => (after_key.clone(), 0, after_id.clone()),
+                    SortField::CreatedAt => (
+                        String::new(),
+                        after_key.parse().unwrap_or(0),
+                        after_id.clone(),
+                    ),
+                };
+                found.retain(|s| {
+                    if query.descending {
+                        key(s) < last
+                    } else {
+                        key(s) > last
+                    }
+                });
+            }
+            found.truncate(query.limit as usize + 1);
+            Ok(found)
+        })
+    }
+
+    fn update<'a>(
+        &'a self,
+        tenant: &'a TenantId,
+        id: &'a str,
+        expected_etag: &'a str,
+        change: ServiceChange,
+    ) -> Fut<'a, Result<ServiceItem, ServiceError>> {
+        Box::pin(async move {
+            let mut rows = lock(&self.services);
+            let item = rows
+                .iter_mut()
+                .find(|(t, s)| t == tenant.as_str() && s.id == id)
+                .map(|(_, s)| s)
+                .ok_or(ServiceError::NotFound)?;
+            if item.etag() != expected_etag {
+                return Err(ServiceError::PreconditionFailed);
+            }
+            if let Some(description) = change.patch.description {
+                item.description = Some(description);
+            }
+            if let Some(purl) = change.patch.purl {
+                item.purl = Some(purl);
+            }
+            if let Some(tags) = change.patch.tags {
+                item.tags = tags;
+            }
+            if let Some(archived) = change.patch.archived {
+                item.archived = archived;
+            }
+            item.updated_at = Some(change.at);
+            Ok(item.clone())
         })
     }
 }

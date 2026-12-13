@@ -13,13 +13,13 @@ use axum::{Router, extract::connect_info::IntoMakeServiceWithConnectInfo};
 use tokio::{net::TcpListener, signal, sync::oneshot};
 use tracersaurus_api::{
     Limits, Metrics, Secured, metrics_router, project_routes, router_dev_mode, router_observed,
-    stage_routes, v1,
+    service_routes, stage_routes, v1,
 };
 
-use tracersaurus_application::{projects::Projects, stages::Stages};
+use tracersaurus_application::{projects::Projects, services::Services, stages::Stages};
 use tracersaurus_domain::Role;
 use tracersaurus_infrastructure::{
-    PgProjectRepository, PgStageRepository, SystemClock, TracingAuditLog,
+    PgProjectRepository, PgServiceRepository, PgStageRepository, SystemClock, TracingAuditLog,
 };
 
 use crate::{auth, config::Config, database, devmode};
@@ -76,6 +76,11 @@ pub async fn serve(config: Config, dev: Option<Role>) -> anyhow::Result<()> {
         )))
         .merge(stage_routes(Arc::new(Stages::new(
             Arc::new(PgStageRepository::new(pool.clone())),
+            Arc::new(SystemClock),
+            Arc::new(TracingAuditLog),
+        ))))
+        .merge(service_routes(Arc::new(Services::new(
+            Arc::new(PgServiceRepository::new(pool.clone())),
             Arc::new(SystemClock),
             Arc::new(TracingAuditLog),
         )))),

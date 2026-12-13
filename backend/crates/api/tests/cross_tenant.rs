@@ -22,12 +22,13 @@ use serde_json::{Value, json};
 use tower::ServiceExt;
 use tracersaurus_api::{
     Authentication, Limits, Metrics, builtin_operations, project_routes, router_observed,
-    stage_routes, v1,
+    service_routes, stage_routes, v1,
 };
 use tracersaurus_application::{
     auth::{AuthError, Authenticator, ClaimSettings, Principal, UserDirectory},
     ports::{AuditEvent, AuditLog, FixedClock, Readiness, TokenVerifier},
     projects::Projects,
+    services::Services,
     stages::Stages,
     testing::InMemoryProjects,
 };
@@ -68,10 +69,10 @@ fn fixtures() -> Vec<(&'static str, Fixture)> {
         ("updateStage", Project),
         ("reorderStages", Project),
         ("getStagingBoard", Pending("T4.4")),
-        ("listServices", Pending("T3.2")),
-        ("createService", Pending("T3.2")),
-        ("getService", Pending("T3.2")),
-        ("updateService", Pending("T3.2")),
+        ("listServices", Project),
+        ("createService", Project),
+        ("getService", Project),
+        ("updateService", Project),
         ("getStageRules", Pending("T3.3")),
         ("setStageRules", Pending("T3.3")),
         ("listServiceVersions", Pending("T4.1")),
@@ -163,6 +164,7 @@ fn pending_means_no_route_and_a_checked_operation_has_one() -> TestResult {
         .into_iter()
         .chain(project_routes(projects()).operations().iter().cloned())
         .chain(stage_routes(stages()).operations().iter().cloned())
+        .chain(service_routes(services()).operations().iter().cloned())
         .map(|o| (o.method.to_owned(), o.path))
         .collect();
     let operations = spec_operations()?;
@@ -268,6 +270,14 @@ fn projects() -> Arc<Projects> {
     ))
 }
 
+fn services() -> Arc<Services> {
+    Arc::new(Services::new(
+        Arc::new(InMemoryProjects::default()),
+        clock(),
+        Arc::new(Quiet),
+    ))
+}
+
 fn stages() -> Arc<Stages> {
     Arc::new(Stages::new(
         Arc::new(InMemoryProjects::default()),
@@ -282,10 +292,10 @@ fn app() -> Router {
 
 /// One store behind both use cases, so a stage can belong to a seeded project.
 fn app_with(projects: Arc<Projects>) -> Router {
-    app_over(projects, stages())
+    app_over(projects, stages(), services())
 }
 
-fn app_over(projects: Arc<Projects>, stages: Arc<Stages>) -> Router {
+fn app_over(projects: Arc<Projects>, stages: Arc<Stages>, services: Arc<Services>) -> Router {
     let authentication = Authentication::Tokens(Arc::new(Authenticator::new(
         Arc::new(Verifier),
         Arc::new(Directory),
@@ -296,7 +306,9 @@ fn app_over(projects: Arc<Projects>, stages: Arc<Stages>) -> Router {
         Arc::new(Ready),
         v1(
             authentication,
-            project_routes(projects).merge(stage_routes(stages)),
+            project_routes(projects)
+                .merge(stage_routes(stages))
+                .merge(service_routes(services)),
         ),
         Arc::new(Metrics::new()),
     )
@@ -513,7 +525,7 @@ async fn stage_operations_never_reach_another_tenants_project() -> TestResult {
     let store = Arc::new(InMemoryProjects::default());
     let projects = Arc::new(Projects::new(store.clone(), clock(), Arc::new(Quiet)));
     let stages = Arc::new(Stages::new(store, clock(), Arc::new(Quiet)));
-    let app = app_over(projects, stages);
+    let app = app_over(projects, stages, services());
     let (status, _, made) = send(
         &app,
         "acme",
@@ -568,5 +580,67 @@ async fn stage_operations_never_reach_another_tenants_project() -> TestResult {
     assert_eq!(text.matches("\"name\"").count(), 4, "{list}");
     assert_eq!(text.matches("Canary").count(), 1, "{list}");
     assert!(!text.contains("\"X\"") && !text.contains("\"Y\""), "{list}");
+    Ok(())
+}
+
+/// Services of another tenant: every service operation answers 404, by project and by ID.
+#[tokio::test]
+async fn service_operations_never_reach_another_tenants_services() -> TestResult {
+    let store = Arc::new(InMemoryProjects::default());
+    let projects = Arc::new(Projects::new(store.clone(), clock(), Arc::new(Quiet)));
+    let services = Arc::new(Services::new(store, clock(), Arc::new(Quiet)));
+    let stages = Arc::new(Stages::new(
+        Arc::new(InMemoryProjects::default()),
+        clock(),
+        Arc::new(Quiet),
+    ));
+    let app = app_over(projects, stages, services);
+    let (status, _, made) = send(
+        &app,
+        "acme",
+        "POST",
+        "/projects",
+        None,
+        Some(r#"{"name":"P"}"#),
+    )
+    .await?;
+    assert_eq!(status, StatusCode::CREATED);
+    let project = made["id"].as_str().ok_or("id")?.to_owned();
+    let (status, etag, service) = send(
+        &app,
+        "acme",
+        "POST",
+        &format!("/projects/{project}/services"),
+        None,
+        Some(r#"{"name":"Secret","tags":{"team":"x"}}"#),
+    )
+    .await?;
+    assert_eq!(status, StatusCode::CREATED);
+    let id = service["id"].as_str().ok_or("service id")?.to_owned();
+    let etag = etag.ok_or("etag")?;
+    let list = format!("/projects/{project}/services");
+    let one = format!("/services/{id}");
+    for (method, path, if_match, body) in [
+        ("GET", list.clone(), None, None),
+        ("POST", list.clone(), None, Some(r#"{"name":"X"}"#)),
+        ("GET", one.clone(), None, None),
+        (
+            "PATCH",
+            one.clone(),
+            Some(etag.as_str()),
+            Some(r#"{"archived":true}"#),
+        ),
+    ] {
+        let (status, _, answer) = send(&app, "other", method, &path, if_match, body).await?;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{method} {path}");
+        assert!(!answer.to_string().contains("Secret"), "{answer}");
+    }
+    // acme's service is unchanged
+    let (status, again, body) = send(&app, "acme", "GET", &one, None, None).await?;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        (again, body["archived"].clone()),
+        (Some(etag), json!(false))
+    );
     Ok(())
 }
