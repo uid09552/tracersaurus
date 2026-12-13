@@ -416,3 +416,41 @@ async fn project_operations_never_reach_another_tenants_project() -> TestResult 
     assert_eq!(body["name"], "Secret");
     Ok(())
 }
+
+/// Golden `isolation.json` (read-project): the answer for another tenant's
+/// project is the one for an ID that does not exist, so it reveals nothing.
+#[tokio::test]
+async fn a_foreign_project_answers_like_an_unknown_one() -> TestResult {
+    let app = app_with(projects());
+    let (_, _, made) = send(
+        &app,
+        "acme",
+        "POST",
+        "/projects",
+        None,
+        Some(r#"{"name":"shop"}"#),
+    )
+    .await?;
+    let id = made["id"].as_str().ok_or("id")?;
+    let (foreign, _, foreign_body) =
+        send(&app, "other", "GET", &format!("/projects/{id}"), None, None).await?;
+    let (unknown, _, unknown_body) = send(
+        &app,
+        "other",
+        "GET",
+        "/projects/00000000-0000-4000-8000-0000000000ff",
+        None,
+        None,
+    )
+    .await?;
+    assert_eq!(foreign, unknown);
+    let strip = |mut body: Value| {
+        if let Some(object) = body.as_object_mut() {
+            object.remove("instance");
+            object.remove("traceId");
+        }
+        body
+    };
+    assert_eq!(strip(foreign_body), strip(unknown_body));
+    Ok(())
+}
