@@ -129,17 +129,25 @@ check "no token is 401" 401 "$(gw -o /dev/null -w '%{http_code}' https://localho
 # An API key passes the gateway; the backend refuses it (no keys exist yet), as a problem document.
 key_type="$(gw -D - -o /dev/null -H 'X-API-Key: trsk_x_y' https://localhost:18443/api/v1/me | tr -d '\r' | tr 'A-Z' 'a-z' | grep '^content-type:' || true)"
 case "$key_type" in *problem+json*) ok "an API key reaches the backend" ;; *) fail "an API key reaches the backend" "content-type: $key_type" ;; esac
+check "the UI's runtime configuration is served" 200 "$(gw -o /dev/null -w '%{http_code}' https://localhost:18443/config.json)"
+"$repo/deploy/check-ui-headers.sh" https://localhost:18443/ >"$work/headers.out" && ok "the UI's security headers" || fail "the UI's security headers" "$(grep FAIL "$work/headers.out")"
 for path in /healthz /readyz /metrics; do
   check "$path is not public" 404 "$(gw -o /dev/null -w '%{http_code}' "https://localhost:18443$path")"
 done
 kill "$pf" 2>/dev/null || true
 
-# ---- the backend only accepts traffic from the gateway
+# ---- the backend and the UI only accept traffic from the gateway
 kubectl -n "$ns" run probe --image="$POSTGRES_IMAGE" --restart=Never --command -- sleep 120 >/dev/null
 kubectl -n "$ns" wait --for=condition=Ready pod/probe --timeout=120s >/dev/null
+# Control: the probe pod itself has network access (it reaches the database), so a
+# refusal below comes from the policy.
+kubectl -n "$ns" exec probe -- sh -c "nc -z -w 5 postgres 5432" >/dev/null 2>&1 && ok "the probe pod has network access" || fail "the probe pod has network access"
 if kubectl -n "$ns" exec probe -- sh -c "timeout 5 wget -q -O /dev/null http://$release-backend:8080/healthz" 2>/dev/null; then
   fail "another pod cannot reach the backend" "the probe pod got an answer"
 else ok "another pod cannot reach the backend"; fi
+if kubectl -n "$ns" exec probe -- sh -c "timeout 5 wget -q -O /dev/null http://$release-frontend:8080/" 2>/dev/null; then
+  fail "another pod cannot reach the UI directly" "the probe pod got an answer"
+else ok "another pod cannot reach the UI directly"; fi
 kubectl -n "$ns" delete pod probe --now >/dev/null
 
 # ---- upgrade: more backend pods; the migration job runs again
