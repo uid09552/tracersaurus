@@ -29,7 +29,7 @@ use tower_http::{
 };
 use tracersaurus_application::ports::Readiness;
 
-pub use auth::{Authentication, Secured, v1};
+pub use auth::{Authentication, Operation, Secured, builtin_operations, v1};
 pub use json::ValidJson;
 pub use metrics::{Metrics, metrics_router};
 pub use pagination::{Cursor, MAX_CURSOR_LEN, Page};

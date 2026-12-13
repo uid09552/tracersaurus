@@ -26,6 +26,28 @@ use crate::{ApiError, Identity};
 #[derive(Default)]
 pub struct Secured {
     router: Router,
+    operations: Vec<Operation>,
+}
+
+/// One route of the API: the HTTP method (upper case) and the path below
+/// `/api/v1`, as in the specification.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Operation {
+    pub method: &'static str,
+    pub path: String,
+}
+
+fn method_name(method: MethodFilter) -> &'static str {
+    [
+        (MethodFilter::GET, "GET"),
+        (MethodFilter::POST, "POST"),
+        (MethodFilter::PUT, "PUT"),
+        (MethodFilter::PATCH, "PATCH"),
+        (MethodFilter::DELETE, "DELETE"),
+    ]
+    .into_iter()
+    .find(|(filter, _)| *filter == method)
+    .map_or("OTHER", |(_, name)| name)
 }
 
 impl Secured {
@@ -48,8 +70,28 @@ impl Secured {
     {
         let route = on(method, handler).route_layer(from_fn_with_state(roles, require_roles));
         self.router = self.router.route(path, route);
+        self.operations.push(Operation {
+            method: method_name(method),
+            path: path.to_owned(),
+        });
         self
     }
+
+    /// The routes added so far.
+    pub fn operations(&self) -> &[Operation] {
+        &self.operations
+    }
+
+    /// `/me` and everything else the API always has.
+    fn with_builtin(self) -> Self {
+        self.route(MethodFilter::GET, "/me", &[Role::Viewer, Role::User], me)
+    }
+}
+
+/// The routes every service has, without any `extra` ones: what the
+/// cross-tenant harness compares with the specification.
+pub fn builtin_operations() -> Vec<Operation> {
+    Secured::new().with_builtin().operations
 }
 
 /// 403 unless the caller's role is one of `roles`. 401 if no caller was
@@ -180,7 +222,7 @@ async fn me(Extension(context): Extension<AuthContext>) -> Json<Me> {
 /// The API under `/api/v1`: `/me` and the routes in `extra`, all behind
 /// authentication and their role checks.
 pub fn v1(authentication: Authentication, extra: Secured) -> Router {
-    let secured = extra.route(MethodFilter::GET, "/me", &[Role::Viewer, Role::User], me);
+    let secured = extra.with_builtin();
     Router::new().nest(
         "/api/v1",
         secured

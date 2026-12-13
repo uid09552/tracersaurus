@@ -31,6 +31,7 @@ diesel-async = { version = "0.10", default-features = false, features = ["postgr
 diesel_migrations = { version = "2", default-features = false }
 garde = { version = "0.23", default-features = false, features = ["derive"] }
 serde_json = "1"
+serde_norway = "0.9"
 serde = { version = "1", features = ["derive"] }
 http-body-util = "0.1"
 hyper = { version = "1", default-features = false, features = ["client", "http1"] }
