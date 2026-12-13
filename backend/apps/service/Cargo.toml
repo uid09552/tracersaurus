@@ -20,8 +20,14 @@ garde.workspace = true
 serde.workspace = true
 tokio.workspace = true
 tracersaurus-api.workspace = true
+tracersaurus-application.workspace = true
+tracersaurus-infrastructure.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
+
+[dev-dependencies]
+diesel.workspace = true
+diesel-async.workspace = true
 
 [lints]
 workspace = true

@@ -14,8 +14,10 @@ check:
 clippy:
 	cargo clippy --workspace --all-targets -- -D warnings
 
+# Database tests need a Postgres server they may create databases on (ADR 0014, C1).
+# with-postgres.sh starts a throwaway cluster, or uses TRACERSAURUS_TEST_DATABASE_URL.
 test:
-	cargo test --workspace
+	scripts/with-postgres.sh cargo test --workspace
 
 deny:
 	cargo deny check

@@ -16,6 +16,15 @@ pub struct Cli {
 pub enum Command {
     /// Run the HTTP server.
     Serve(ServeArgs),
+    /// Apply pending database migrations and exit.
+    Migrate(MigrateArgs),
+}
+
+#[derive(Debug, Args)]
+pub struct MigrateArgs {
+    /// TOML configuration file (also `TRACERSAURUS_CONFIG`).
+    #[arg(long, env = "TRACERSAURUS_CONFIG", value_name = "FILE")]
+    pub config: Option<PathBuf>,
 }
 
 /// Flags have the last word over the file and the environment. Secrets such as
@@ -60,7 +69,14 @@ impl ServeArgs {
 mod tests {
     use clap::{CommandFactory, Parser};
 
-    use super::{Cli, Command};
+    use super::{Cli, Command, ServeArgs};
+
+    fn serve_args(cli: Cli) -> Option<ServeArgs> {
+        match cli.command {
+            Command::Serve(args) => Some(args),
+            Command::Migrate(_) => None,
+        }
+    }
 
     #[test]
     fn definition_is_valid() {
@@ -70,7 +86,7 @@ mod tests {
     #[test]
     fn serve_without_flags_sets_no_values() {
         let cli = Cli::try_parse_from(["tracersaurus", "serve"]).unwrap();
-        let Command::Serve(args) = cli.command;
+        let args = serve_args(cli).unwrap();
         assert!(args.flags().is_empty());
     }
 
@@ -87,7 +103,7 @@ mod tests {
             "7",
         ])
         .unwrap();
-        let Command::Serve(args) = cli.command;
+        let args = serve_args(cli).unwrap();
         let flags = args.flags();
         assert_eq!(
             flags.get("bind").map(String::as_str),
@@ -101,6 +117,13 @@ mod tests {
             flags.get("request_timeout_secs").map(String::as_str),
             Some("7")
         );
+    }
+
+    #[test]
+    fn migrate_takes_only_a_config_file() {
+        let cli = Cli::try_parse_from(["tracersaurus", "migrate", "--config", "x.toml"]).unwrap();
+        assert!(matches!(cli.command, Command::Migrate(_)));
+        assert!(Cli::try_parse_from(["tracersaurus", "migrate", "--database-url", "x"]).is_err());
     }
 
     #[test]
