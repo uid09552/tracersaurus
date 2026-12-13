@@ -41,11 +41,40 @@ impl TestDb {
         })
     }
 
+    /// A login role that is a member of `tracersaurus_app`, as the service
+    /// would connect, and the URL to use it. Run the migrations first: they
+    /// create the group role.
+    pub async fn app_url(&self) -> Result<String, Box<dyn std::error::Error>> {
+        let role = format!("app_{}", self.name);
+        let mut admin = AsyncPgConnection::establish(&self.admin_url).await?;
+        sql_query(format!(
+            "CREATE ROLE {role} LOGIN PASSWORD 'test' IN ROLE tracersaurus_app"
+        ))
+        .execute(&mut admin)
+        .await?;
+        let (_, rest) = self
+            .url
+            .split_once("://")
+            .ok_or("the test database URL has no scheme")?;
+        let (_, host_and_db) = rest.rsplit_once('@').unwrap_or(("", rest));
+        Ok(format!("postgres://{role}:test@{host_and_db}"))
+    }
+
+    /// An owner connection to this database.
+    pub async fn owner(&self) -> Result<AsyncPgConnection, Box<dyn std::error::Error>> {
+        Ok(AsyncPgConnection::establish(&self.url).await?)
+    }
+
     pub async fn drop(self) -> Result<(), Box<dyn std::error::Error>> {
         let mut admin = AsyncPgConnection::establish(&self.admin_url).await?;
         sql_query(format!("DROP DATABASE {} WITH (FORCE)", self.name))
             .execute(&mut admin)
             .await?;
+        for prefix in ["app", "owner"] {
+            sql_query(format!("DROP ROLE IF EXISTS {prefix}_{}", self.name))
+                .execute(&mut admin)
+                .await?;
+        }
         Ok(())
     }
 }

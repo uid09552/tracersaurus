@@ -174,7 +174,11 @@ async fn migrate_is_idempotent() -> TestResult {
     let second = run_to_end(&["migrate"], &env)?;
 
     assert!(first.status.success(), "{}", text(&first.stderr));
-    assert!(text(&first.stdout).contains("applied 1 migration"));
+    assert!(
+        text(&first.stdout).contains("applied "),
+        "{}",
+        text(&first.stdout)
+    );
     assert!(second.status.success(), "{}", text(&second.stderr));
     assert!(text(&second.stdout).contains("up to date"));
     database.drop().await

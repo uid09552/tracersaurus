@@ -7,6 +7,8 @@
 
 use std::{future::Future, pin::Pin, time::Duration};
 
+use tracersaurus_domain::TenantId;
+
 use bb8::Pool as Bb8Pool;
 use diesel::{QueryDsl, migration::MigrationSource, pg::Pg};
 use diesel_async::{
@@ -43,6 +45,15 @@ mod applied {
     }
 }
 
+diesel::define_sql_function! {
+    /// `set_config(name, value, is_local)`. Used only by [`with_tenant`].
+    fn set_config(
+        name: diesel::sql_types::Text,
+        value: diesel::sql_types::Text,
+        is_local: diesel::sql_types::Bool
+    ) -> diesel::sql_types::Text;
+}
+
 /// A pool of PostgreSQL connections.
 pub type Pool = Bb8Pool<AsyncDieselConnectionManager<AsyncPgConnection>>;
 
@@ -76,6 +87,13 @@ pub enum DbError {
     Migration(String),
     #[error("invalid database settings: {0}")]
     Settings(&'static str),
+    /// No connection could be had from the pool in time.
+    #[error("no database connection available")]
+    Unavailable,
+    /// A query failed. The cause is logged, never returned: it may name
+    /// tables, columns or values.
+    #[error("database operation failed")]
+    Query,
 }
 
 /// Removes the password of `url` from `message`.
@@ -225,4 +243,148 @@ impl Readiness for DatabaseReadiness {
             }
         })
     }
+}
+
+/// The work to run in a tenant transaction, as a boxed future that borrows the connection.
+pub type TenantFuture<'c, T> =
+    Pin<Box<dyn Future<Output = Result<T, diesel::result::Error>> + Send + 'c>>;
+
+/// `.boxed()` for the future a [`with_tenant`] closure returns.
+pub trait TenantWork<'c, T>:
+    Future<Output = Result<T, diesel::result::Error>> + Send + 'c + Sized
+{
+    fn boxed(self) -> TenantFuture<'c, T> {
+        Box::pin(self)
+    }
+}
+
+impl<'c, T, F> TenantWork<'c, T> for F where
+    F: Future<Output = Result<T, diesel::result::Error>> + Send + 'c
+{
+}
+
+/// Runs `work` in one transaction with the tenant set (ADR 0002). This is the
+/// only way to get a connection for tenant data: the tenant is set with a bind
+/// parameter and is local to the transaction, so a pooled connection never
+/// keeps it. Without a tenant every policy matches no row. A failed query
+/// rolls everything back and is reported as [`DbError::Query`], with the cause
+/// only in the log.
+pub async fn with_tenant<T, F>(pool: &Pool, tenant: &TenantId, work: F) -> Result<T, DbError>
+where
+    T: Send,
+    F: for<'c> FnOnce(&'c mut AsyncPgConnection) -> TenantFuture<'c, T> + Send,
+{
+    let mut connection = pool.get().await.map_err(|error| {
+        tracing::warn!(%error, "no database connection available");
+        DbError::Unavailable
+    })?;
+    let tenant = tenant.as_str().to_owned();
+    connection
+        .transaction(async |connection| {
+            diesel::select(set_config("app.tenant_id", tenant.as_str(), true))
+                .execute(connection)
+                .await?;
+            work(connection).await
+        })
+        .await
+        .map_err(|error: diesel::result::Error| {
+            tracing::error!(%error, "tenant transaction failed");
+            DbError::Query
+        })
+}
+
+/// Tables that have no `tenant_id` by design.
+const GLOBAL_TABLES: [&str; 2] = ["tenants", "__diesel_schema_migrations"];
+
+#[derive(diesel::QueryableByName)]
+struct TableRow {
+    #[diesel(sql_type = diesel::sql_types::Text)]
+    name: String,
+    #[diesel(sql_type = diesel::sql_types::Bool)]
+    has_tenant_id: bool,
+    #[diesel(sql_type = diesel::sql_types::Bool)]
+    rls: bool,
+    #[diesel(sql_type = diesel::sql_types::Bool)]
+    forced: bool,
+    #[diesel(sql_type = diesel::sql_types::Bool)]
+    has_policy: bool,
+}
+
+#[derive(diesel::QueryableByName)]
+struct ForeignKeyRow {
+    #[diesel(sql_type = diesel::sql_types::Text)]
+    table_name: String,
+    #[diesel(sql_type = diesel::sql_types::Text)]
+    constraint_name: String,
+}
+
+/// Checks the schema against the tenant isolation rules and returns every
+/// violation (empty when the schema is fine). Every table outside the
+/// allow-list must have `tenant_id uuid NOT NULL`, row-level security enabled
+/// and forced, an `ALL` policy on `current_tenant_id()`, and its foreign keys
+/// must include `tenant_id`. These are catalog queries (the one place besides
+/// the tenant setting that needs raw SQL); run it against a migrated database.
+pub async fn lint_schema(url: &str) -> Result<Vec<String>, DbError> {
+    let mut connection = AsyncPgConnection::establish(url)
+        .await
+        .map_err(|error| DbError::Connect(redact(error.to_string(), url)))?;
+    let global = GLOBAL_TABLES.map(|name| format!("'{name}'")).join(", ");
+
+    let tables: Vec<TableRow> = diesel::sql_query(format!(
+        "SELECT c.relname::text AS name, \
+                EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = c.oid AND a.attnum > 0 \
+                        AND NOT a.attisdropped AND a.attname = 'tenant_id' \
+                        AND a.atttypid = 'uuid'::regtype AND a.attnotnull) AS has_tenant_id, \
+                c.relrowsecurity AS rls, \
+                c.relforcerowsecurity AS forced, \
+                EXISTS (SELECT 1 FROM pg_policy p WHERE p.polrelid = c.oid AND p.polcmd = '*' \
+                        AND pg_get_expr(p.polqual, p.polrelid) LIKE '%current_tenant_id()%' \
+                        AND pg_get_expr(p.polwithcheck, p.polrelid) LIKE '%current_tenant_id()%') AS has_policy \
+         FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace \
+         WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p') AND c.relname NOT IN ({global}) \
+         ORDER BY c.relname"
+    ))
+    .load(&mut connection)
+    .await
+    .map_err(|_| DbError::Query)?;
+
+    let foreign_keys: Vec<ForeignKeyRow> = diesel::sql_query(format!(
+        "SELECT cl.relname::text AS table_name, con.conname::text AS constraint_name \
+         FROM pg_constraint con \
+         JOIN pg_class cl ON cl.oid = con.conrelid \
+         JOIN pg_namespace n ON n.oid = cl.relnamespace \
+         WHERE con.contype = 'f' AND n.nspname = 'public' AND cl.relname NOT IN ({global}) \
+           AND NOT EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = con.conrelid \
+                           AND a.attname = 'tenant_id' AND a.attnum = ANY (con.conkey)) \
+         ORDER BY cl.relname, con.conname"
+    ))
+    .load(&mut connection)
+    .await
+    .map_err(|_| DbError::Query)?;
+
+    let mut violations = Vec::new();
+    for table in tables {
+        let name = &table.name;
+        if !table.has_tenant_id {
+            violations.push(format!("table {name}: no tenant_id uuid NOT NULL column"));
+        }
+        if !table.rls {
+            violations.push(format!("table {name}: row-level security is not enabled"));
+        }
+        if !table.forced {
+            violations.push(format!("table {name}: FORCE ROW LEVEL SECURITY is not set"));
+        }
+        if !table.has_policy {
+            violations.push(format!(
+                "table {name}: no ALL policy that checks tenant_id = current_tenant_id() (USING and WITH CHECK)"
+            ));
+        }
+    }
+    for key in foreign_keys {
+        violations.push(format!(
+            "table {}: foreign key {} does not include tenant_id",
+            key.table_name, key.constraint_name
+        ));
+    }
+    Ok(violations)
 }
