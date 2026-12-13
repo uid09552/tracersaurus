@@ -1,0 +1,51 @@
+# Helm chart
+
+Task T1.11 ([#27](https://github.com/uid09552/tracersaurus/issues/27)). Chart: `deploy/helm/tracersaurus/`.
+
+## What it installs
+
+| Part | Kind | Notes |
+| --- | --- | --- |
+| backend | Deployment, Service (8080) | `tracersaurus serve`; liveness `/healthz`, readiness `/readyz` (needs the database). |
+| migration | Job, Helm hook `pre-install,pre-upgrade` | `tracersaurus migrate`; an advisory lock in the command serializes concurrent runs. A failed migration stops the upgrade. |
+| frontend | Deployment, Service (8080) | The UI image, configured by environment variables only. |
+| gateway | ConfigMap, Deployment, Service (80, 443) | APISIX standalone ([gateway.md](gateway.md)); a changed configuration rolls the pods. |
+| network policies | NetworkPolicy | The backend and the UI accept traffic only from the gateway pods. |
+
+Every container runs as non-root with a read-only root file system, no capabilities, `RuntimeDefault` seccomp and resource limits; no pod mounts a service account token. The chart never passes `--dev-mode`.
+
+**Not included yet:** the worker Deployment (there is no worker binary until the SBOM tasks), a Postgres (the database is an external service) and an Ingress (expose the gateway service, type `LoadBalancer` or your ingress).
+
+## Install
+
+The chart holds no secrets. Create three Secrets first:
+
+```sh
+kubectl create secret generic tracersaurus-db --from-literal=DATABASE_URL='postgres://user:password@host:5432/tracersaurus'
+kubectl create secret generic tracersaurus-oidc --from-literal=OIDC_CLIENT_SECRET='...'
+kubectl create secret tls tracersaurus-tls --cert=tls.crt --key=tls.key
+```
+
+```sh
+helm install tracersaurus deploy/helm/tracersaurus \
+  --set images.backend.repository=REGISTRY/tracersaurus-backend --set images.backend.tag=TAG \
+  --set images.frontend.repository=REGISTRY/tracersaurus-ui --set images.frontend.tag=TAG \
+  --set oidc.issuer=https://idp.example.org/realms/acme --set oidc.audience=tracersaurus \
+  --set oidc.uiClientId=tracersaurus-ui --set oidc.clientSecret.existingSecret=tracersaurus-oidc \
+  --set database.existingSecret=tracersaurus-db \
+  --set ui.origin=https://tracersaurus.example.org \
+  --set tls.existingSecret=tracersaurus-tls --set tls.sni=tracersaurus.example.org
+```
+
+Required values are checked when rendering; a missing one fails with its name. The database must be reachable from the migration job and the backend; the identity provider from the backend and the gateway.
+
+## The gateway files
+
+Helm reads only files inside the chart, so `deploy/helm/tracersaurus/files/apisix/` holds copies of `deploy/apisix/config.yaml` and `apisix.yaml`. After changing the gateway configuration, copy both files; `make helm-test` fails while they differ.
+
+The gateway container's root file system is read-only. Its `conf/` directory starts as a copy of the image's plus the two files (an init container), and its logs and nginx temporary directories are empty directories.
+
+## Checks
+
+* `make helm-test` (`deploy/helm/test.sh`; needs `helm` or Docker, and curl): files in sync, `helm lint --strict`, rendering, **no dev-mode flag in any template or value**, every required value refused when empty, only secret references for credentials, the security rules above counted over the rendered workloads, and `kubeconform --strict` against the Kubernetes 1.34 schemas.
+* `make kind-test-helm` (`deploy/helm/kind-test.sh`; needs Docker, kind, kubectl, helm): builds the images, installs PostgreSQL and the chart in a kind cluster, checks that the migration ran, the pods are ready, the gateway answers (UI 200, no token 401, an API key reaches the backend, `/healthz` and `/metrics` 404), another pod cannot reach the backend, then upgrades (three backend pods) and rolls back. CI runs both in `.github/workflows/helm.yml`.

@@ -1,0 +1,4 @@
+oidc: { issuer: https://idp.example.org/realms/acme, audience: tracersaurus, uiClientId: tracersaurus-ui, clientSecret: { existingSecret: tracersaurus-oidc } }
+database: { existingSecret: tracersaurus-db }
+ui: { origin: https://tracersaurus.example.org }
+tls: { existingSecret: tracersaurus-tls, sni: tracersaurus.example.org }

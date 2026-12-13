@@ -20,7 +20,7 @@ endef
         verify verify-backend verify-frontend verify-ci clean \
         docker-build-backend docker-test-backend docker-scan-backend \
         docker-build-frontend docker-test-frontend docker-scan-frontend \
-        docker-test-gateway
+        docker-test-gateway helm-test kind-test-helm
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-18s %s\n", $$1, $$2}'
@@ -158,6 +158,16 @@ docker-scan-frontend: docker-build-frontend ## Scan the UI image for HIGH/CRITIC
 docker-test-gateway: ## Test the APISIX gateway configuration against stub services (needs Docker, openssl, curl, python3)
 	$(call need,docker,Install Docker: https://docs.docker.com/get-docker/)
 	deploy/apisix/test/run.sh
+
+helm-test: ## Lint, render and validate the Helm chart (helm or docker, curl)
+	deploy/helm/test.sh
+
+kind-test-helm: ## Install, upgrade and roll back the chart in a kind cluster (docker, kind, kubectl, helm)
+	$(call need,docker,Install Docker: https://docs.docker.com/get-docker/)
+	$(call need,kind,Install kind: https://kind.sigs.k8s.io/)
+	$(call need,kubectl,Install kubectl: https://kubernetes.io/docs/tasks/tools/)
+	$(call need,helm,Install Helm: https://helm.sh/docs/intro/install/)
+	deploy/helm/kind-test.sh
 
 clean: ## Remove build outputs
 	cd $(BACKEND) && cargo clean

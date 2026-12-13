@@ -1,0 +1,98 @@
+#!/usr/bin/env bash
+# Static checks of the Helm chart (task T1.11): lint, render, kubeconform, and
+# the security rules every rendered workload must keep. No cluster needed.
+# Uses `helm` and `kubeconform` if installed, otherwise their container images.
+#   deploy/helm/test.sh
+set -uo pipefail
+here="$(cd "$(dirname "$0")" && pwd)"
+chart="$here/tracersaurus"
+values="$chart/ci/test-values.yaml"
+HELM_IMAGE="${HELM_IMAGE:-alpine/helm:3.19.0}"
+KUBE_VERSION="${KUBE_VERSION:-1.34.0}"
+fails=0
+
+ok() { echo "ok   $1"; }
+fail() { echo "FAIL $1"; shift; for l in "$@"; do echo "     $l"; done; fails=$((fails + 1)); }
+
+helm_() {
+  if command -v helm >/dev/null 2>&1; then helm "$@"; else
+    docker run --rm -v "$here:/deploy:ro" "$HELM_IMAGE" "$@"
+  fi
+}
+# Paths for the container variant: the chart is /deploy/tracersaurus.
+if command -v helm >/dev/null 2>&1; then c="$chart"; v="$values"; else c=/deploy/tracersaurus; v=/deploy/tracersaurus/ci/test-values.yaml; fi
+
+# 1. The gateway files in the chart are copies of deploy/apisix (Helm cannot read outside the chart).
+for f in config.yaml apisix.yaml; do
+  if cmp -s "$here/../apisix/$f" "$chart/files/apisix/$f"; then ok "gateway file $f is in sync"; else
+    fail "gateway file $f differs from deploy/apisix/$f" "copy it: cp deploy/apisix/$f deploy/helm/tracersaurus/files/apisix/$f"
+  fi
+done
+
+# 2. lint
+if out="$(helm_ lint "$c" -f "$v" --strict 2>&1)"; then ok "helm lint"; else fail "helm lint" "$out"; fi
+
+# 3. render
+rendered="$(helm_ template release "$c" -f "$v" --namespace test 2>/tmp/helm-template.err)" || { fail "helm template" "$(cat /tmp/helm-template.err)"; echo "$fails check(s) failed"; exit 1; }
+ok "helm template"
+
+# 4. a chart test fails if any template contains the dev mode flag (REQ-DEV-009)
+# (The pattern is spelled in pieces so that this file does not contain the flag
+# itself; the header `X-Tracersaurus-Dev-Mode`, which the gateway strips, is not the flag.)
+flag='--dev''-mode|--dev''-role|dev_''mode|DEV_''MODE'
+if grep -qE -- "$flag" <<<"$rendered" || grep -rqE -- "$flag" "$chart"; then
+  fail "no dev mode flag in any template or value"
+else ok "no dev mode flag in any template or value"; fi
+
+# 5. required values: rendering without them must fail, not guess
+for key in oidc.issuer oidc.audience oidc.uiClientId oidc.clientSecret.existingSecret database.existingSecret ui.origin tls.existingSecret tls.sni; do
+  if helm_ template release "$c" -f "$v" --set "$key=" >/dev/null 2>&1; then fail "missing $key is refused" "rendered without $key"; else ok "missing $key is refused"; fi
+done
+
+# 6. no secret values in the chart: every credential is a secretKeyRef
+if grep -nE '^\s*(DATABASE_URL|OIDC_CLIENT_SECRET|TLS_KEY)\s*:|value:\s*"?postgres(ql)?://' <<<"$rendered" | grep -v secretKeyRef >/dev/null 2>&1; then
+  fail "a credential has a literal value"
+else ok "no literal credentials"; fi
+[ "$(grep -c 'secretKeyRef:' <<<"$rendered")" -eq 5 ] && ok "five secret references (database twice, client secret, TLS certificate and key)" || fail "unexpected number of secret references" "$(grep -c 'secretKeyRef:' <<<"$rendered")"
+
+# 7. every workload keeps the security context (counts: 5 containers, 4 pods)
+count() { grep -c -- "$1" <<<"$rendered"; }
+expect() { # expect NAME PATTERN WANT
+  local got; got="$(count "$2")"
+  if [ "$got" = "$3" ]; then ok "$1 ($got)"; else fail "$1" "want $3, got $got of: $2"; fi
+}
+expect "every pod runs as non-root" 'runAsNonRoot: true' 4
+expect "every container has a read-only root file system" 'readOnlyRootFilesystem: true' 5
+expect "no container can gain privileges" 'allowPrivilegeEscalation: false' 5
+expect "every container drops all capabilities" 'drop: \["ALL"\]' 5
+expect "every pod uses the runtime default seccomp profile" 'type: RuntimeDefault' 4
+expect "every container has resource limits" '^ *limits:' 5
+expect "no pod mounts a service account token" 'automountServiceAccountToken: false' 4
+expect "backend, frontend and gateway have liveness probes" 'livenessProbe:' 3
+expect "backend, frontend and gateway have readiness probes" 'readinessProbe:' 3
+expect "the backend probes /healthz and /readyz" 'path: /\(healthz\|readyz\)' 2
+expect "the migration runs before install and upgrade" 'helm.sh/hook": pre-install,pre-upgrade' 1
+expect "the backend and the UI accept traffic only from the gateway" 'Only the gateway may reach' 2
+if grep -qE 'privileged: true|hostNetwork: true|hostPath:|:latest' <<<"$rendered"; then fail "no privileged, host network, host path or :latest"; else ok "no privileged, host network, host path or :latest"; fi
+
+# 8. kubeconform, strict, against the Kubernetes API schemas. The release
+# binary is checked against a pinned checksum (images on ghcr.io are not
+# reachable from every network).
+kubeconform_bin() {
+  if command -v kubeconform >/dev/null 2>&1; then echo kubeconform; return; fi
+  local dir="${XDG_CACHE_HOME:-/tmp}/tracersaurus-kubeconform-0.7.0"
+  if [ ! -x "$dir/kubeconform" ]; then
+    mkdir -p "$dir" && curl -fsSL -o "$dir/kc.tgz" \
+      https://github.com/yannh/kubeconform/releases/download/v0.7.0/kubeconform-linux-amd64.tar.gz &&
+      echo "c31518ddd122663b3f3aa874cfe8178cb0988de944f29c74a0b9260920d115d3  $dir/kc.tgz" | sha256sum -c --quiet - &&
+      tar -xzf "$dir/kc.tgz" -C "$dir" kubeconform || return 1
+  fi
+  echo "$dir/kubeconform"
+}
+if kc="$(kubeconform_bin)"; then
+  if out="$(printf '%s\n' "$rendered" | "$kc" -strict -summary -kubernetes-version "$KUBE_VERSION" - 2>&1)"; then ok "kubeconform: $(tail -1 <<<"$out")"; else fail "kubeconform" "$out"; fi
+else fail "kubeconform is not available"; fi
+
+echo
+if [ "$fails" -ne 0 ]; then echo "$fails check(s) failed"; exit 1; fi
+echo "all chart checks passed"
