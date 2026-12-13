@@ -26,3 +26,9 @@ Open points for the owner:
 * `searchPackages` `sort=version` (gap 22) is untouched.
 
 Checks run: patch applies to a copy, YAML parses (29 paths), Spectral `spectral:oas` 0 errors (26 style warnings, as before). `api/` is not modified.
+
+## Freeze (second step)
+
+[openapi-0.1.0-freeze.patch](openapi-0.1.0-freeze.patch) applies on top of the follow-ups patch: `info.version` becomes
+`0.1.0`, the DRAFT notice becomes an approved-version notice, "this draft" becomes "this contract".
+Apply order: follow-ups patch, then freeze patch. Each needs its own approval.
