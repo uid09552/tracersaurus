@@ -6,7 +6,38 @@ export interface Scenario {
   devMode?: boolean;
   /** Answer `GET /me` with a problem response instead. */
   meError?: { status: number; title: string; traceId: string };
+  /** The projects the API starts with. Default: two, for the shell tests. */
+  projects?: { name: string; labels: string[] }[];
+  /** Answer `GET /projects` with a problem response instead. */
+  listError?: { status: number; title: string; traceId: string };
 }
+
+interface MockProject {
+  id: string;
+  name: string;
+  description?: string;
+  labels: string[];
+  archived: boolean;
+  version: number;
+}
+
+const LABEL = /^[a-z0-9][a-z0-9._-]{0,62}$/;
+const problem = (status: number, title: string, extra: object = {}) => ({
+  status,
+  contentType: 'application/problem+json',
+  json: { type: 'about:blank', title, status, traceId: 'trace-mock', ...extra },
+});
+const view = (p: MockProject) => ({
+  id: p.id,
+  name: p.name,
+  ...(p.description ? { description: p.description } : {}),
+  labels: p.labels,
+  archived: p.archived,
+  audit: {
+    createdAt: '2026-01-01T00:00:00Z',
+    createdBy: { kind: 'user', id: 'user-1', displayName: 'Release Manager' },
+  },
+});
 
 const IDP = 'https://idp.test/realms/tracersaurus';
 const CLIENT_ID = 'tracersaurus-ui';
@@ -101,24 +132,101 @@ export async function mockBackend(page: Page, scenario: Scenario): Promise<Seen>
     });
   });
 
-  await page.route('**/api/v1/projects?*', (route) =>
-    route.fulfill({
-      json: {
-        items: ['Payments', 'Checkout'].map((name, i) => ({
-          id: `00000000-0000-4000-8000-00000000000${i + 1}`,
-          name,
-          labels: [],
-          archived: false,
-          audit: {
-            createdAt: '2026-01-01T00:00:00Z',
-            createdBy: { id: 'user-1', name: 'Release Manager' },
-            updatedAt: '2026-01-01T00:00:00Z',
-            updatedBy: { id: 'user-1', name: 'Release Manager' },
-          },
-        })),
-      },
-    }),
-  );
+  const store: MockProject[] = (
+    scenario.projects ?? [
+      { name: 'Payments', labels: [] },
+      { name: 'Checkout', labels: [] },
+    ]
+  ).map((p, i) => ({
+    id: `00000000-0000-4000-8000-${String(i + 1).padStart(12, '0')}`,
+    archived: false,
+    version: 1,
+    ...p,
+  }));
+
+  await page.route(/\/api\/v1\/projects(\?.*)?$/, async (route) => {
+    const request = route.request();
+    if (request.method() === 'POST') {
+      const body = request.postDataJSON() as {
+        name: string;
+        description?: string;
+        labels?: string[];
+      };
+      const errors = (body.labels ?? []).flatMap((l, i) =>
+        LABEL.test(l)
+          ? []
+          : [
+              {
+                pointer: `/labels/${i}`,
+                message: 'label must be lowercase letters, digits, dots, dashes',
+              },
+            ],
+      );
+      if (errors.length > 0)
+        return route.fulfill(problem(422, 'Unprocessable request', { errors }));
+      if (store.some((p) => p.name === body.name)) {
+        return route.fulfill(
+          problem(409, 'Conflict', { detail: 'a project with this name already exists' }),
+        );
+      }
+      const created: MockProject = {
+        id: `00000000-0000-4000-8000-${String(store.length + 1).padStart(12, '0')}`,
+        name: body.name,
+        description: body.description,
+        labels: body.labels ?? [],
+        archived: false,
+        version: 1,
+      };
+      store.push(created);
+      return route.fulfill({
+        status: 201,
+        headers: { etag: `"${created.version}"` },
+        json: view(created),
+      });
+    }
+    if (scenario.listError) {
+      return route.fulfill(
+        problem(scenario.listError.status, scenario.listError.title, {
+          traceId: scenario.listError.traceId,
+        }),
+      );
+    }
+    const url = new URL(request.url());
+    const q = url.searchParams.get('q')?.toLowerCase();
+    const labels = url.searchParams.getAll('label');
+    const items = store
+      .filter((p) => !p.archived)
+      .filter((p) => !q || p.name.toLowerCase().includes(q))
+      .filter((p) => labels.every((l) => p.labels.includes(l)))
+      .sort((a, b) => a.name.localeCompare(b.name));
+    return route.fulfill({ json: { items: items.map(view) } });
+  });
+
+  await page.route(/\/api\/v1\/projects\/[0-9a-f-]+$/, async (route) => {
+    const request = route.request();
+    const id = request.url().split('/').pop();
+    const found = store.find((p) => p.id === id);
+    if (!found) return route.fulfill(problem(404, 'Not found'));
+    if (request.method() === 'PATCH') {
+      if (request.headers()['if-match'] !== `"${found.version}"`) {
+        return route.fulfill(problem(412, 'Precondition failed'));
+      }
+      const body = request.postDataJSON() as Partial<MockProject>;
+      Object.assign(found, body, { version: found.version + 1 });
+    }
+    return route.fulfill({ headers: { etag: `"${found.version}"` }, json: view(found) });
+  });
+
+  await page.route(/\/api\/v1\/labels(\?.*)?$/, (route) => {
+    const counts = new Map<string, number>();
+    for (const p of store.filter((p) => !p.archived)) {
+      for (const l of p.labels) counts.set(l, (counts.get(l) ?? 0) + 1);
+    }
+    const items = [...counts]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([label, count]) => ({ label, count }));
+    return route.fulfill({ json: { items } });
+  });
 
   return seen;
 }

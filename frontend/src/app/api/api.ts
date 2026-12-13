@@ -1,12 +1,28 @@
 import { InjectionToken, Provider } from '@angular/core';
 import { createClient, createConfig } from './generated/client';
-import { getMe, listProjects } from './generated/sdk.gen';
-import type { Me, Problem, Project } from './generated/types.gen';
+import {
+  createProject,
+  getProject,
+  getMe,
+  listLabels,
+  listProjects,
+  updateProject,
+} from './generated/sdk.gen';
+import type {
+  LabelUsage,
+  Me,
+  Problem,
+  Project,
+  ProjectCreate,
+  ProjectUpdate,
+} from './generated/types.gen';
 import { RUNTIME_CONFIG, RuntimeConfig } from '../runtime-config';
 import { AuthService } from '../auth/auth.service';
 
 export type MeInfo = Me;
 export type ProjectInfo = Project;
+export type LabelInfo = LabelUsage;
+export type FieldProblem = { pointer: string; message: string };
 
 /** A failed API call. `traceId` comes from the RFC 9457 problem body so support can find the request. */
 export class ApiError extends Error {
@@ -14,6 +30,8 @@ export class ApiError extends Error {
     readonly status: number,
     readonly title: string,
     readonly traceId?: string,
+    readonly detail?: string,
+    readonly errors: FieldProblem[] = [],
   ) {
     super(`${status} ${title}`);
   }
@@ -26,22 +44,88 @@ export interface Api {
 }
 export const API = new InjectionToken<Api>('API');
 
+export interface ProjectSearch {
+  q?: string;
+  labels?: string[];
+  cursor?: string;
+}
+
+/** The project screens' calls (T2.3). Separate from `Api` so the shell's fakes stay small. */
+export interface ProjectsApi {
+  search(query: ProjectSearch): Promise<{ items: ProjectInfo[]; nextCursor?: string }>;
+  get(id: string): Promise<{ project: ProjectInfo; etag: string }>;
+  create(body: ProjectCreate): Promise<ProjectInfo>;
+  update(id: string, etag: string, body: ProjectUpdate): Promise<ProjectInfo>;
+  labels(): Promise<LabelInfo[]>;
+}
+export const PROJECTS_API = new InjectionToken<ProjectsApi>('PROJECTS_API');
+
 function toError(error: unknown, response: Response | undefined): ApiError {
   const problem = (error ?? {}) as Partial<Problem>;
   return new ApiError(
     response?.status ?? problem.status ?? 0,
     problem.title ?? response?.statusText ?? 'Request failed',
     problem.traceId,
+    problem.detail,
+    problem.errors ?? [],
   );
 }
 
-export function createApi(config: RuntimeConfig, token: () => string | undefined): Api {
+function makeClient(config: RuntimeConfig, token: () => string | undefined) {
   const client = createClient(createConfig({ baseUrl: `${config.apiBasePath}/v1` }));
   client.interceptors.request.use((request) => {
     const value = token();
     if (value) request.headers.set('Authorization', `Bearer ${value}`);
     return request;
   });
+  return client;
+}
+
+export function createProjectsApi(
+  config: RuntimeConfig,
+  token: () => string | undefined,
+): ProjectsApi {
+  const client = makeClient(config, token);
+  return {
+    async search({ q, labels, cursor }) {
+      const { data, error, response } = await listProjects({
+        client,
+        query: { q: q || undefined, label: labels?.length ? labels : undefined, cursor, limit: 50 },
+        querySerializer: { array: { explode: true, style: 'form' } },
+      });
+      if (data === undefined) throw toError(error, response);
+      return data;
+    },
+    async get(id) {
+      const { data, error, response } = await getProject({ client, path: { projectId: id } });
+      if (data === undefined) throw toError(error, response);
+      return { project: data, etag: response?.headers.get('ETag') ?? '' };
+    },
+    async create(body) {
+      const { data, error, response } = await createProject({ client, body });
+      if (data === undefined) throw toError(error, response);
+      return data;
+    },
+    async update(id, etag, body) {
+      const { data, error, response } = await updateProject({
+        client,
+        path: { projectId: id },
+        headers: { 'If-Match': etag },
+        body,
+      });
+      if (data === undefined) throw toError(error, response);
+      return data;
+    },
+    async labels() {
+      const { data, error, response } = await listLabels({ client, query: { limit: 200 } });
+      if (data === undefined) throw toError(error, response);
+      return data.items;
+    },
+  };
+}
+
+export function createApi(config: RuntimeConfig, token: () => string | undefined): Api {
+  const client = makeClient(config, token);
   return {
     async me() {
       const { data, error, response } = await getMe({ client });
@@ -56,11 +140,19 @@ export function createApi(config: RuntimeConfig, token: () => string | undefined
   };
 }
 
-export function provideApi(): Provider {
-  return {
-    provide: API,
-    useFactory: (config: RuntimeConfig, auth: AuthService) =>
-      createApi(config, () => auth.accessToken()),
-    deps: [RUNTIME_CONFIG, AuthService],
-  };
+export function provideApi(): Provider[] {
+  return [
+    {
+      provide: PROJECTS_API,
+      useFactory: (config: RuntimeConfig, auth: AuthService) =>
+        createProjectsApi(config, () => auth.accessToken()),
+      deps: [RUNTIME_CONFIG, AuthService],
+    },
+    {
+      provide: API,
+      useFactory: (config: RuntimeConfig, auth: AuthService) =>
+        createApi(config, () => auth.accessToken()),
+      deps: [RUNTIME_CONFIG, AuthService],
+    },
+  ];
 }
