@@ -13,6 +13,7 @@ pub mod stage_rules;
 pub mod stages;
 pub mod tenants;
 pub mod testing;
+pub mod trains;
 pub mod versions;
 
 #[cfg(test)]
@@ -21,6 +22,8 @@ mod projects_tests;
 mod stage_events_tests;
 #[cfg(test)]
 mod stage_rules_tests;
+#[cfg(test)]
+mod trains_tests;
 
 #[cfg(test)]
 mod services_tests;

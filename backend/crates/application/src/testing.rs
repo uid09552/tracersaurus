@@ -21,6 +21,10 @@ use crate::stages::{
     StageChange, StageError, StageItem, StageRepository, check_create, check_reorder, check_update,
     in_order,
 };
+use crate::trains::{
+    MemberOutcome, MilestoneItem, MilestoneRecord, TimelineQuery, TimelineRow, TrainChange,
+    TrainError, TrainItem, TrainLookup, TrainQuery, TrainRecord, TrainRepository, TrainSort,
+};
 use crate::versions::{
     Lookup, VersionChange, VersionError, VersionItem, VersionQuery, VersionRecord,
     VersionRepository, VersionSort,
@@ -45,6 +49,10 @@ pub struct InMemoryProjects {
     events: Mutex<Vec<(String, StageEventItem)>>,
     /// Idempotency keys: (tenant, version, key) to the request and the event.
     keys: Mutex<KeyStore>,
+    trains: Mutex<Vec<(String, TrainItem)>>,
+    /// (tenant, train, service version, service)
+    members: Mutex<Vec<(String, String, String, String)>>,
+    milestones: Mutex<Vec<(String, MilestoneItem)>>,
 }
 
 impl InMemoryProjects {
@@ -1030,5 +1038,447 @@ impl StageEventRepository for InMemoryProjects {
                 events: self.events_of(tenant.as_str(), service_version_id),
             }))
         })
+    }
+}
+
+fn train_item(tenant: &str, store: &InMemoryProjects, id: &str) -> Option<TrainItem> {
+    lock(&store.trains)
+        .iter()
+        .find(|(t, x)| t == tenant && x.id == id)
+        .map(|(_, x)| x.clone())
+}
+
+impl TrainRepository for InMemoryProjects {
+    fn find<'a>(
+        &'a self,
+        tenant: &'a TenantId,
+        project_id: &'a str,
+        name: &'a str,
+    ) -> Fut<'a, Result<TrainLookup, TrainError>> {
+        Box::pin(async move {
+            let known = lock(&self.rows)
+                .iter()
+                .any(|(t, p)| t == tenant.as_str() && p.id == project_id);
+            if !known {
+                return Ok(TrainLookup::NoProject);
+            }
+            Ok(lock(&self.trains)
+                .iter()
+                .find(|(t, x)| t == tenant.as_str() && x.project_id == project_id && x.name == name)
+                .map_or(TrainLookup::Missing, |(_, x)| {
+                    TrainLookup::Found(Box::new(x.clone()))
+                }))
+        })
+    }
+
+    fn create<'a>(
+        &'a self,
+        tenant: &'a TenantId,
+        record: TrainRecord,
+    ) -> Fut<'a, Result<TrainItem, TrainError>> {
+        Box::pin(async move {
+            let known = lock(&self.rows)
+                .iter()
+                .any(|(t, p)| t == tenant.as_str() && p.id == record.project_id);
+            if !known {
+                return Err(TrainError::NotFound);
+            }
+            let mut rows = lock(&self.trains);
+            if rows
+                .iter()
+                .any(|(_, x)| x.project_id == record.project_id && x.name == record.name)
+            {
+                return Err(TrainError::Conflict("the name is taken".to_owned()));
+            }
+            let item = TrainItem {
+                id: format!("50000000-0000-4000-8000-{:012x}", rows.len() + 1),
+                project_id: record.project_id,
+                name: record.name,
+                description: record.input.description,
+                start_date: record.input.start_date,
+                end_date: record.input.end_date,
+                archived: false,
+                created_at: record.at,
+                created_by: record.actor,
+                updated_at: None,
+            };
+            rows.push((tenant.to_string(), item.clone()));
+            Ok(item)
+        })
+    }
+
+    fn get<'a>(
+        &'a self,
+        tenant: &'a TenantId,
+        id: &'a str,
+    ) -> Fut<'a, Result<Option<TrainItem>, TrainError>> {
+        Box::pin(async move { Ok(train_item(tenant.as_str(), self, id)) })
+    }
+
+    fn update<'a>(
+        &'a self,
+        tenant: &'a TenantId,
+        id: &'a str,
+        expected_etag: &'a str,
+        change: TrainChange,
+    ) -> Fut<'a, Result<TrainItem, TrainError>> {
+        Box::pin(async move {
+            let mut rows = lock(&self.trains);
+            let (_, item) = rows
+                .iter_mut()
+                .find(|(t, x)| t == tenant.as_str() && x.id == id)
+                .ok_or(TrainError::NotFound)?;
+            if item.etag() != expected_etag {
+                return Err(TrainError::PreconditionFailed);
+            }
+            let patch = change.patch;
+            if let Some(d) = patch.description {
+                item.description = Some(d);
+            }
+            if let Some(d) = patch.start_date {
+                item.start_date = d;
+            }
+            if let Some(d) = patch.end_date {
+                item.end_date = d;
+            }
+            if let Some(a) = patch.archived {
+                item.archived = a;
+            }
+            item.updated_at = Some(change.at);
+            Ok(item.clone())
+        })
+    }
+
+    fn list<'a>(
+        &'a self,
+        tenant: &'a TenantId,
+        project_id: &'a str,
+        query: &'a TrainQuery,
+    ) -> Fut<'a, Result<Vec<TrainItem>, TrainError>> {
+        Box::pin(async move {
+            let known = lock(&self.rows)
+                .iter()
+                .any(|(t, p)| t == tenant.as_str() && p.id == project_id);
+            if !known {
+                return Err(TrainError::NotFound);
+            }
+            let needle = query.q.as_ref().map(|q| q.to_lowercase());
+            let mut found: Vec<TrainItem> = lock(&self.trains)
+                .iter()
+                .filter(|(t, x)| {
+                    t == tenant.as_str()
+                        && x.project_id == project_id
+                        && (query.include_archived || !x.archived)
+                        && needle
+                            .as_ref()
+                            .is_none_or(|n| x.name.to_lowercase().contains(n))
+                        && match (&query.from, &query.to) {
+                            (Some(from), Some(to)) => x.start_date <= *to && x.end_date >= *from,
+                            _ => true,
+                        }
+                })
+                .map(|(_, x)| x.clone())
+                .collect();
+            let sort: TrainSort = query.sort;
+            found.sort_by(|a, b| {
+                let keys = (a.sort_key(sort), &a.id).cmp(&(b.sort_key(sort), &b.id));
+                if query.descending {
+                    keys.reverse()
+                } else {
+                    keys
+                }
+            });
+            let found = found.into_iter().filter(|x| {
+                query.after.as_ref().is_none_or(|(key, id)| {
+                    let keys = (x.sort_key(sort), x.id.clone()).cmp(&(key.clone(), id.clone()));
+                    if query.descending {
+                        keys.is_lt()
+                    } else {
+                        keys.is_gt()
+                    }
+                })
+            });
+            Ok(found.take(query.limit as usize + 1).collect())
+        })
+    }
+
+    fn add_member<'a>(
+        &'a self,
+        tenant: &'a TenantId,
+        train_id: &'a str,
+        service_version_id: &'a str,
+        _actor: crate::projects::Actor,
+        _at: SystemTime,
+    ) -> Fut<'a, Result<MemberOutcome, TrainError>> {
+        Box::pin(async move {
+            let train = train_item(tenant.as_str(), self, train_id).ok_or(TrainError::NotFound)?;
+            let version = lock(&self.versions)
+                .iter()
+                .find(|(t, v)| t == tenant.as_str() && v.id == service_version_id)
+                .map(|(_, v)| v.clone())
+                .ok_or(TrainError::NotFound)?;
+            let mut members = lock(&self.members);
+            if members
+                .iter()
+                .any(|(_, t, v, _)| t == train_id && v == service_version_id)
+            {
+                return Ok(MemberOutcome::Already);
+            }
+            if train.archived {
+                return Err(TrainError::Archived);
+            }
+            if version.project_id != train.project_id {
+                return Err(TrainError::Invalid(vec![
+                    tracersaurus_domain::FieldProblem {
+                        pointer: "#/path/serviceVersionId".to_owned(),
+                        message: "the version belongs to another project".to_owned(),
+                    },
+                ]));
+            }
+            let taken = members
+                .iter()
+                .find(|(_, t, _, s)| t == train_id && *s == version.service_id)
+                .and_then(|(_, _, v, _)| {
+                    lock(&self.versions)
+                        .iter()
+                        .find(|(_, x)| x.id == *v)
+                        .map(|(_, x)| x.version.clone())
+                });
+            if let Some(other) = taken {
+                return Err(TrainError::Conflict(format!(
+                    "the train holds {} {other} already",
+                    version.service_name
+                )));
+            }
+            members.push((
+                tenant.to_string(),
+                train_id.to_owned(),
+                service_version_id.to_owned(),
+                version.service_id,
+            ));
+            Ok(MemberOutcome::Added)
+        })
+    }
+
+    fn remove_member<'a>(
+        &'a self,
+        tenant: &'a TenantId,
+        train_id: &'a str,
+        service_version_id: &'a str,
+    ) -> Fut<'a, Result<(), TrainError>> {
+        Box::pin(async move {
+            let train = train_item(tenant.as_str(), self, train_id).ok_or(TrainError::NotFound)?;
+            let mut members = lock(&self.members);
+            let before = members.len();
+            if train.archived
+                && members
+                    .iter()
+                    .any(|(_, t, v, _)| t == train_id && v == service_version_id)
+            {
+                return Err(TrainError::Archived);
+            }
+            members.retain(|(_, t, v, _)| !(t == train_id && v == service_version_id));
+            if members.len() == before {
+                return Err(TrainError::NotFound);
+            }
+            Ok(())
+        })
+    }
+
+    fn member_ids<'a>(
+        &'a self,
+        tenant: &'a TenantId,
+        train_id: &'a str,
+    ) -> Fut<'a, Result<Vec<String>, TrainError>> {
+        Box::pin(async move {
+            train_item(tenant.as_str(), self, train_id).ok_or(TrainError::NotFound)?;
+            let versions = lock(&self.versions);
+            let mut ids: Vec<(String, String)> = lock(&self.members)
+                .iter()
+                .filter(|(_, t, _, _)| t == train_id)
+                .filter_map(|(_, _, v, _)| {
+                    versions
+                        .iter()
+                        .find(|(_, x)| x.id == *v)
+                        .map(|(_, x)| (x.service_name.clone(), x.id.clone()))
+                })
+                .collect();
+            ids.sort();
+            Ok(ids.into_iter().map(|(_, id)| id).collect())
+        })
+    }
+
+    fn version_trains<'a>(
+        &'a self,
+        tenant: &'a TenantId,
+        service_version_id: &'a str,
+    ) -> Fut<'a, Result<Vec<TrainItem>, TrainError>> {
+        Box::pin(async move {
+            let known = lock(&self.versions)
+                .iter()
+                .any(|(t, v)| t == tenant.as_str() && v.id == service_version_id);
+            if !known {
+                return Err(TrainError::NotFound);
+            }
+            let mut found: Vec<TrainItem> = lock(&self.members)
+                .iter()
+                .filter(|(_, _, v, _)| v == service_version_id)
+                .filter_map(|(_, t, _, _)| train_item(tenant.as_str(), self, t))
+                .collect();
+            found.sort_by(|a, b| (&a.start_date, &a.id).cmp(&(&b.start_date, &b.id)));
+            Ok(found)
+        })
+    }
+
+    fn milestones<'a>(
+        &'a self,
+        tenant: &'a TenantId,
+        train_id: &'a str,
+    ) -> Fut<'a, Result<Vec<MilestoneItem>, TrainError>> {
+        Box::pin(async move {
+            train_item(tenant.as_str(), self, train_id).ok_or(TrainError::NotFound)?;
+            Ok(self.milestones_of(train_id))
+        })
+    }
+
+    fn put_milestone<'a>(
+        &'a self,
+        tenant: &'a TenantId,
+        record: MilestoneRecord,
+    ) -> Fut<'a, Result<(MilestoneItem, bool), TrainError>> {
+        Box::pin(async move {
+            let train =
+                train_item(tenant.as_str(), self, &record.train_id).ok_or(TrainError::NotFound)?;
+            if train.archived {
+                return Err(TrainError::Archived);
+            }
+            let mut rows = lock(&self.milestones);
+            if let Some((_, m)) = rows
+                .iter_mut()
+                .find(|(_, m)| m.train_id == record.train_id && m.name == record.name)
+            {
+                if m.kind != record.kind || m.planned_date != record.planned_date {
+                    m.kind = record.kind;
+                    m.planned_date = record.planned_date;
+                    m.updated_at = Some(record.at);
+                }
+                return Ok((m.clone(), false));
+            }
+            let item = MilestoneItem {
+                id: format!("60000000-0000-4000-8000-{:012x}", rows.len() + 1),
+                train_id: record.train_id,
+                name: record.name,
+                kind: record.kind,
+                planned_date: record.planned_date,
+                reached_at: None,
+                created_at: record.at,
+                created_by: record.actor,
+                updated_at: None,
+            };
+            rows.push((tenant.to_string(), item.clone()));
+            Ok((item, true))
+        })
+    }
+
+    fn delete_milestone<'a>(
+        &'a self,
+        tenant: &'a TenantId,
+        train_id: &'a str,
+        name: &'a str,
+    ) -> Fut<'a, Result<(), TrainError>> {
+        Box::pin(async move {
+            let train = train_item(tenant.as_str(), self, train_id).ok_or(TrainError::NotFound)?;
+            let mut rows = lock(&self.milestones);
+            if !rows
+                .iter()
+                .any(|(_, m)| m.train_id == train_id && m.name == name)
+            {
+                return Err(TrainError::NotFound);
+            }
+            if train.archived {
+                return Err(TrainError::Archived);
+            }
+            rows.retain(|(_, m)| !(m.train_id == train_id && m.name == name));
+            Ok(())
+        })
+    }
+
+    fn set_reached<'a>(
+        &'a self,
+        tenant: &'a TenantId,
+        train_id: &'a str,
+        name: &'a str,
+        expected: Option<SystemTime>,
+        reached_at: SystemTime,
+        at: SystemTime,
+    ) -> Fut<'a, Result<MilestoneItem, TrainError>> {
+        Box::pin(async move {
+            let train = train_item(tenant.as_str(), self, train_id).ok_or(TrainError::NotFound)?;
+            let mut rows = lock(&self.milestones);
+            let (_, m) = rows
+                .iter_mut()
+                .find(|(_, m)| m.train_id == train_id && m.name == name)
+                .ok_or(TrainError::NotFound)?;
+            if train.archived {
+                return Err(TrainError::Archived);
+            }
+            if m.reached_at != expected {
+                return Err(TrainError::PreconditionFailed);
+            }
+            m.reached_at = Some(reached_at);
+            m.updated_at = Some(at);
+            Ok(m.clone())
+        })
+    }
+
+    fn timeline<'a>(
+        &'a self,
+        tenant: &'a TenantId,
+        query: &'a TimelineQuery,
+    ) -> Fut<'a, Result<Vec<TimelineRow>, TrainError>> {
+        Box::pin(async move {
+            let mut trains: Vec<TrainItem> = lock(&self.trains)
+                .iter()
+                .filter(|(t, x)| {
+                    t == tenant.as_str()
+                        && (query.include_archived || !x.archived)
+                        && x.start_date <= query.to
+                        && x.end_date >= query.from
+                        && query.project_id.as_ref().is_none_or(|p| *p == x.project_id)
+                        && query.train_id.as_ref().is_none_or(|i| *i == x.id)
+                        && query.service_id.as_ref().is_none_or(|s| {
+                            lock(&self.members)
+                                .iter()
+                                .any(|(_, t, _, svc)| *t == x.id && svc == s)
+                        })
+                })
+                .map(|(_, x)| x.clone())
+                .collect();
+            trains.sort_by(|a, b| (&a.start_date, &a.id).cmp(&(&b.start_date, &b.id)));
+            trains.truncate(query.limit as usize + 1);
+            let mut rows = Vec::new();
+            for train in trains {
+                let member_ids = self.member_ids(tenant, &train.id).await?;
+                rows.push(TimelineRow {
+                    milestones: self.milestones_of(&train.id),
+                    member_ids,
+                    train,
+                });
+            }
+            Ok(rows)
+        })
+    }
+}
+
+impl InMemoryProjects {
+    /// The milestones of a train, earliest planned date first.
+    fn milestones_of(&self, train_id: &str) -> Vec<MilestoneItem> {
+        let mut found: Vec<MilestoneItem> = lock(&self.milestones)
+            .iter()
+            .filter(|(_, m)| m.train_id == train_id)
+            .map(|(_, m)| m.clone())
+            .collect();
+        found.sort_by(|a, b| (&a.planned_date, &a.id).cmp(&(&b.planned_date, &b.id)));
+        found
     }
 }

@@ -22,7 +22,7 @@ pub use tenant::{
     DEV_TENANT_NAME, TenantDisplayName, TenantDisplayNameError, TenantId, TenantIdError,
     TenantName, TenantNameError,
 };
-pub use time::{parse_rfc3339, rfc3339, truncate_to_micros, unix_micros};
+pub use time::{days_between, parse_rfc3339, rfc3339, truncate_to_micros, unix_micros};
 pub use version::{VersionString, VersionStringError};
 pub use version_order::{
     SortKey, compare_order, compare_total, latest_version, sort_key, sort_versions,

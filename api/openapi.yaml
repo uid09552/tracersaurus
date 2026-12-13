@@ -51,6 +51,8 @@ tags:
   - name: metadata
   - name: packages
   - name: schedule
+  - name: trains
+  - name: timeline
   - name: api-keys
 
 paths:
@@ -1168,6 +1170,350 @@ paths:
         '422': { $ref: '#/components/responses/Unprocessable' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
 
+  /projects/{projectId}/trains:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+    get:
+      tags: [trains]
+      operationId: listTrains
+      summary: List the release trains of a project
+      x-roles: [viewer, user]
+      parameters:
+        - name: q
+          in: query
+          description: Case-insensitive literal substring match on the train name.
+          schema: { type: string, minLength: 2, maxLength: 100 }
+        - name: from
+          in: query
+          description: Only trains whose dates overlap the range (with `to`).
+          schema: { type: string, format: date }
+        - name: to
+          in: query
+          schema: { type: string, format: date }
+        - $ref: '#/components/parameters/IncludeArchived'
+        - name: sort
+          in: query
+          schema: { type: string, enum: [startDate, -startDate, endDate, -endDate, name, -name], default: startDate }
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: A page of trains
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TrainPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+
+  /projects/{projectId}/trains/{name}:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/TrainName'
+    put:
+      tags: [trains]
+      operationId: putTrain
+      summary: Create or update a release train by name (idempotent, for pipelines)
+      description: |
+        Same request twice gives the same result: 201 when created, 200 otherwise.
+        An archived train is not changed and not restored by this call (409).
+        `If-Match`, when sent, is checked first (412).
+      x-roles: [user]
+      parameters:
+        - $ref: '#/components/parameters/IfMatchOptional'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TrainPut' }
+            example: { startDate: '2027-02-01', endDate: '2027-03-31', description: Spring train }
+      responses:
+        '200':
+          description: Updated or unchanged
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Train' }
+        '201':
+          description: Created
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+            Location: { $ref: '#/components/headers/Location' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Train' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+
+  /trains/{trainId}:
+    parameters:
+      - $ref: '#/components/parameters/TrainId'
+    get:
+      tags: [trains]
+      operationId: getTrain
+      summary: Get a release train
+      x-roles: [viewer, user]
+      responses:
+        '200':
+          description: The train
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Train' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+    patch:
+      tags: [trains]
+      operationId: updateTrain
+      summary: Change dates or description of a train, archive or restore it
+      x-roles: [user]
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TrainUpdate' }
+      responses:
+        '200':
+          description: Updated
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Train' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '428': { $ref: '#/components/responses/PreconditionRequired' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+
+  /trains/{trainId}/members:
+    parameters:
+      - $ref: '#/components/parameters/TrainId'
+    get:
+      tags: [trains]
+      operationId: listTrainMembers
+      summary: The service versions in a train, with their stage status and release time
+      x-roles: [viewer, user]
+      responses:
+        '200':
+          description: The members, ordered by service name
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TrainMembers' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+
+  /trains/{trainId}/members/{serviceVersionId}:
+    parameters:
+      - $ref: '#/components/parameters/TrainId'
+      - $ref: '#/components/parameters/ServiceVersionId'
+    put:
+      tags: [trains]
+      operationId: addTrainMember
+      summary: Add a service version of the train's project to the train (idempotent)
+      description: |
+        201 when added, 200 when it already was a member. A second version of the same service is 409.
+        A version of another project is 422. An archived train is 409.
+      x-roles: [user]
+      responses:
+        '200':
+          description: Already a member
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ServiceVersion' }
+        '201':
+          description: Added
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ServiceVersion' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+    delete:
+      tags: [trains]
+      operationId: removeTrainMember
+      summary: Remove a service version from a train
+      x-roles: [user]
+      responses:
+        '204': { description: Removed }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+
+  /service-versions/{serviceVersionId}/trains:
+    parameters:
+      - $ref: '#/components/parameters/ServiceVersionId'
+    get:
+      tags: [trains]
+      operationId: listVersionTrains
+      summary: The trains a service version is in
+      x-roles: [viewer, user]
+      responses:
+        '200':
+          description: The trains, by start date
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TrainList' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+
+  /trains/{trainId}/milestones:
+    parameters:
+      - $ref: '#/components/parameters/TrainId'
+    get:
+      tags: [trains]
+      operationId: listMilestones
+      summary: The milestones of a train, earliest planned date first
+      x-roles: [viewer, user]
+      responses:
+        '200':
+          description: The milestones
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MilestoneList' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+
+  /trains/{trainId}/milestones/{name}:
+    parameters:
+      - $ref: '#/components/parameters/TrainId'
+      - $ref: '#/components/parameters/TrainName'
+    put:
+      tags: [trains]
+      operationId: putMilestone
+      summary: Create or update a milestone by name (idempotent)
+      description: 201 when created, 200 otherwise. An archived train takes no changes (409).
+      x-roles: [user]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MilestonePut' }
+            example: { kind: code-freeze, plannedDate: '2027-03-01' }
+      responses:
+        '200':
+          description: Updated or unchanged
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Milestone' }
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Milestone' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+    delete:
+      tags: [trains]
+      operationId: deleteMilestone
+      summary: Delete a milestone
+      x-roles: [user]
+      responses:
+        '204': { description: Deleted }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+
+  /trains/{trainId}/milestones/{name}/reached:
+    parameters:
+      - $ref: '#/components/parameters/TrainId'
+      - $ref: '#/components/parameters/TrainName'
+    post:
+      tags: [trains]
+      operationId: recordMilestoneReached
+      summary: Record that a milestone was reached
+      description: |
+        `reachedAt` defaults to the server time. Recording a different time for a milestone that was reached already needs a `reason` (422 without); the earlier value stays in the audit log.
+        The same time again changes nothing (200). Reaching a milestone blocks nothing.
+      x-roles: [user]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MilestoneReached' }
+      responses:
+        '200':
+          description: Recorded
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Milestone' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+
+  /timeline:
+    get:
+      tags: [timeline]
+      operationId: getTimeline
+      summary: Trains with their milestones and stage windows in a date range (Gantt-like view)
+      description: |
+        Trains whose dates overlap `from` to `to` (both inclusive). A stage window is the earliest to the latest planned date or actual (UTC) date of the train's members at a stage; a stage without a date has none.
+        400 for malformed values; 422 for `to` before `from` or a range over 400 days. At most 200 trains; `truncated` is true beyond that.
+      x-roles: [viewer, user]
+      parameters:
+        - name: from
+          in: query
+          required: true
+          schema: { type: string, format: date }
+        - name: to
+          in: query
+          required: true
+          schema: { type: string, format: date }
+        - name: projectId
+          in: query
+          schema: { $ref: '#/components/schemas/Id' }
+        - name: trainId
+          in: query
+          schema: { $ref: '#/components/schemas/Id' }
+        - name: serviceId
+          in: query
+          description: Only trains that have a member of this service.
+          schema: { $ref: '#/components/schemas/Id' }
+        - $ref: '#/components/parameters/IncludeArchived'
+      responses:
+        '200':
+          description: The timeline
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Timeline' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+
   /labels:
     get:
       tags: [metadata]
@@ -1390,6 +1736,17 @@ components:
       in: path
       required: true
       schema: { $ref: '#/components/schemas/Id' }
+    TrainId:
+      name: trainId
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/Id' }
+    TrainName:
+      name: name
+      in: path
+      required: true
+      description: Train or milestone name, percent-encoded.
+      schema: { $ref: '#/components/schemas/Name' }
     Version:
       name: version
       in: path
@@ -1872,6 +2229,128 @@ components:
           type: array
           items: { $ref: '#/components/schemas/ServiceVersion' }
         nextCursor: { type: string }
+
+    Train:
+      type: object
+      additionalProperties: false
+      required: [id, projectId, name, startDate, endDate, archived, audit]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        projectId: { $ref: '#/components/schemas/Id' }
+        name: { $ref: '#/components/schemas/Name' }
+        description: { type: string, maxLength: 2000 }
+        startDate: { type: string, format: date }
+        endDate: { type: string, format: date }
+        archived: { type: boolean }
+        audit: { $ref: '#/components/schemas/Audit' }
+    TrainPut:
+      type: object
+      additionalProperties: false
+      required: [startDate, endDate]
+      properties:
+        description: { type: string, maxLength: 2000 }
+        startDate: { type: string, format: date }
+        endDate: { type: string, format: date, description: Not before `startDate` (422). }
+    TrainUpdate:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        description: { type: string, maxLength: 2000 }
+        startDate: { type: string, format: date }
+        endDate: { type: string, format: date }
+        archived: { type: boolean }
+    TrainPage:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/Train' }
+        nextCursor: { type: string }
+    TrainList:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/Train' }
+    TrainMembers:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/ServiceVersion' }
+    Milestone:
+      type: object
+      additionalProperties: false
+      required: [id, trainId, name, plannedDate, state, late, audit]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        trainId: { $ref: '#/components/schemas/Id' }
+        name: { $ref: '#/components/schemas/Name' }
+        kind: { type: string, maxLength: 40, description: A free label such as `code-freeze`. }
+        plannedDate: { type: string, format: date }
+        state: { type: string, enum: [open, reached] }
+        reachedAt: { $ref: '#/components/schemas/Timestamp' }
+        late: { type: boolean, description: Computed when the request is made. }
+        audit: { $ref: '#/components/schemas/Audit' }
+    MilestonePut:
+      type: object
+      additionalProperties: false
+      required: [plannedDate]
+      properties:
+        kind: { type: string, maxLength: 40 }
+        plannedDate: { type: string, format: date }
+    MilestoneReached:
+      type: object
+      additionalProperties: false
+      properties:
+        reachedAt: { $ref: '#/components/schemas/Timestamp' }
+        reason: { type: string, maxLength: 1000 }
+    MilestoneList:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/Milestone' }
+    StageWindow:
+      type: object
+      additionalProperties: false
+      required: [stageId, stageName, from, to]
+      properties:
+        stageId: { $ref: '#/components/schemas/Id' }
+        stageName: { type: string }
+        from: { type: string, format: date }
+        to: { type: string, format: date }
+    TimelineTrain:
+      type: object
+      additionalProperties: false
+      required: [train, milestones, stageWindows]
+      properties:
+        train: { $ref: '#/components/schemas/Train' }
+        milestones:
+          type: array
+          items: { $ref: '#/components/schemas/Milestone' }
+        stageWindows:
+          type: array
+          description: In stage order; stages without a date are left out.
+          items: { $ref: '#/components/schemas/StageWindow' }
+    Timeline:
+      type: object
+      additionalProperties: false
+      required: [items, truncated]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/TimelineTrain' }
+        truncated: { type: boolean }
 
     ServiceVersionRef:
       type: object
