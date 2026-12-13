@@ -4,7 +4,7 @@ import { RouterTestingHarness } from '@angular/router/testing';
 import { App } from './app';
 import { routes } from './app.routes';
 import { provideIx } from './shell/ix';
-import { API, Api, ApiError, MeInfo, ProjectInfo } from './api/api';
+import { API, Api, ApiError, MeInfo, PROJECTS_API, ProjectInfo, ProjectsApi } from './api/api';
 import { AuthService } from './auth/auth.service';
 import { SessionService } from './auth/session.service';
 import { RUNTIME_CONFIG } from './runtime-config';
@@ -29,7 +29,20 @@ const project = (id: string, name: string): ProjectInfo => ({
   audit: {} as ProjectInfo['audit'],
 });
 
+/** jsdom has no IntersectionObserver; the iX components the projects page renders need one. */
+class NoopObserver {
+  observe(): void {}
+  unobserve(): void {}
+  disconnect(): void {}
+  takeRecords(): [] {
+    return [];
+  }
+}
+
 describe('Cockpit shell', () => {
+  beforeAll(() => vi.stubGlobal('IntersectionObserver', NoopObserver));
+  afterAll(() => vi.unstubAllGlobals());
+
   let me: MeInfo | ApiError;
   let projects: ProjectInfo[];
   const logout = vi.fn(() => Promise.resolve());
@@ -42,12 +55,20 @@ describe('Cockpit shell', () => {
       me: () => (me instanceof ApiError ? Promise.reject(me) : Promise.resolve(me)),
       projects: () => Promise.resolve(projects),
     };
+    const projectsApi: ProjectsApi = {
+      search: () => Promise.resolve({ items: projects }),
+      get: () => Promise.reject(new Error('not used')),
+      create: () => Promise.reject(new Error('not used')),
+      update: () => Promise.reject(new Error('not used')),
+      labels: () => Promise.resolve([]),
+    };
     await TestBed.configureTestingModule({
       imports: [App],
       providers: [
         provideRouter(routes),
         provideIx(),
         { provide: API, useValue: api },
+        { provide: PROJECTS_API, useValue: projectsApi },
         {
           provide: AuthService,
           useValue: { enabled: false, logout, accessToken: () => undefined },
