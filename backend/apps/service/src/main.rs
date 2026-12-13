@@ -4,12 +4,13 @@ mod cli;
 mod config;
 mod database;
 mod server;
+mod tenants;
 
 use clap::Parser;
-use tracing_subscriber::EnvFilter;
+use tracing_subscriber::{EnvFilter, fmt::writer::BoxMakeWriter};
 
 use crate::{
-    cli::{Cli, Command},
+    cli::{Cli, Command, MigrateArgs, TenantArgs},
     config::Sources,
 };
 
@@ -25,15 +26,25 @@ async fn main() -> anyhow::Result<()> {
             env: Sources::env_from_process(),
             flags: args.flags(),
         })?,
-        Command::Migrate(args) => config::load(Sources {
-            file: args.config.as_deref().map(config::read_file).transpose()?,
-            env: Sources::env_from_process(),
-            flags: Default::default(),
-        })?,
+        Command::Migrate(MigrateArgs { config }) | Command::Tenant(TenantArgs { config, .. }) => {
+            config::load(Sources {
+                file: config.as_deref().map(config::read_file).transpose()?,
+                env: Sources::env_from_process(),
+                flags: Default::default(),
+            })?
+        }
+    };
+
+    // Tenant commands print their result on stdout, so their logs go to stderr.
+    let writer = if matches!(cli.command, Command::Tenant(_)) {
+        BoxMakeWriter::new(std::io::stderr)
+    } else {
+        BoxMakeWriter::new(std::io::stdout)
     };
 
     tracing_subscriber::fmt()
         .json()
+        .with_writer(writer)
         .with_env_filter(
             EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")),
         )
@@ -44,5 +55,6 @@ async fn main() -> anyhow::Result<()> {
     match cli.command {
         Command::Serve(_) => server::serve(config).await,
         Command::Migrate(_) => database::migrate(&config).await,
+        Command::Tenant(args) => tenants::run(&config, args.command).await,
     }
 }

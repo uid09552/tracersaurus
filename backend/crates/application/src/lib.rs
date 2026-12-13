@@ -5,3 +5,4 @@
 //! (`scripts/check-layers.sh`).
 
 pub mod ports;
+pub mod tenants;

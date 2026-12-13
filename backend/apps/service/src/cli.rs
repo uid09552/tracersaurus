@@ -18,6 +18,33 @@ pub enum Command {
     Serve(ServeArgs),
     /// Apply pending database migrations and exit.
     Migrate(MigrateArgs),
+    /// Manage tenants (ADR 0015). Prints results on stdout, diagnostics on stderr.
+    Tenant(TenantArgs),
+}
+
+#[derive(Debug, Args)]
+pub struct TenantArgs {
+    /// TOML configuration file (also `TRACERSAURUS_CONFIG`).
+    #[arg(long, env = "TRACERSAURUS_CONFIG", value_name = "FILE", global = true)]
+    pub config: Option<PathBuf>,
+
+    #[command(subcommand)]
+    pub command: TenantCommand,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum TenantCommand {
+    /// Register a tenant and print its id. Fails if the name is taken.
+    Create {
+        /// Tenant name: 3 to 63 lowercase letters, digits and '-', starting
+        /// with a letter. It must equal the token's tenant claim.
+        name: String,
+        /// Name shown in the UI (up to 200 characters).
+        #[arg(long)]
+        display_name: Option<String>,
+    },
+    /// List tenants: name, id and creation time, tab-separated.
+    List,
 }
 
 #[derive(Debug, Args)]
@@ -69,12 +96,12 @@ impl ServeArgs {
 mod tests {
     use clap::{CommandFactory, Parser};
 
-    use super::{Cli, Command, ServeArgs};
+    use super::{Cli, Command, ServeArgs, TenantArgs, TenantCommand};
 
     fn serve_args(cli: Cli) -> Option<ServeArgs> {
         match cli.command {
             Command::Serve(args) => Some(args),
-            Command::Migrate(_) => None,
+            Command::Migrate(_) | Command::Tenant(_) => None,
         }
     }
 
@@ -134,6 +161,32 @@ mod tests {
                 "{flag}"
             );
         }
+    }
+
+    #[test]
+    fn tenant_commands_parse() {
+        let cli = Cli::try_parse_from([
+            "tracersaurus",
+            "tenant",
+            "create",
+            "acme",
+            "--display-name",
+            "Acme Inc",
+        ])
+        .unwrap();
+        match cli.command {
+            Command::Tenant(TenantArgs {
+                command: TenantCommand::Create { name, display_name },
+                ..
+            }) => {
+                assert_eq!(name, "acme");
+                assert_eq!(display_name.as_deref(), Some("Acme Inc"));
+            }
+            other => unreachable!("{other:?}"),
+        }
+        assert!(Cli::try_parse_from(["tracersaurus", "tenant", "list"]).is_ok());
+        assert!(Cli::try_parse_from(["tracersaurus", "tenant", "create"]).is_err());
+        assert!(Cli::try_parse_from(["tracersaurus", "tenant", "delete", "acme"]).is_err());
     }
 
     #[test]

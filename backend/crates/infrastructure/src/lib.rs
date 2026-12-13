@@ -6,6 +6,8 @@
 mod audit;
 mod clock;
 pub mod db;
+mod tenants;
 
 pub use audit::TracingAuditLog;
 pub use clock::SystemClock;
+pub use tenants::PgTenantRepository;
