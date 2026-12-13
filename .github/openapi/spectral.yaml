@@ -1,0 +1,34 @@
+# Spectral ruleset for api/openapi.yaml (task T1.7). It adds the rules of
+# docs/guardrails/api-guidelines.md on top of the standard OpenAPI rules.
+# Errors fail the build; the standard style warnings do not.
+extends: ["spectral:oas"]
+functionsDir: ./functions
+functions: [collectionParams, problemResponses]
+rules:
+  tracersaurus-x-roles:
+    description: Every operation lists the roles allowed to call it.
+    severity: error
+    given: "$.paths[*][get,put,post,patch,delete]"
+    then:
+      field: x-roles
+      function: truthy
+  tracersaurus-camel-case-properties:
+    description: JSON property names are camelCase.
+    severity: error
+    given: "$.components.schemas..properties[*]~"
+    then:
+      function: pattern
+      functionOptions:
+        match: "^[a-z][a-zA-Z0-9]*$"
+  tracersaurus-collection-params:
+    description: A response with nextCursor takes limit and cursor.
+    severity: error
+    given: "$.paths[*].get"
+    then:
+      function: collectionParams
+  tracersaurus-problem-responses:
+    description: Every operation documents an RFC 9457 problem response.
+    severity: error
+    given: "$.paths[*][get,put,post,patch,delete]"
+    then:
+      function: problemResponses
