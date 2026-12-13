@@ -29,6 +29,8 @@ The service must fetch the identity provider's signing keys (JWKS and the OIDC d
 
 **Option A** (accepted by uid09552 in the T1.5 session): `rustls` 0.23 with the `ring` provider and `tokio-rustls` for the connection, the platform trust store through `rustls-native-certs`. No `webpki-roots`. The provider is passed explicitly, so no process-wide default is installed.
 
+**Pin:** `rustls` is pinned to `=0.23.47`. From 0.23.48 every route to the `ring` provider (`ring::default_provider`, `ClientConfig::builder`) is `deprecated` ("no post-quantum algorithms"); the build treats warnings as errors and lint suppressions are not allowed, so the pin keeps the build clean. `cargo deny` checks advisories on the pinned version. Revisit when rustls offers a non-deprecated `ring` path or when switching to option B. The pin needs an explicit bump decision, it will not follow patch releases.
+
 License exception for `ring` 0.17: recorded in `backend/deny.toml`. Its declared expression (`Apache-2.0 AND ISC`) uses allowed licenses, so `cargo deny` needs no technical exception, but the crate ships code derived from BoringSSL/OpenSSL, so the approver accepted it explicitly.
 
 ## Consequences (security, operations, migration and rollout)

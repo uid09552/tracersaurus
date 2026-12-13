@@ -112,6 +112,7 @@ fn tls_config(roots: RootCertStore) -> Result<Arc<ClientConfig>, KeySourceError>
         return Err(KeySourceError::NoTrustedRoots);
     }
     // `ring` is the only crypto provider compiled in, so the builder uses it.
+    // rustls is pinned to 0.23.47 (ADR 0017); later releases deprecate this path.
     let config = ClientConfig::builder()
         .with_root_certificates(roots)
         .with_no_client_auth();
