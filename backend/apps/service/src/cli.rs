@@ -1,6 +1,6 @@
 //! Command line definition. Parsing only: no business logic lives here.
 
-use std::net::SocketAddr;
+use std::{collections::BTreeMap, net::SocketAddr, path::PathBuf};
 
 use clap::{Args, Parser, Subcommand};
 
@@ -18,19 +18,42 @@ pub enum Command {
     Serve(ServeArgs),
 }
 
+/// Flags have the last word over the file and the environment. Secrets such as
+/// the database URL have no flag, because command lines show up in process lists.
 #[derive(Debug, Args)]
 pub struct ServeArgs {
-    /// Address to listen on. Loopback by default; set explicitly to expose the service.
-    #[arg(long, env = "TRACERSAURUS_BIND", default_value = "127.0.0.1:8080")]
-    pub bind: SocketAddr,
+    /// TOML configuration file (also `TRACERSAURUS_CONFIG`).
+    #[arg(long, env = "TRACERSAURUS_CONFIG", value_name = "FILE")]
+    pub config: Option<PathBuf>,
 
-    /// Maximum request body size in bytes.
-    #[arg(long, env = "TRACERSAURUS_MAX_BODY_BYTES", default_value_t = 1_048_576)]
-    pub max_body_bytes: usize,
+    /// Address to listen on (default 127.0.0.1:8080). Set it explicitly to expose the service.
+    #[arg(long)]
+    pub bind: Option<SocketAddr>,
 
-    /// Request timeout in seconds.
-    #[arg(long, env = "TRACERSAURUS_REQUEST_TIMEOUT_SECS", default_value_t = 30)]
-    pub request_timeout_secs: u64,
+    /// Maximum request body size in bytes (default 1048576).
+    #[arg(long)]
+    pub max_body_bytes: Option<usize>,
+
+    /// Request timeout in seconds (default 30).
+    #[arg(long)]
+    pub request_timeout_secs: Option<u64>,
+}
+
+impl ServeArgs {
+    /// The flags that were given, as configuration values by key.
+    pub fn flags(&self) -> BTreeMap<&'static str, String> {
+        let mut flags = BTreeMap::new();
+        if let Some(bind) = self.bind {
+            flags.insert("bind", bind.to_string());
+        }
+        if let Some(bytes) = self.max_body_bytes {
+            flags.insert("max_body_bytes", bytes.to_string());
+        }
+        if let Some(secs) = self.request_timeout_secs {
+            flags.insert("request_timeout_secs", secs.to_string());
+        }
+        flags
+    }
 }
 
 #[cfg(test)]
@@ -45,11 +68,49 @@ mod tests {
     }
 
     #[test]
-    fn serve_uses_loopback_by_default() {
+    fn serve_without_flags_sets_no_values() {
         let cli = Cli::try_parse_from(["tracersaurus", "serve"]).unwrap();
         let Command::Serve(args) = cli.command;
-        assert!(args.bind.ip().is_loopback());
-        assert_eq!(args.bind.port(), 8080);
+        assert!(args.flags().is_empty());
+    }
+
+    #[test]
+    fn serve_flags_become_configuration_values() {
+        let cli = Cli::try_parse_from([
+            "tracersaurus",
+            "serve",
+            "--bind",
+            "127.0.0.1:9000",
+            "--max-body-bytes",
+            "2048",
+            "--request-timeout-secs",
+            "7",
+        ])
+        .unwrap();
+        let Command::Serve(args) = cli.command;
+        let flags = args.flags();
+        assert_eq!(
+            flags.get("bind").map(String::as_str),
+            Some("127.0.0.1:9000")
+        );
+        assert_eq!(
+            flags.get("max_body_bytes").map(String::as_str),
+            Some("2048")
+        );
+        assert_eq!(
+            flags.get("request_timeout_secs").map(String::as_str),
+            Some("7")
+        );
+    }
+
+    #[test]
+    fn there_is_no_flag_for_secrets_or_dev_mode_yet() {
+        for flag in ["--database-url", "--dev-mode"] {
+            assert!(
+                Cli::try_parse_from(["tracersaurus", "serve", flag, "x"]).is_err(),
+                "{flag}"
+            );
+        }
     }
 
     #[test]
