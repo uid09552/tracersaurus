@@ -1,0 +1,300 @@
+//! The cross-tenant harness (task T1.8, security.md item 2).
+//!
+//! It reads every operation from `api/openapi.yaml` and requires a fixture for
+//! each one, so a new operation without a fixture fails the build. A fixture is
+//! either a check that a caller of another tenant never sees this tenant's
+//! data, or `Pending(task)` for an operation whose route is not built yet. The
+//! two stay in step with the code: a pending operation that has a route, and
+//! a checked one that has none, both fail.
+//!
+//! Resource operations (an id in the path) get a `Resource` fixture when their
+//! feature is built: seed in tenant A, call with a tenant B token, expect 404.
+
+use std::{collections::BTreeSet, future::Future, pin::Pin, sync::Arc};
+
+use axum::{
+    Router,
+    body::Body,
+    http::{Request, StatusCode},
+};
+use http_body_util::BodyExt;
+use serde_json::{Value, json};
+use tower::ServiceExt;
+use tracersaurus_api::{
+    Authentication, Limits, Metrics, Secured, builtin_operations, router_observed, v1,
+};
+use tracersaurus_application::{
+    auth::{AuthError, Authenticator, ClaimSettings, Principal, UserDirectory},
+    ports::{Readiness, TokenVerifier},
+};
+use tracersaurus_domain::{TenantId, TenantName};
+
+type TestResult = Result<(), Box<dyn std::error::Error>>;
+type Fut<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+
+const SPEC: &str = include_str!("../../../../api/openapi.yaml");
+
+const ACME: &str = "0b6f6a3e-1f6e-4c8b-9a7e-0f4b8c1d2e3f";
+const OTHER: &str = "7c1d2e3f-4a5b-4c6d-8e7f-1a2b3c4d5e6f";
+
+/// What the harness knows about an operation.
+enum Fixture {
+    /// The answer depends only on the caller. A caller of another tenant gets
+    /// their own tenant's answer and nothing of the first tenant's.
+    CallerOnly,
+    /// Not built yet (the task that builds it); the route must not exist.
+    Pending(&'static str),
+}
+
+use Fixture::{CallerOnly, Pending};
+
+/// One entry per `operationId` in the spec.
+fn fixtures() -> Vec<(&'static str, Fixture)> {
+    vec![
+        ("getMe", CallerOnly),
+        ("listProjects", Pending("T2.1")),
+        ("createProject", Pending("T2.1")),
+        ("getProject", Pending("T2.1")),
+        ("updateProject", Pending("T2.1")),
+        ("listStages", Pending("T3.1")),
+        ("createStage", Pending("T3.1")),
+        ("updateStage", Pending("T3.1")),
+        ("reorderStages", Pending("T3.1")),
+        ("getStagingBoard", Pending("T4.4")),
+        ("listServices", Pending("T3.2")),
+        ("createService", Pending("T3.2")),
+        ("getService", Pending("T3.2")),
+        ("updateService", Pending("T3.2")),
+        ("getStageRules", Pending("T3.3")),
+        ("setStageRules", Pending("T3.3")),
+        ("listServiceVersions", Pending("T4.1")),
+        ("putServiceVersion", Pending("T4.1")),
+        ("getServiceVersion", Pending("T4.1")),
+        ("updateServiceVersion", Pending("T4.1")),
+        ("listStageEvents", Pending("T4.2")),
+        ("recordStageEvent", Pending("T4.2")),
+        ("addDependency", Pending("T6.2")),
+        ("removeDependency", Pending("T6.2")),
+        ("listDependencies", Pending("T6.2")),
+        ("getDependencyGraph", Pending("T6.3")),
+        ("getSchedule", Pending("T5.1")),
+        ("createApiKey", Pending("T4.3")),
+        ("listApiKeys", Pending("T4.3")),
+        ("revokeApiKey", Pending("T4.3")),
+        ("uploadSbom", Pending("T7.1")),
+        ("listSboms", Pending("T7.1")),
+        ("getSbom", Pending("T7.1")),
+        ("downloadSbom", Pending("T7.1")),
+        ("getPackage", Pending("T8.1")),
+        ("searchPackages", Pending("T8.1")),
+        ("listPackageDependents", Pending("T8.2")),
+        ("updatePackageTags", Pending("T8.3")),
+    ]
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+struct SpecOperation {
+    method: String,
+    path: String,
+    id: String,
+}
+
+fn spec_operations() -> Result<Vec<SpecOperation>, Box<dyn std::error::Error>> {
+    let spec: Value = serde_norway::from_str(SPEC)?;
+    let mut found = Vec::new();
+    for (path, item) in spec["paths"].as_object().ok_or("no paths")? {
+        for method in ["get", "put", "post", "patch", "delete"] {
+            if let Some(operation) = item.get(method) {
+                let id = operation["operationId"]
+                    .as_str()
+                    .ok_or_else(|| format!("{method} {path} has no operationId"))?;
+                found.push(SpecOperation {
+                    method: method.to_uppercase(),
+                    path: path.clone(),
+                    id: id.to_owned(),
+                });
+            }
+        }
+    }
+    Ok(found)
+}
+
+#[test]
+fn the_harness_reads_the_spec() -> TestResult {
+    let operations = spec_operations()?;
+    assert!(operations.iter().any(|o| o.id == "getMe"), "{operations:?}");
+    assert!(operations.len() > 20, "{} operations", operations.len());
+    Ok(())
+}
+
+#[test]
+fn every_operation_in_the_spec_has_a_fixture_and_no_fixture_is_stale() -> TestResult {
+    let in_spec: BTreeSet<String> = spec_operations()?.into_iter().map(|o| o.id).collect();
+    let with_fixture: BTreeSet<String> = fixtures()
+        .into_iter()
+        .map(|(id, _)| id.to_owned())
+        .collect();
+    let missing: Vec<_> = in_spec.difference(&with_fixture).collect();
+    let stale: Vec<_> = with_fixture.difference(&in_spec).collect();
+    assert!(
+        missing.is_empty(),
+        "operations without a fixture: {missing:?}"
+    );
+    assert!(
+        stale.is_empty(),
+        "fixtures for operations not in the spec: {stale:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn pending_means_no_route_and_a_checked_operation_has_one() -> TestResult {
+    let mounted: BTreeSet<(String, String)> = builtin_operations()
+        .into_iter()
+        .map(|o| (o.method.to_owned(), o.path))
+        .collect();
+    let operations = spec_operations()?;
+    let mut wrong = Vec::new();
+    for (id, fixture) in fixtures() {
+        let operation = operations
+            .iter()
+            .find(|o| o.id == id)
+            .ok_or_else(|| format!("{id} is not in the spec"))?;
+        let has_route = mounted.contains(&(operation.method.clone(), operation.path.clone()));
+        match (fixture, has_route) {
+            (Pending(task), true) => {
+                wrong.push(format!(
+                    "{id} has a route but is pending for {task}: write its fixture"
+                ));
+            }
+            (CallerOnly, false) => wrong.push(format!("{id} has a fixture but no route")),
+            _ => {}
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+    // A route the spec does not know is a different failure (T1.7), but never
+    // one the harness can leave uncovered.
+    let known: BTreeSet<_> = operations
+        .iter()
+        .map(|o| (o.method.clone(), o.path.clone()))
+        .collect();
+    for route in &mounted {
+        assert!(known.contains(route), "route {route:?} is not in the spec");
+    }
+    Ok(())
+}
+
+// ---- the callers: two tenants ----
+
+struct Ready;
+
+impl Readiness for Ready {
+    fn is_ready(&self) -> Fut<'_, bool> {
+        Box::pin(async { true })
+    }
+}
+
+/// Tokens `acme` and `other` belong to different tenants.
+struct Verifier;
+
+impl TokenVerifier for Verifier {
+    fn verify<'a>(&'a self, token: &'a str) -> Fut<'a, Result<Value, AuthError>> {
+        Box::pin(async move {
+            match token {
+                "acme" | "other" => Ok(json!({
+                    "iss": "https://idp", "sub": format!("{token}-user"), "name": token,
+                    "tenant": token, "roles": ["user"],
+                })),
+                _ => Err(AuthError::Unauthorized),
+            }
+        })
+    }
+}
+
+struct Directory;
+
+impl UserDirectory for Directory {
+    fn tenant_id<'a>(
+        &'a self,
+        name: &'a TenantName,
+    ) -> Fut<'a, Result<Option<TenantId>, AuthError>> {
+        Box::pin(async move {
+            let id = match name.as_str() {
+                "acme" => ACME,
+                "other" => OTHER,
+                _ => return Ok(None),
+            };
+            Ok(TenantId::new(id).ok())
+        })
+    }
+
+    fn record_login<'a>(
+        &'a self,
+        tenant: &'a TenantId,
+        _: &'a Principal,
+    ) -> Fut<'a, Result<String, AuthError>> {
+        let user = format!("user-of-{tenant}");
+        Box::pin(async move { Ok(user) })
+    }
+}
+
+fn app() -> Router {
+    let authentication = Authentication::Tokens(Arc::new(Authenticator::new(
+        Arc::new(Verifier),
+        Arc::new(Directory),
+        ClaimSettings::default(),
+    )));
+    router_observed(
+        Limits::default(),
+        Arc::new(Ready),
+        v1(authentication, Secured::new()),
+        Arc::new(Metrics::new()),
+    )
+}
+
+async fn call(
+    token: &str,
+    method: &str,
+    path: &str,
+) -> Result<(StatusCode, String), Box<dyn std::error::Error>> {
+    let request = Request::builder()
+        .method(method)
+        .uri(format!("/api/v1{path}"))
+        .header("authorization", format!("Bearer {token}"))
+        .body(Body::empty())?;
+    let response = app().oneshot(request).await?;
+    let status = response.status();
+    let body = response.into_body().collect().await?.to_bytes();
+    Ok((status, String::from_utf8(body.to_vec())?))
+}
+
+#[tokio::test]
+async fn a_caller_only_operation_never_shows_another_tenants_data() -> TestResult {
+    let operations = spec_operations()?;
+    for (id, fixture) in fixtures() {
+        if !matches!(fixture, CallerOnly) {
+            continue;
+        }
+        let operation = operations
+            .iter()
+            .find(|o| o.id == id)
+            .ok_or("not in spec")?;
+        assert!(
+            !operation.path.contains('{'),
+            "{id}: a caller-only path has no id"
+        );
+        let (status, own) = call("acme", &operation.method, &operation.path).await?;
+        assert_eq!(status, StatusCode::OK, "{id}");
+        assert!(own.contains(ACME), "{id}: {own}");
+        let (status, theirs) = call("other", &operation.method, &operation.path).await?;
+        assert_eq!(status, StatusCode::OK, "{id}");
+        assert!(theirs.contains(OTHER), "{id}: {theirs}");
+        for secret in [ACME, "acme-user"] {
+            assert!(
+                !theirs.contains(secret),
+                "{id} leaks {secret} to another tenant: {theirs}"
+            );
+        }
+    }
+    Ok(())
+}
