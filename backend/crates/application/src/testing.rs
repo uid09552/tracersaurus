@@ -17,6 +17,10 @@ use crate::stages::{
     StageChange, StageError, StageItem, StageRepository, check_create, check_reorder, check_update,
     in_order,
 };
+use crate::versions::{
+    Lookup, VersionChange, VersionError, VersionItem, VersionQuery, VersionRecord,
+    VersionRepository, VersionSort,
+};
 
 type Fut<'a, T> = std::pin::Pin<Box<dyn std::future::Future<Output = T> + Send + 'a>>;
 
@@ -27,6 +31,7 @@ pub struct InMemoryProjects {
     rows: Mutex<Vec<(String, Project)>>,
     stages: Mutex<HashMap<String, Vec<StageItem>>>,
     services: Mutex<Vec<(String, ServiceItem)>>,
+    versions: Mutex<Vec<(String, VersionItem)>>,
     /// Per service: the counter and the stored rules.
     rules: Mutex<HashMap<String, (i64, Vec<RuleInput>)>>,
 }
@@ -624,6 +629,181 @@ impl StageRuleRepository for InMemoryProjects {
             self.load(tenant, service_id)
                 .await?
                 .ok_or(StageRuleError::NotFound)
+        })
+    }
+}
+
+impl VersionRepository for InMemoryProjects {
+    fn find<'a>(
+        &'a self,
+        tenant: &'a TenantId,
+        service_id: &'a str,
+        version: &'a str,
+    ) -> Fut<'a, Result<Lookup, VersionError>> {
+        Box::pin(async move {
+            let known = lock(&self.services)
+                .iter()
+                .any(|(t, s)| t == tenant.as_str() && s.id == service_id);
+            if !known {
+                return Ok(Lookup::NoService);
+            }
+            Ok(lock(&self.versions)
+                .iter()
+                .find(|(t, v)| {
+                    t == tenant.as_str() && v.service_id == service_id && v.version == version
+                })
+                .map_or(Lookup::Missing, |(_, v)| Lookup::Found(Box::new(v.clone()))))
+        })
+    }
+
+    fn create<'a>(
+        &'a self,
+        tenant: &'a TenantId,
+        record: VersionRecord,
+    ) -> Fut<'a, Result<VersionItem, VersionError>> {
+        Box::pin(async move {
+            let project_id = lock(&self.services)
+                .iter()
+                .find(|(t, s)| t == tenant.as_str() && s.id == record.service_id)
+                .map(|(_, s)| s.project_id.clone())
+                .ok_or(VersionError::NotFound)?;
+            let mut rows = lock(&self.versions);
+            if rows
+                .iter()
+                .any(|(_, v)| v.service_id == record.service_id && v.version == record.version)
+            {
+                return Err(VersionError::Conflict);
+            }
+            let item = VersionItem {
+                id: format!("30000000-0000-4000-8000-{:012x}", rows.len() + 1),
+                service_id: record.service_id,
+                project_id,
+                version: record.version,
+                release_notes: record.release_notes,
+                tags: record.tags,
+                archived: false,
+                created_at: record.at,
+                created_by: record.actor,
+                updated_at: None,
+            };
+            rows.push((tenant.to_string(), item.clone()));
+            Ok(item)
+        })
+    }
+
+    fn get<'a>(
+        &'a self,
+        tenant: &'a TenantId,
+        id: &'a str,
+    ) -> Fut<'a, Result<Option<VersionItem>, VersionError>> {
+        Box::pin(async move {
+            Ok(lock(&self.versions)
+                .iter()
+                .find(|(t, v)| t == tenant.as_str() && v.id == id)
+                .map(|(_, v)| v.clone()))
+        })
+    }
+
+    fn list<'a>(
+        &'a self,
+        tenant: &'a TenantId,
+        service_id: &'a str,
+        query: &'a VersionQuery,
+    ) -> Fut<'a, Result<Vec<VersionItem>, VersionError>> {
+        Box::pin(async move {
+            let known = lock(&self.services)
+                .iter()
+                .any(|(t, s)| t == tenant.as_str() && s.id == service_id);
+            if !known {
+                return Err(VersionError::NotFound);
+            }
+            let filters = query.filters();
+            // Parseable versions first in both directions, then the key.
+            let rank = |v: &VersionItem| -> (bool, String, String) {
+                let unparseable = !tracersaurus_domain::sort_key(&v.version).parseable;
+                (
+                    unparseable && query.sort == VersionSort::Version,
+                    v.sort_key(query.sort),
+                    v.id.clone(),
+                )
+            };
+            let numeric = |key: &str| -> String {
+                // Microsecond keys compare as numbers: pad them.
+                if query.sort == VersionSort::CreatedAt {
+                    format!("{:020}", key.parse::<i64>().unwrap_or(0))
+                } else {
+                    key.to_owned()
+                }
+            };
+            let mut found: Vec<VersionItem> = lock(&self.versions)
+                .iter()
+                .filter(|(t, v)| {
+                    t == tenant.as_str()
+                        && v.service_id == service_id
+                        && (query.include_archived || !v.archived)
+                        && filters.iter().all(|f| f.matches(&v.tags))
+                })
+                .map(|(_, v)| v.clone())
+                .collect();
+            found.sort_by(|a, b| {
+                let (ra, rb) = (rank(a), rank(b));
+                let keys = (numeric(&ra.1), &ra.2).cmp(&(numeric(&rb.1), &rb.2));
+                ra.0.cmp(&rb.0).then(if query.descending {
+                    keys.reverse()
+                } else {
+                    keys
+                })
+            });
+            if let Some((after_key, after_id)) = &query.after {
+                let last_unparseable =
+                    query.sort == VersionSort::Version && after_key.starts_with('B');
+                let last = (numeric(after_key), after_id.clone());
+                found.retain(|v| {
+                    let r = rank(v);
+                    let here = (numeric(&r.1), r.2.clone());
+                    if r.0 != last_unparseable {
+                        return r.0 && !last_unparseable;
+                    }
+                    if query.descending {
+                        here < last
+                    } else {
+                        here > last
+                    }
+                });
+            }
+            found.truncate(query.limit as usize + 1);
+            Ok(found)
+        })
+    }
+
+    fn update<'a>(
+        &'a self,
+        tenant: &'a TenantId,
+        id: &'a str,
+        expected_etag: &'a str,
+        change: VersionChange,
+    ) -> Fut<'a, Result<VersionItem, VersionError>> {
+        Box::pin(async move {
+            let mut rows = lock(&self.versions);
+            let item = rows
+                .iter_mut()
+                .find(|(t, v)| t == tenant.as_str() && v.id == id)
+                .map(|(_, v)| v)
+                .ok_or(VersionError::NotFound)?;
+            if item.etag() != expected_etag {
+                return Err(VersionError::PreconditionFailed);
+            }
+            if let Some(notes) = change.patch.release_notes {
+                item.release_notes = Some(notes);
+            }
+            if let Some(tags) = change.patch.tags {
+                item.tags = tags;
+            }
+            if let Some(archived) = change.patch.archived {
+                item.archived = archived;
+            }
+            item.updated_at = Some(change.at);
+            Ok(item.clone())
         })
     }
 }
