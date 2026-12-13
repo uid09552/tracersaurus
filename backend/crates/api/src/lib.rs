@@ -13,6 +13,7 @@ mod metrics;
 pub mod openapi;
 mod pagination;
 mod problem;
+mod projects;
 mod query;
 mod stack;
 
@@ -35,6 +36,7 @@ pub use json::ValidJson;
 pub use metrics::{Metrics, metrics_router};
 pub use pagination::{Cursor, MAX_CURSOR_LEN, Page};
 pub use problem::{ApiError, FieldError};
+pub use projects::routes as project_routes;
 pub use query::{ListQuery, QuerySpec, Sort};
 pub use stack::{Identity, TraceId};
 

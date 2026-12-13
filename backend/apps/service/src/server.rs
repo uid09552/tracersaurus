@@ -12,10 +12,12 @@ use anyhow::Context;
 use axum::{Router, extract::connect_info::IntoMakeServiceWithConnectInfo};
 use tokio::{net::TcpListener, signal, sync::oneshot};
 use tracersaurus_api::{
-    Limits, Metrics, Secured, metrics_router, router_dev_mode, router_observed, v1,
+    Limits, Metrics, Secured, metrics_router, project_routes, router_dev_mode, router_observed, v1,
 };
 
+use tracersaurus_application::projects::Projects;
 use tracersaurus_domain::Role;
+use tracersaurus_infrastructure::{PgProjectRepository, SystemClock, TracingAuditLog};
 
 use crate::{auth, config::Config, database, devmode};
 
@@ -63,7 +65,15 @@ pub async fn serve(config: Config, dev: Option<Role>) -> anyhow::Result<()> {
 
     let authentication =
         auth::authentication(&config, database.pool.as_ref().map(|(p, _)| p), dev).await?;
-    let routes = v1(authentication, Secured::new());
+    let extra = match database.pool.as_ref() {
+        Some((pool, _)) => project_routes(Arc::new(Projects::new(
+            Arc::new(PgProjectRepository::new(pool.clone())),
+            Arc::new(SystemClock),
+            Arc::new(TracingAuditLog),
+        ))),
+        None => Secured::new(),
+    };
+    let routes = v1(authentication, extra);
     let router = if dev_mode {
         router_dev_mode(limits, database.readiness, routes, metrics)
     } else {
