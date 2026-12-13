@@ -54,7 +54,7 @@ kubectl create namespace "$ns"
 
 # ---- images: the real ones, built from this checkout
 docker build -q -t tracersaurus-backend:ci "$repo/backend"
-docker build -q -t tracersaurus-ui:ci "$repo/frontend"
+docker build -q --build-context api="$repo/api" -t tracersaurus-ui:ci "$repo/frontend"
 kind load docker-image --name "$cluster" tracersaurus-backend:ci tracersaurus-ui:ci
 
 # ---- PostgreSQL and the secrets the chart reads

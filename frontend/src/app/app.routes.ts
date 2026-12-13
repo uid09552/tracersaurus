@@ -9,5 +9,6 @@ export const routes: Routes = [
   { path: 'services', component: Page, title: 'Services' },
   { path: 'profile', component: Page, title: 'User Profile' },
   { path: 'settings', component: Page, title: 'Settings' },
+  { path: 'auth/callback', component: Page, title: 'Signing in' },
   { path: 'signed-out', component: Page, title: 'Signed out' },
 ];

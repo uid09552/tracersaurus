@@ -3,13 +3,20 @@
   "version": "0.0.0",
   "scripts": {
     "ng": "ng",
+    "generate:api": "openapi-ts",
     "start": "ng serve",
+    "prestart": "npm run generate:api",
     "build": "ng build",
+    "prebuild": "npm run generate:api",
     "watch": "ng build --watch --configuration development",
     "test": "ng test",
+    "pretest": "npm run generate:api",
+    "test:ci": "ng test --watch=false",
+    "pretest:ci": "npm run generate:api",
+    "lint": "eslint .",
+    "e2e": "npm run build -- --configuration development && playwright test",
     "format:check": "prettier --check \"src/**/*.{ts,html,scss}\"",
-    "format": "prettier --write \"src/**/*.{ts,html,scss}\"",
-    "test:ci": "ng test --watch=false"
+    "format": "prettier --write \"src/**/*.{ts,html,scss}\""
   },
   "private": true,
   "packageManager": "npm@11.12.1",
@@ -26,6 +33,7 @@
     "@siemens/ix-icons": "^4.0.1",
     "@stencil/core": "^4.45.6",
     "luxon": "^3.7.2",
+    "oidc-client-ts": "^3.5.0",
     "rxjs": "~7.8.0",
     "tslib": "^2.3.0"
   },
@@ -33,9 +41,15 @@
     "@angular/build": "^22.3.1",
     "@angular/cli": "^22.3.1",
     "@angular/compiler-cli": "^22.3.3",
+    "@axe-core/playwright": "^4.14.1",
+    "@hey-api/openapi-ts": "^0.99.0",
+    "@playwright/test": "^1.66.0",
+    "angular-eslint": "^22.8.0",
+    "eslint": "^10.17.0",
     "jsdom": "^28.0.0",
     "prettier": "^3.8.1",
     "typescript": "~6.0.0",
+    "typescript-eslint": "^8.75.0",
     "vitest": "^4.0.8"
   }
 }

@@ -4,26 +4,77 @@ import { RouterTestingHarness } from '@angular/router/testing';
 import { App } from './app';
 import { routes } from './app.routes';
 import { provideIx } from './shell/ix';
+import { API, Api, ApiError, MeInfo, ProjectInfo } from './api/api';
+import { AuthService } from './auth/auth.service';
+import { SessionService } from './auth/session.service';
+import { RUNTIME_CONFIG } from './runtime-config';
 
 const q = (el: Element, id: string) => el.querySelector(`[data-testid="${id}"]`);
 const prop = (el: Element, name: string) => (el as unknown as Record<string, unknown>)[name];
 const all = (el: Element, sel: string) => Array.from(el.querySelectorAll(sel));
 
+const caller = (roles: MeInfo['roles'], devMode = false): MeInfo => ({
+  subject: 's',
+  displayName: 'Release Manager',
+  tenant: { id: 't', name: 'Acme' },
+  roles,
+  authMethod: devMode ? 'dev' : 'jwt',
+  devMode,
+});
+const project = (id: string, name: string): ProjectInfo => ({
+  id,
+  name,
+  labels: [],
+  archived: false,
+  audit: {} as ProjectInfo['audit'],
+});
+
 describe('Cockpit shell', () => {
+  let me: MeInfo | ApiError;
+  let projects: ProjectInfo[];
+  const logout = vi.fn(() => Promise.resolve());
+
   beforeEach(async () => {
+    me = caller(['user']);
+    projects = [project('p1', 'Payments'), project('p2', 'Checkout')];
+    logout.mockClear();
+    const api: Api = {
+      me: () => (me instanceof ApiError ? Promise.reject(me) : Promise.resolve(me)),
+      projects: () => Promise.resolve(projects),
+    };
     await TestBed.configureTestingModule({
       imports: [App],
-      providers: [provideRouter(routes), provideIx()],
+      providers: [
+        provideRouter(routes),
+        provideIx(),
+        { provide: API, useValue: api },
+        {
+          provide: AuthService,
+          useValue: { enabled: false, logout, accessToken: () => undefined },
+        },
+        { provide: RUNTIME_CONFIG, useValue: {} },
+      ],
     }).compileComponents();
   });
 
   async function render(url = '/') {
     const harness = await RouterTestingHarness.create();
+    await TestBed.inject(SessionService).load();
     const fixture = TestBed.createComponent(App);
     await harness.navigateByUrl(url);
     fixture.detectChanges();
     await fixture.whenStable();
-    return { fixture, el: fixture.nativeElement as HTMLElement, harness };
+    const el = fixture.nativeElement as HTMLElement;
+    const caller = me;
+    if (!(caller instanceof ApiError)) {
+      // The switcher and the banner load on demand (see App).
+      await vi.waitFor(() => {
+        fixture.detectChanges();
+        expect(q(el, 'project-switcher')).not.toBeNull();
+        if (caller.devMode) expect(q(el, 'dev-banner')).not.toBeNull();
+      });
+    }
+    return { fixture, el, harness };
   }
 
   it('shows the product name in the header', async () => {
@@ -94,5 +145,70 @@ describe('Cockpit shell', () => {
       await harness.navigateByUrl(url);
       expect(harness.routeNativeElement?.querySelector('h1')?.textContent?.trim()).toBe(heading);
     }
+  });
+
+  it('shows the caller in the profile menu', async () => {
+    const { el } = await render();
+    expect(prop(q(el, 'profile-menu')!, 'username')).toBe('Release Manager');
+  });
+
+  it('shows write controls to a user', async () => {
+    const { el } = await render();
+    expect(q(el, 'new-project')).not.toBeNull();
+  });
+
+  it('hides write controls from a viewer', async () => {
+    me = caller(['viewer']);
+    const { el } = await render();
+    expect(q(el, 'new-project')).toBeNull();
+    expect(q(el, 'project-switcher')).not.toBeNull();
+  });
+
+  it('shows the dev-mode banner on every page when the server is in dev mode', async () => {
+    me = caller(['user'], true);
+    const { el, harness } = await render('/projects');
+    expect(q(el, 'dev-banner')?.textContent).toContain('Dev mode: authorization is disabled');
+    expect(prop(q(el, 'dev-banner')!, 'persistent')).toBe(true);
+    await harness.navigateByUrl('/settings');
+    harness.fixture.detectChanges();
+    expect(q(el, 'dev-banner')).not.toBeNull();
+  });
+
+  it('shows no banner outside dev mode', async () => {
+    const { el } = await render();
+    expect(q(el, 'dev-banner')).toBeNull();
+  });
+
+  it('lists the projects in the switcher', async () => {
+    const { el } = await render();
+    const labels = all(el, '[data-testid="project-switcher"] ix-select-item').map((i) =>
+      prop(i, 'label'),
+    );
+    expect(labels).toEqual(['Payments', 'Checkout']);
+  });
+
+  it('keeps the selected project in the URL', async () => {
+    const { el, harness } = await render();
+    q(el, 'project-switcher')!.dispatchEvent(new CustomEvent('valueChange', { detail: 'p2' }));
+    await harness.fixture.whenStable();
+    expect(TestBed.inject(Router).url).toBe('/?project=p2');
+  });
+
+  it('shows the error state with the traceId instead of the page when /me fails', async () => {
+    me = new ApiError(401, 'Unauthorized', 'trace-9');
+    const { el } = await render();
+    expect(q(el, 'error-state')).not.toBeNull();
+    expect(q(el, 'error-trace-id')?.textContent).toContain('trace-9');
+    expect(q(el, 'new-project')).toBeNull();
+    expect(q(el, 'page-title')).toBeNull();
+  });
+
+  it('logs out at the identity provider when login is configured', async () => {
+    TestBed.overrideProvider(AuthService, {
+      useValue: { enabled: true, logout, accessToken: () => undefined },
+    });
+    const { el } = await render();
+    (q(el, 'menu-logout') as HTMLElement).click();
+    expect(logout).toHaveBeenCalledOnce();
   });
 });

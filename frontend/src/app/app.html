@@ -1,9 +1,11 @@
 <ix-application>
   <ix-application-header name="Tracersaurus" data-testid="app-title">
+    @if (session.state() === 'ready') {
+      <ng-container *ngComponentOutlet="projectSwitcher()" />
+    }
     <ix-avatar
       slot="ix-application-header-avatar"
-      username="Signed-in user"
-      initials="U"
+      [username]="session.displayName() || 'Signed-in user'"
       data-testid="profile-menu"
     >
       <ix-dropdown-item
@@ -40,6 +42,22 @@
   </ix-menu>
 
   <ix-content>
-    <router-outlet />
+    @if (session.devMode()) {
+      <ng-container *ngComponentOutlet="devBanner()" />
+    }
+    @switch (session.state()) {
+      @case ('error') {
+        <app-error-state
+          [title]="session.error()?.title ?? 'Request failed'"
+          [traceId]="session.error()?.traceId"
+        />
+      }
+      @case ('ready') {
+        <router-outlet />
+      }
+      @default {
+        <p data-testid="loading">Loading…</p>
+      }
+    }
   </ix-content>
 </ix-application>

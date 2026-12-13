@@ -60,7 +60,7 @@ build-backend: check-backend-tools ## Build the backend (debug profile)
 	cd $(BACKEND) && cargo build
 
 build-frontend: check-frontend-tools ## Build the frontend (development configuration)
-	cd $(FRONTEND) && npx ng build --configuration development
+	cd $(FRONTEND) && npm run build -- --configuration development
 
 # ---- release (optimized artifacts) -----------------------------------------
 
@@ -70,7 +70,7 @@ release-backend: check-backend-tools ## Build the optimized backend binary
 	cd $(BACKEND) && cargo build --release --locked
 
 release-frontend: check-frontend-tools ## Build the optimized frontend bundle
-	cd $(FRONTEND) && npx ng build --configuration production
+	cd $(FRONTEND) && npm run build -- --configuration production
 
 # ---- run (optimized, no watch) ---------------------------------------------
 
@@ -81,7 +81,7 @@ run-backend: check-backend-tools ## Run the backend once (serve on $(BIND))
 	cd $(BACKEND) && cargo run -- serve --bind $(BIND)
 
 run-frontend: check-frontend-tools ## Run the frontend dev server (proxies /api to the backend)
-	cd $(FRONTEND) && npx ng serve
+	cd $(FRONTEND) && npm start
 
 # ---- local development ------------------------------------------------------
 
@@ -92,7 +92,7 @@ dev-backend: check-backend-tools
 	cd $(BACKEND) && RUST_LOG=info cargo run -- serve --bind $(BIND)
 
 dev-frontend: check-frontend-tools
-	cd $(FRONTEND) && npx ng serve --configuration development
+	cd $(FRONTEND) && npm start -- --configuration development
 
 # ---- debug (verbose logs, backtraces, source maps) ---------------------------
 
@@ -103,7 +103,7 @@ debug-backend: check-backend-tools ## Backend with RUST_LOG=debug and full backt
 	cd $(BACKEND) && RUST_LOG=debug RUST_BACKTRACE=full cargo run -- serve --bind $(BIND)
 
 debug-frontend: check-frontend-tools ## Frontend dev server with source maps (open browser dev tools)
-	cd $(FRONTEND) && npx ng serve --configuration development --source-map
+	cd $(FRONTEND) && npm start -- --configuration development --source-map
 
 # ---- verify -----------------------------------------------------------------
 
@@ -126,8 +126,10 @@ verify-backend: check-backend-tools check-verify-tools
 	$(MAKE) -C $(BACKEND) verify
 
 verify-frontend: check-frontend-tools
-	cd $(FRONTEND) && npm run format:check && npm run test:ci && npx ng build --configuration production
+	cd $(FRONTEND) && npm run format:check && npm run lint && node --test tests/eslint-ban.test.mjs && npm run test:ci && npm run build -- --configuration production
 	cd $(FRONTEND) && node --test tests/self-hosted-assets.test.mjs
+	# Browser tests: set PLAYWRIGHT_CHROMIUM_EXECUTABLE to use a Chromium that is not Playwright's own.
+	cd $(FRONTEND) && npm run e2e
 	cd $(FRONTEND) && npm audit --omit=dev --audit-level=high
 	@cd $(FRONTEND) && npm audit --audit-level=high >/dev/null 2>&1 || echo "WARNING: npm audit reports advisories in build tooling (dev dependencies). Review with: cd $(FRONTEND) && npm audit"
 
@@ -149,7 +151,7 @@ docker-scan-backend: docker-build-backend ## Scan the backend image for HIGH/CRI
 
 docker-build-frontend: ## Build the UI image (FRONTEND_IMAGE, default tracersaurus-ui:local)
 	$(call need,docker,Install Docker: https://docs.docker.com/get-docker/)
-	docker build -t $(FRONTEND_IMAGE) $(FRONTEND)
+	docker build --build-context api=api -t $(FRONTEND_IMAGE) $(FRONTEND)
 
 docker-test-frontend: docker-build-frontend ## Test the UI image: non-root, runtime config from env, headers, caching
 	$(FRONTEND)/scripts/test-image.sh $(FRONTEND_IMAGE)

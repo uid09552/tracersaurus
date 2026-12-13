@@ -90,6 +90,8 @@ services:
     image: ${FRONTEND_IMAGE:-tracersaurus-ui:local}
     build:
       context: ../../frontend
+      additional_contexts:
+        api: ../../api
     environment:
       TRACERSAURUS_OIDC_AUTHORITY: http://localhost:8180/realms/tracersaurus
       TRACERSAURUS_OIDC_CLIENT_ID: tracersaurus-ui

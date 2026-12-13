@@ -1,5 +1,5 @@
 # Tracersaurus UI image (T1.17). Build context: frontend/.
-#   docker build -t tracersaurus-ui frontend
+#   docker build --build-context api=api -t tracersaurus-ui frontend
 # One image for every environment: OIDC and API settings come from environment
 # variables at container start (docker/entrypoint.sh). Base images are pinned by
 # digest; update the tag and the digest together.
@@ -10,7 +10,10 @@ WORKDIR /src
 COPY package.json package-lock.json ./
 RUN --mount=type=cache,target=/root/.npm npm ci --no-audit --no-fund
 COPY . .
-RUN npx ng build --configuration production
+# The API client is generated from the contract at build time (task T1.10).
+# The contract comes in as a named build context: --build-context api=api
+COPY --from=api openapi.yaml /api/openapi.yaml
+RUN npm run build -- --configuration production
 
 # Unprivileged nginx (user 101, port 8080), mainline: the 1.30 stable image still
 # ships nginx 1.30.6 with open CVEs. The full nginx.conf is replaced, so the base

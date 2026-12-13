@@ -44,15 +44,19 @@ To execute unit tests with the [Vitest](https://vitest.dev/) test runner, use th
 ng test
 ```
 
-## Running end-to-end tests
+## API client
 
-For end-to-end (e2e) testing, run:
+The TypeScript client is generated from `../api/openapi.yaml` (`npm run generate:api`, config in `openapi-ts.config.ts`) into `src/app/api/generated`. The folder is git-ignored and never edited; `npm start`, `npm run build` and `npm test` generate it first. The Docker build gets the contract as a named build context: `docker build --build-context api=api -t tracersaurus-ui frontend`.
 
-```bash
-ng e2e
-```
+## Sign-in
 
-Angular CLI does not come with an end-to-end testing framework by default. You can choose one that suits your needs.
+`oidcAuthority` in `/config.json` turns login on: authorization code flow with PKCE, tokens in memory only, silent renew and re-login on expiry. With an empty `oidcAuthority` the UI sends no token, which is right only against a server in dev mode; it then shows a permanent dev-mode banner. A deployment without an authority fails closed (`GET /me` answers 401 and the UI shows the error state).
+
+## Checks
+
+* `npm run lint`: ESLint, with the UI-library ban (`tests/eslint-ban.test.mjs`).
+* `npm run test:ci`: unit tests.
+* `npm run e2e`: Playwright against the built UI. The API and the identity provider are answered by the tests (`e2e/mock-backend.ts`). Install the browser once with `npx playwright install chromium`, or set `PLAYWRIGHT_CHROMIUM_EXECUTABLE` to another Chromium. Every shell state also runs axe (WCAG 2.2 AA).
 
 ## Additional Resources
 
