@@ -18,6 +18,18 @@ pub trait Readiness: Send + Sync {
     fn is_ready(&self) -> Pin<Box<dyn Future<Output = bool> + Send + '_>>;
 }
 
+/// Checks a bearer token (signature, issuer, audience, times, lifetime) and
+/// returns its claims. Everything in the claims is trusted only after this
+/// returns `Ok`.
+pub trait TokenVerifier: Send + Sync {
+    /// `Unauthorized` for a token that is not valid, `Unavailable` when the
+    /// keys to check it cannot be had. Never `Forbidden`.
+    fn verify<'a>(
+        &'a self,
+        token: &'a str,
+    ) -> Pin<Box<dyn Future<Output = Result<serde_json::Value, crate::auth::AuthError>> + Send + 'a>>;
+}
+
 /// What happened in an audited event.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AuditAction {

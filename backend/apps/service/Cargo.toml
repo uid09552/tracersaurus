@@ -17,15 +17,21 @@ axum.workspace = true
 clap.workspace = true
 config.workspace = true
 garde.workspace = true
+http-body-util.workspace = true
+hyper.workspace = true
+hyper-util.workspace = true
+serde_json.workspace = true
 serde.workspace = true
 tokio = { workspace = true, features = ["sync", "time"] }
 tracersaurus-api.workspace = true
 tracersaurus-application.workspace = true
+tracersaurus-domain.workspace = true
 tracersaurus-infrastructure.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 
 [dev-dependencies]
+jsonwebtoken.workspace = true
 diesel.workspace = true
 diesel-async.workspace = true
 

@@ -1,9 +1,11 @@
 //! Composition root: parse arguments, initialize tracing, start the command.
 
+mod auth;
 mod cli;
 mod config;
 mod database;
 mod devmode;
+mod jwks;
 mod server;
 mod tenants;
 

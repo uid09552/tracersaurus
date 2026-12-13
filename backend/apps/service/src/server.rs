@@ -11,9 +11,11 @@ use std::{
 use anyhow::Context;
 use axum::{Router, extract::connect_info::IntoMakeServiceWithConnectInfo};
 use tokio::{net::TcpListener, signal, sync::oneshot};
-use tracersaurus_api::{Limits, Metrics, metrics_router, router_dev_mode, router_observed};
+use tracersaurus_api::{
+    Limits, Metrics, Secured, metrics_router, router_dev_mode, router_observed, v1,
+};
 
-use crate::{config::Config, database, devmode};
+use crate::{auth, config::Config, database, devmode};
 
 pub async fn serve(config: Config, dev_mode: bool) -> anyhow::Result<()> {
     // Before anything is bound or opened.
@@ -55,10 +57,13 @@ pub async fn serve(config: Config, dev_mode: bool) -> anyhow::Result<()> {
         .with_context(|| format!("cannot bind {}", config.bind))?;
     tracing::info!(address = %config.bind, "server started");
 
+    let authentication =
+        auth::authentication(&config, database.pool.as_ref().map(|(p, _)| p), dev_mode).await?;
+    let routes = v1(authentication, Secured::new());
     let router = if dev_mode {
-        router_dev_mode(limits, database.readiness, Router::new(), metrics)
+        router_dev_mode(limits, database.readiness, routes, metrics)
     } else {
-        router_observed(limits, database.readiness, Router::new(), metrics)
+        router_observed(limits, database.readiness, routes, metrics)
     };
     let app = router.into_make_service_with_connect_info::<SocketAddr>();
     serve_until(
