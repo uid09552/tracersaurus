@@ -10,5 +10,8 @@ publish.workspace = true
 [dependencies]
 tracersaurus-domain.workspace = true
 
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt"] }
+
 [lints]
 workspace = true

@@ -6,5 +6,8 @@
 mod tenant;
 mod version;
 
-pub use tenant::{TenantId, TenantIdError};
+pub use tenant::{
+    DEV_TENANT_NAME, TenantDisplayName, TenantDisplayNameError, TenantId, TenantIdError,
+    TenantName, TenantNameError,
+};
 pub use version::{VersionString, VersionStringError};
