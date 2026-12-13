@@ -57,6 +57,7 @@ export const API = new InjectionToken<Api>('API');
 export interface ProjectSearch {
   q?: string;
   labels?: string[];
+  sort?: string;
   cursor?: string;
 }
 
@@ -117,10 +118,16 @@ export function createProjectsApi(
 ): ProjectsApi {
   const client = makeClient(config, token);
   return {
-    async search({ q, labels, cursor }) {
+    async search({ q, labels, sort, cursor }) {
       const { data, error, response } = await listProjects({
         client,
-        query: { q: q || undefined, label: labels?.length ? labels : undefined, cursor, limit: 50 },
+        query: {
+          q: q || undefined,
+          label: labels?.length ? labels : undefined,
+          sort: sort as 'name' | undefined,
+          cursor,
+          limit: 50,
+        },
         querySerializer: { array: { explode: true, style: 'form' } },
       });
       if (data === undefined) throw toError(error, response);

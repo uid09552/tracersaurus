@@ -42,7 +42,6 @@ interface Modal {
             <h1 id="stages-heading" class="ix-text-h1" data-testid="settings-title">
               Release Stages
             </h1>
-            <p class="sub" data-testid="project-name-text">{{ title() }}</p>
             @if (session.canWrite()) {
               <p class="sub">Drag a stage to reorder it, or use the Up and Down buttons.</p>
             }
@@ -270,7 +269,7 @@ interface Modal {
     .head {
       display: flex;
       justify-content: space-between;
-      align-items: flex-start;
+      align-items: center;
       margin-block: var(--theme-space-4, 1rem);
     }
     .head .title {
@@ -278,18 +277,21 @@ interface Modal {
       align-items: center;
       gap: var(--theme-space-3, 0.75rem);
     }
+    h1 {
+      margin: 0;
+    }
     .sub {
       margin: 0;
-      color: var(--theme-color-soft-text);
+      color: var(--si-sys-color-text-weak);
     }
     .accent {
-      color: var(--theme-color-primary);
+      color: var(--si-sys-color-text-accent);
     }
     section + section {
       margin-block-start: var(--theme-space-8, 2rem);
     }
     .card {
-      border: 1px solid var(--theme-color-soft-bdr);
+      border: 1px solid var(--si-sys-color-border-3);
       border-radius: var(--theme-default-border-radius, 4px);
       overflow: hidden;
     }
@@ -303,21 +305,21 @@ interface Modal {
       align-items: center;
       gap: var(--theme-space-4, 1rem);
       padding: var(--theme-space-3, 0.75rem) var(--theme-space-4, 1rem);
-      border-bottom: 1px solid var(--theme-color-soft-bdr);
+      border-bottom: 1px solid var(--si-sys-color-border-3);
     }
     .list > .row:last-child {
       border-bottom: 0;
     }
     .row.header {
       font-weight: 600;
-      background: var(--theme-color-1);
+      background: var(--tr-raised, var(--si-sys-color-background-1));
     }
     .row[draggable='true'] {
       cursor: grab;
     }
     .grip {
       width: 1.5rem;
-      color: var(--theme-color-soft-text);
+      color: var(--si-sys-color-text-weak);
     }
     .order {
       width: 3rem;
@@ -329,7 +331,7 @@ interface Modal {
       width: 2rem;
       height: 2rem;
       border-radius: 50%;
-      background: var(--theme-color-3);
+      background: var(--si-sys-color-background-3);
     }
     .stage {
       flex: 1;
@@ -342,7 +344,7 @@ interface Modal {
     }
     .badge {
       margin-inline-start: var(--theme-space-2, 0.5rem);
-      color: var(--theme-color-soft-text);
+      color: var(--si-sys-color-text-weak);
     }
     .empty {
       display: flex;
@@ -350,7 +352,7 @@ interface Modal {
       align-items: center;
       gap: var(--theme-space-2, 0.5rem);
       padding: var(--theme-space-8, 2rem);
-      border: 1px dashed var(--theme-color-soft-bdr);
+      border: 1px dashed var(--si-sys-color-border-3);
       border-radius: var(--theme-default-border-radius, 4px);
     }
   `,
@@ -363,7 +365,6 @@ export class ProjectSettings implements OnInit {
   protected readonly session = inject(SessionService);
 
   private projectId = '';
-  protected readonly title = signal('Project');
   protected readonly stages = signal<StageInfo[]>([]);
   protected readonly services = signal<ServiceInfo[]>([]);
   protected readonly error = signal<ApiError | null>(null);
@@ -392,12 +393,12 @@ export class ProjectSettings implements OnInit {
   async ngOnInit(): Promise<void> {
     this.projectId = this.route.snapshot.paramMap.get('projectId') ?? '';
     try {
-      const [project, stages, services] = await Promise.all([
+      // The project call makes an unknown or foreign project show the error state.
+      const [, stages, services] = await Promise.all([
         this.api.project(this.projectId),
         this.api.stages(this.projectId),
         this.api.services(this.projectId),
       ]);
-      this.title.set(project.name);
       this.stages.set(stages);
       this.services.set(services);
     } catch (e) {
