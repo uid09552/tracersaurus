@@ -52,12 +52,12 @@ impl UserDirectory for NoDirectory {
 pub async fn authentication(
     config: &Config,
     pool: Option<&Pool>,
-    dev_mode: bool,
+    dev: Option<Role>,
 ) -> anyhow::Result<Authentication> {
-    if dev_mode {
+    if let Some(role) = dev {
         let pool = pool.context("dev mode needs a database: set database_url")?;
         let directory = PgUserDirectory::new(pool.clone());
-        let context = dev_context(&directory, Role::User).await.map_err(|_| {
+        let context = dev_context(&directory, role).await.map_err(|_| {
             anyhow::anyhow!("cannot create the dev user; has `tracersaurus migrate` run?")
         })?;
         return Ok(Authentication::Dev(Box::new(context)));

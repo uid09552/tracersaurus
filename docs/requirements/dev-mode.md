@@ -21,3 +21,4 @@
 | REQ-DEV-011 | In dev mode the server accepts only requests whose `Host` is `localhost`, `127.0.0.1` or `[::1]` and whose `Origin`, if present, is a loopback origin; others get 403. The metrics address must also be loopback. |
 | REQ-DEV-012 | Dev mode runs as a real user record `dev` in tenant `demo`. Tokens and API keys sent in dev mode are ignored, so keys created there are not usable outside it. |
 | REQ-DEV-013 | The warning interval is 60 seconds. |
+| REQ-DEV-014 | `serve --dev-mode --dev-role viewer` runs every request as user `dev` with role `viewer` (default `user`), so read-only behavior can be tested without an identity provider. Only the values `viewer` and `user` are accepted; `--dev-role` without `--dev-mode` is refused. It only lowers rights; all other dev-mode safeguards apply unchanged. |

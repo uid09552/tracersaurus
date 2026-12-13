@@ -145,6 +145,41 @@ fn a_configured_identity_provider_is_refused() -> TestResult {
 }
 
 #[test]
+fn the_dev_role_needs_dev_mode_and_a_known_role() -> TestResult {
+    for args in [
+        &["serve", "--dev-role", "viewer"][..],
+        &["serve", "--dev-mode", "--dev-role", "admin"],
+        &["serve", "--dev-mode", "--dev-role"],
+    ] {
+        let out = run_to_exit(args, &[])?;
+        assert_eq!(out.status.code(), Some(2), "{args:?}");
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn dev_mode_can_run_as_a_viewer() -> TestResult {
+    let db = TestDb::create().await?;
+    let migrate = run_to_exit(&["migrate"], &[(DB, &db.url)])?;
+    assert!(migrate.status.success());
+    for (args, role) in [
+        (&["--dev-mode", "--dev-role", "viewer"][..], "viewer"),
+        (&["--dev-mode"][..], "user"),
+    ] {
+        let server = start(args, &[(DB, &db.url)])?;
+        let (status, response) = get(&server.address, "localhost", "/api/v1/me")?;
+        assert_eq!(status, 200, "{response}");
+        assert!(
+            response.contains(&format!("\"roles\":[\"{role}\"]")),
+            "{response}"
+        );
+        assert!(response.contains("\"devmode\":true"), "{response}");
+    }
+    db.drop().await?;
+    Ok(())
+}
+
+#[test]
 fn dev_mode_needs_a_database_and_says_so() -> TestResult {
     let out = run_to_exit(&["serve", "--dev-mode", "--bind", "127.0.0.1:18083"], &[])?;
     assert_eq!(out.status.code(), Some(1));

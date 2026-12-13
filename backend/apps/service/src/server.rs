@@ -15,9 +15,13 @@ use tracersaurus_api::{
     Limits, Metrics, Secured, metrics_router, router_dev_mode, router_observed, v1,
 };
 
+use tracersaurus_domain::Role;
+
 use crate::{auth, config::Config, database, devmode};
 
-pub async fn serve(config: Config, dev_mode: bool) -> anyhow::Result<()> {
+/// `dev` is the role of the dev user when `--dev-mode` is on.
+pub async fn serve(config: Config, dev: Option<Role>) -> anyhow::Result<()> {
+    let dev_mode = dev.is_some();
     // Before anything is bound or opened.
     let _dev_warnings = if dev_mode {
         devmode::check_safeguards(&config)?;
@@ -58,7 +62,7 @@ pub async fn serve(config: Config, dev_mode: bool) -> anyhow::Result<()> {
     tracing::info!(address = %config.bind, "server started");
 
     let authentication =
-        auth::authentication(&config, database.pool.as_ref().map(|(p, _)| p), dev_mode).await?;
+        auth::authentication(&config, database.pool.as_ref().map(|(p, _)| p), dev).await?;
     let routes = v1(authentication, Secured::new());
     let router = if dev_mode {
         router_dev_mode(limits, database.readiness, routes, metrics)
