@@ -74,7 +74,7 @@ README: create projects, multi-tenant, labels, search by name or label.
 | ID | Task | Needs | Approval | Done when |
 | --- | --- | --- | --- | --- |
 | T2.1 ([#37](https://github.com/uid09552/tracersaurus/issues/37)) | [x] Projects: create, get, update, archive; labels; default stages on creation (`createProject`, `getProject`, `updateProject`) | Phase 1 | Yes (schema) | API and golden tests; duplicate name returns 409 |
-| T2.2 ([#38](https://github.com/uid09552/tracersaurus/issues/38)) | [ ] Project search by name substring (trigram index), exact name, labels; sorting and paging (`listProjects`); label autocomplete (T0.6a item 4) | T2.1 | — | Golden search cases pass |
+| T2.2 ([#38](https://github.com/uid09552/tracersaurus/issues/38)) | [x] Project search by name substring (trigram index), exact name, labels; sorting and paging (`listProjects`); label autocomplete (T0.6a item 4) | T2.1 | — | Golden search cases pass |
 | T2.3 ([#39](https://github.com/uid09552/tracersaurus/issues/39)) | [ ] UI: project list with search and label chips, create and edit dialogs | T2.2 | — | Playwright: create, label, search, open |
 
 ## Phase 3 — Stages and services

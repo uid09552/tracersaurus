@@ -1,4 +1,4 @@
-# Status: Proposed. Approver: — (record name and date on approval). Requirements: ../projects.md
+# Status: Approved. Approver: uid09552, 2026-12-13. Requirements: ../projects.md
 Feature: Projects, labels and search
 
   Background:

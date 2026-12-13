@@ -1,7 +1,7 @@
 # Requirements: projects, labels and search (PROJ)
 
-* Status: Proposed
-* Approver: — (record name and date here on approval)
+* Status: Approved
+* Approver: uid09552, 2026-12-13
 * Task: T0.4 ([#7](https://github.com/uid09552/tracersaurus/issues/7))
 * Scenarios: [features/projects.feature](features/projects.feature)
 * Sources: README "Tenants, projects and search", [glossary](00-glossary.md) (Project, Label, Stage, Archived), operations `listProjects`, `createProject`, `getProject`, `updateProject`

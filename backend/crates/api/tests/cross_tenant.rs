@@ -57,7 +57,7 @@ use Fixture::{CallerOnly, Pending, Project};
 fn fixtures() -> Vec<(&'static str, Fixture)> {
     vec![
         ("getMe", CallerOnly),
-        ("listProjects", Pending("T2.1")),
+        ("listProjects", Project),
         ("createProject", Project),
         ("getProject", Project),
         ("updateProject", Project),
@@ -94,7 +94,7 @@ fn fixtures() -> Vec<(&'static str, Fixture)> {
         ("searchPackages", Pending("T8.1")),
         ("listPackageDependents", Pending("T8.2")),
         ("listServiceVersionDependents", Pending("T6.3")),
-        ("listLabels", Pending("T2.2")),
+        ("listLabels", Project),
         ("listTagKeys", Pending("T8.1")),
         ("updatePackageTags", Pending("T8.3")),
     ]
@@ -414,5 +414,72 @@ async fn project_operations_never_reach_another_tenants_project() -> TestResult 
     assert_eq!(status, StatusCode::OK);
     assert_eq!(again.as_deref(), Some(etag.as_str()));
     assert_eq!(body["name"], "Secret");
+    Ok(())
+}
+
+/// Golden `isolation.json` (read-project): the answer for another tenant's
+/// project is the one for an ID that does not exist, so it reveals nothing.
+#[tokio::test]
+async fn a_foreign_project_answers_like_an_unknown_one() -> TestResult {
+    let app = app_with(projects());
+    let (_, _, made) = send(
+        &app,
+        "acme",
+        "POST",
+        "/projects",
+        None,
+        Some(r#"{"name":"shop"}"#),
+    )
+    .await?;
+    let id = made["id"].as_str().ok_or("id")?;
+    let (foreign, _, foreign_body) =
+        send(&app, "other", "GET", &format!("/projects/{id}"), None, None).await?;
+    let (unknown, _, unknown_body) = send(
+        &app,
+        "other",
+        "GET",
+        "/projects/00000000-0000-4000-8000-0000000000ff",
+        None,
+        None,
+    )
+    .await?;
+    assert_eq!(foreign, unknown);
+    let strip = |mut body: Value| {
+        if let Some(object) = body.as_object_mut() {
+            object.remove("instance");
+            object.remove("traceId");
+        }
+        body
+    };
+    assert_eq!(strip(foreign_body), strip(unknown_body));
+    Ok(())
+}
+
+#[tokio::test]
+async fn lists_and_searches_never_include_another_tenants_projects() -> TestResult {
+    let app = app_with(projects());
+    send(
+        &app,
+        "acme",
+        "POST",
+        "/projects",
+        None,
+        Some(r#"{"name":"secret-shop","labels":["secret"]}"#),
+    )
+    .await?;
+    for path in [
+        "/projects",
+        "/projects?q=secret",
+        "/projects?name=secret-shop",
+        "/projects?label=secret",
+        "/projects?limit=1",
+        "/labels",
+        "/labels?q=sec",
+    ] {
+        let (status, _, body) = send(&app, "other", "GET", path, None, None).await?;
+        assert_eq!(status, StatusCode::OK, "{path}");
+        assert_eq!(body["items"], json!([]), "{path}");
+        assert!(body.get("nextCursor").is_none(), "{path}");
+    }
     Ok(())
 }

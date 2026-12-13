@@ -3,6 +3,7 @@
 //! through [`db::with_tenant`], so another tenant's rows are never visible.
 
 use std::{
+    collections::BTreeMap,
     future::Future,
     pin::Pin,
     time::{Duration, SystemTime, UNIX_EPOCH},
@@ -11,12 +12,12 @@ use std::{
 use diesel::{
     dsl::sql,
     prelude::*,
-    sql_types::{BigInt, Bool, Nullable, Text, Timestamptz},
+    sql_types::{Array, BigInt, Bool, Nullable, Text, Timestamptz},
 };
 use diesel_async::RunQueryDsl;
 use tracersaurus_application::projects::{
-    Actor, ActorKind, CreatedProject, Project, ProjectChange, ProjectError, ProjectRecord,
-    ProjectRepository, Stage,
+    Actor, ActorKind, CreatedProject, LabelUsage, Project, ProjectChange, ProjectError,
+    ProjectQuery, ProjectRecord, ProjectRepository, SortField, Stage,
 };
 use tracersaurus_domain::TenantId;
 
@@ -75,6 +76,11 @@ type Row = (
     String,
     Option<i64>,
 );
+
+diesel::define_sql_function! {
+    /// One row per array element; used to count labels.
+    fn unnest(labels: Array<Text>) -> Text;
+}
 
 macro_rules! columns {
     () => {
@@ -240,6 +246,124 @@ impl ProjectRepository for PgProjectRepository {
             .await
             .map_err(error)?;
             Ok(CreatedProject { project, stages })
+        })
+    }
+
+    fn list<'a>(
+        &'a self,
+        tenant: &'a TenantId,
+        query: &'a ProjectQuery,
+    ) -> Fut<'a, Result<Vec<Project>, ProjectError>> {
+        Box::pin(async move {
+            let query = query.clone();
+            let rows: Vec<Row> = db::with_tenant(&self.pool, tenant, move |conn| {
+                async move {
+                    let mut select = projects::table
+                        .select(columns!())
+                        .filter(projects::archived.eq(false))
+                        .into_boxed();
+                    if let Some(q) = &query.q {
+                        let escaped = q
+                            .replace('\\', "\\\\")
+                            .replace('%', "\\%")
+                            .replace('_', "\\_");
+                        select = select.filter(
+                            sql::<Bool>("projects.name ILIKE '%' || ")
+                                .bind::<Text, _>(escaped)
+                                .sql(" || '%' ESCAPE '\\'"),
+                        );
+                    }
+                    if let Some(name) = &query.name {
+                        select = select.filter(projects::name.eq(name.clone()));
+                    }
+                    if !query.labels.is_empty() {
+                        select = select.filter(
+                            sql::<Bool>("projects.labels @> ")
+                                .bind::<Array<Text>, _>(query.labels.clone()),
+                        );
+                    }
+                    let (column, sort_key) = match query.sort {
+                        SortField::Name => ("projects.name", None),
+                        SortField::CreatedAt => ("projects.created_at", Some(())),
+                    };
+                    let (cmp, direction) = if query.descending {
+                        ("<", "DESC")
+                    } else {
+                        (">", "ASC")
+                    };
+                    if let Some((key, id)) = &query.after {
+                        let head = format!("({column}, projects.id) {cmp} (");
+                        // The key is bound as text and converted in SQL, so both
+                        // sorts build the same expression type.
+                        let key_sql = match sort_key {
+                            None => "CAST(".to_owned(),
+                            Some(()) => "TIMESTAMPTZ 'epoch' + CAST(".to_owned(),
+                        };
+                        let key_end = match sort_key {
+                            None => " AS text)",
+                            Some(()) => " AS bigint) * INTERVAL '1 microsecond'",
+                        };
+                        select = select.filter(
+                            sql::<Bool>(&format!("{head}{key_sql}"))
+                                .bind::<Text, _>(key.clone())
+                                .sql(key_end)
+                                .sql(", CAST(")
+                                .bind::<Text, _>(id.clone())
+                                .sql(" AS uuid))"),
+                        );
+                    }
+                    select
+                        .order(sql::<Text>(&format!(
+                            "{column} {direction}, projects.id {direction}"
+                        )))
+                        .limit(i64::from(query.limit) + 1)
+                        .load(conn)
+                        .await
+                }
+                .boxed()
+            })
+            .await
+            .map_err(error)?;
+            Ok(rows.into_iter().map(project_from).collect())
+        })
+    }
+
+    fn labels<'a>(
+        &'a self,
+        tenant: &'a TenantId,
+        prefix: Option<&'a str>,
+        limit: u32,
+        after: Option<&'a str>,
+    ) -> Fut<'a, Result<Vec<LabelUsage>, ProjectError>> {
+        Box::pin(async move {
+            let all: Vec<String> = db::with_tenant(&self.pool, tenant, move |conn| {
+                async move {
+                    projects::table
+                        .filter(projects::archived.eq(false))
+                        .select(unnest(projects::labels))
+                        .load(conn)
+                        .await
+                }
+                .boxed()
+            })
+            .await
+            .map_err(error)?;
+            let mut counts: BTreeMap<(String, String), u64> = BTreeMap::new();
+            for label in all {
+                *counts.entry((label.to_lowercase(), label)).or_default() += 1;
+            }
+            let prefix = prefix.map(str::to_lowercase);
+            Ok(counts
+                .into_iter()
+                .filter(|((lower, label), _)| {
+                    prefix.as_ref().is_none_or(|p| lower.starts_with(p))
+                        && after.is_none_or(|a| {
+                            (lower.as_str(), label.as_str()) > (a.to_lowercase().as_str(), a)
+                        })
+                })
+                .take(limit as usize + 1)
+                .map(|((_, label), count)| LabelUsage { label, count })
+                .collect())
         })
     }
 
