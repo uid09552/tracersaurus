@@ -13,3 +13,32 @@ html,
 body {
   margin: 0;
 }
+
+// Dark scheme: a deep-blue tint over the iX base, so the app reads blue-black
+// rather than gray-black. Built from iX reference tokens, no own colors.
+@mixin tint {
+  --tr-page: color-mix(
+    in srgb,
+    var(--si-ref-color-data-deep-blue-900) 28%,
+    var(--si-sys-color-background-0)
+  );
+  --tr-raised: color-mix(
+    in srgb,
+    var(--si-ref-color-data-deep-blue-900) 45%,
+    var(--si-sys-color-background-0)
+  );
+  background: var(--tr-page);
+  ix-application-header {
+    --ix-application-header--background: var(--tr-raised);
+  }
+}
+
+@media (prefers-color-scheme: dark) {
+  html[data-ix-color-schema='system'] body {
+    @include tint;
+  }
+}
+
+html[data-ix-color-schema='dark'] body {
+  @include tint;
+}
