@@ -1,9 +1,9 @@
 # `make verify` is the gate. It runs the same checks as CI.
 # See docs/guardrails/architecture.md ("CI gate").
 
-.PHONY: verify fmt check clippy test deny
+.PHONY: verify fmt check clippy test deny layers
 
-verify: fmt check clippy test deny
+verify: fmt layers check clippy test deny
 
 fmt:
 	cargo fmt --all -- --check
@@ -19,3 +19,8 @@ test:
 
 deny:
 	cargo deny check
+
+# Dependency direction between layers (T1.1): test the check, then run it.
+layers:
+	scripts/check-layers.test.sh
+	scripts/check-layers.sh

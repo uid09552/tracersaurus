@@ -1,6 +1,12 @@
 [workspace]
 resolver = "3"
-members = ["crates/api", "apps/service"]
+members = [
+  "crates/domain",
+  "crates/application",
+  "crates/infrastructure",
+  "crates/api",
+  "apps/service",
+]
 
 [workspace.package]
 version = "0.0.1"
@@ -10,6 +16,9 @@ rust-version = "1.94"
 publish = false
 
 [workspace.dependencies]
+tracersaurus-domain = { path = "crates/domain", version = "0.0.1" }
+tracersaurus-application = { path = "crates/application", version = "0.0.1" }
+tracersaurus-infrastructure = { path = "crates/infrastructure", version = "0.0.1" }
 tracersaurus-api = { path = "crates/api", version = "0.0.1" }
 
 anyhow = "1"

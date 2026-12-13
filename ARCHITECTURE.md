@@ -2,7 +2,7 @@
 
 What Tracersaurus is made of and how the parts fit. The rules for changing it are in [docs/guardrails/](docs/guardrails/README.md). Decisions and their reasons are in [docs/decisions/](docs/decisions/README.md). Feature designs are in [docs/designs/](docs/designs/). Product scope is in [README.md](README.md) and [concepts_brief.md](concepts_brief.md).
 
-**Status:** mostly planned. Built so far: a `tracersaurus serve` command with `/healthz` (`backend/apps/service`, `backend/crates/api`) and an Angular shell (`frontend/`). Everything else below is the target design and is marked as such by the task list in [tasks.md](tasks.md).
+**Status:** mostly planned. Built so far: a `tracersaurus serve` command with `/healthz` (`backend/apps/service`, `backend/crates/api`), the `domain`, `application` and `infrastructure` crates with a dependency-direction check (`backend/scripts/check-layers.sh`, run by `make verify`), and an Angular shell (`frontend/`). Everything else below is the target design and is marked as such by the task list in [tasks.md](tasks.md).
 
 ## 1. Overview
 

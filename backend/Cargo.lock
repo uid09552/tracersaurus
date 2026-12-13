@@ -649,6 +649,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "tracersaurus-application"
+version = "0.0.1"
+dependencies = [
+ "tracersaurus-domain",
+]
+
+[[package]]
+name = "tracersaurus-domain"
+version = "0.0.1"
+
+[[package]]
+name = "tracersaurus-infrastructure"
+version = "0.0.1"
+dependencies = [
+ "tracersaurus-application",
+ "tracersaurus-domain",
+]
+
+[[package]]
 name = "tracing"
 version = "0.1.44"
 source = "registry+https://github.com/rust-lang/crates.io-index"
