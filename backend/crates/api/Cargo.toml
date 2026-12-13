@@ -10,11 +10,14 @@ publish.workspace = true
 [dependencies]
 tracersaurus-application.workspace = true
 axum.workspace = true
+garde.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, features = ["sync"] }
 tower-http.workspace = true
 
 [dev-dependencies]
 http-body-util.workspace = true
-tokio.workspace = true
 tower.workspace = true
 
 [lints]

@@ -24,7 +24,7 @@ use serde::Deserialize;
 const ENV_PREFIX: &str = "TRACERSAURUS";
 
 /// Every configuration key, in the order the documentation lists them.
-pub const KEYS: [&str; 11] = [
+pub const KEYS: [&str; 13] = [
     "bind",
     "max_body_bytes",
     "request_timeout_secs",
@@ -36,6 +36,8 @@ pub const KEYS: [&str; 11] = [
     "tenant_claim",
     "role_claim",
     "rate_limit_per_minute",
+    "max_concurrent_requests",
+    "shutdown_grace_secs",
 ];
 
 /// A value that must never be printed. `Debug` shows a placeholder.
@@ -92,6 +94,12 @@ pub struct Config {
     /// Requests per minute allowed from one client address.
     #[garde(range(min = 1, max = 1_000_000))]
     pub rate_limit_per_minute: u32,
+    /// Requests handled at once; more are answered with 503.
+    #[garde(range(min = 1, max = 100_000))]
+    pub max_concurrent_requests: usize,
+    /// Seconds in-flight requests get to finish after SIGTERM.
+    #[garde(range(min = 1, max = 300))]
+    pub shutdown_grace_secs: u64,
 }
 
 impl Default for Config {
@@ -108,6 +116,8 @@ impl Default for Config {
             tenant_claim: "tenant".to_owned(),
             role_claim: "roles".to_owned(),
             rate_limit_per_minute: 600,
+            max_concurrent_requests: 512,
+            shutdown_grace_secs: 25,
         }
     }
 }
@@ -322,6 +332,28 @@ mod tests {
         assert_eq!(config.oidc_issuer, None);
         assert_eq!(config.tenant_claim, "tenant");
         assert_eq!(config.role_claim, "roles");
+    }
+
+    #[test]
+    fn the_http_limits_have_defaults_and_ranges() {
+        let config = load(Sources::default()).unwrap();
+        assert_eq!(config.max_concurrent_requests, 512);
+        assert_eq!(config.shutdown_grace_secs, 25);
+        for (key, bad) in [
+            ("max_concurrent_requests", "0"),
+            ("max_concurrent_requests", "100001"),
+            ("shutdown_grace_secs", "0"),
+            ("shutdown_grace_secs", "301"),
+        ] {
+            let result = load(Sources {
+                file: Some(format!("{key} = {bad}\n")),
+                ..Sources::default()
+            });
+            assert!(
+                result.err().is_some_and(|e| e.to_string().contains(key)),
+                "{key} = {bad} must be rejected"
+            );
+        }
     }
 
     #[test]
