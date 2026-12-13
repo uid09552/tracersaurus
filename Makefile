@@ -115,6 +115,7 @@ verify-ci: ## Test and run the CI gates (approval labels, no --dev-mode in deplo
 	.github/scripts/no-dev-mode-in-deploy.sh
 	deploy/apisix/lint.test.sh
 	deploy/apisix/lint.sh
+	deploy/check-ui-headers.test.sh
 	node --test deploy/auth0/post-login-action.test.cjs
 	.github/scripts/traceability-check.test.sh
 	.github/scripts/traceability-check.sh docs/requirements docs/requirements/features
