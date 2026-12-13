@@ -24,6 +24,8 @@ Keys are flat. The environment variable for a key is `TRACERSAURUS_` plus the ke
 | `tenant_claim` | `tenant` | 1 to 64 characters from `A-Z a-z 0-9 . _ : / -` | |
 | `role_claim` | `roles` | same | |
 | `rate_limit_per_minute` | 600 | 1 to 1000000 | |
+| `max_concurrent_requests` | 512 | 1 to 100000 | Requests handled at once; more get a 503 problem with `Retry-After`. |
+| `shutdown_grace_secs` | 25 | 1 to 300 | After SIGTERM, in-flight requests get this long to finish before they are closed. |
 
 `database_url`, the OIDC keys, the pool and the rate limit are read and checked now and used by later tasks (T1.3, T1.5, T1.6).
 
