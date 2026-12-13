@@ -90,3 +90,46 @@ Feature: Dev mode
     Given the server runs "serve --bind 127.0.0.1:8080" with an OIDC issuer configured
     When an anonymous caller requests GET /projects
     Then the response status is 401
+
+  @REQ-DEV-011
+  Scenario Outline: Dev mode serves only loopback host names
+    Given the server runs "serve --dev-mode --bind 127.0.0.1:8080"
+    When a caller requests GET /healthz with Host "<host>"
+    Then the response status is <status>
+
+    Examples:
+      | host                  | status |
+      | localhost:8080        | 200    |
+      | 127.0.0.1:8080        | 200    |
+      | [::1]:8080            | 200    |
+      | evil.example.com      | 403    |
+      | localhost.evil.com    | 403    |
+
+  @REQ-DEV-011
+  Scenario Outline: Dev mode refuses foreign origins
+    Given the server runs "serve --dev-mode --bind 127.0.0.1:8080"
+    When a caller requests GET /me with Origin "<origin>"
+    Then the response status is <status>
+
+    Examples:
+      | origin                    | status |
+      | http://localhost:4200     | 200    |
+      | https://evil.example.com  | 403    |
+
+  @REQ-DEV-011
+  Scenario: Dev mode refuses a metrics address that is not loopback
+    When I start "serve --dev-mode --bind 127.0.0.1:8080" with metrics_bind "0.0.0.0:9090"
+    Then the process exits with a non-zero status and a message naming the loopback rule
+
+  @REQ-DEV-012
+  Scenario: Dev mode has a real user and ignores credentials
+    Given the server runs "serve --dev-mode --bind 127.0.0.1:8080"
+    When a caller with a valid token for tenant "acme" with role "viewer" requests GET /me
+    Then the response has subject "dev", tenant "demo" and role "user"
+    And tenant "demo" has exactly one user with subject "dev"
+
+  @REQ-DEV-013
+  Scenario: The warning interval is 60 seconds
+    When the dev mode warning is scheduled
+    Then it repeats every 60 seconds
+
