@@ -1,0 +1,164 @@
+# Local stack (T1.20): PostgreSQL, backend, frontend, APISIX and Keycloak with
+# the example realm, with the same topology as the Helm chart. Start it with
+# `make stack-up` (it makes the certificate and the first tenants); see
+# docs/guides/compose.md. For local work only: fixed example passwords.
+#
+# There is no worker yet (T7.2). There is no development-mode flag anywhere in
+# this file; the backend validates real tokens.
+name: tracersaurus
+
+x-hardening: &hardening
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
+services:
+  postgres:
+    image: postgres:17-alpine@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67
+    environment:
+      POSTGRES_USER: tracersaurus
+      POSTGRES_PASSWORD: tracersaurus-local-only
+      POSTGRES_DB: tracersaurus
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    tmpfs:
+      - /run/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tracersaurus -d tracersaurus"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+    networks: [internal]
+
+  # The identity provider. Browsers and the backend must see the same issuer
+  # (http://localhost:8180/realms/tracersaurus): the backend accepts plain http
+  # only for localhost, so the backend shares this container's network and reaches
+  # Keycloak on its own loopback. Other containers use the back-channel name
+  # `keycloak` (KC_HOSTNAME_BACKCHANNEL_DYNAMIC).
+  keycloak:
+    build: ./keycloak
+    image: tracersaurus-keycloak:local
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_HTTP_ENABLED: "true"
+      KC_HTTP_PORT: "8180"
+      KC_HOSTNAME: http://localhost:8180
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin-local-only}
+    volumes:
+      - ${REALM_FILE:-../keycloak/realm-tracersaurus.json}:/opt/keycloak/data/import/realm.json:ro
+    ports:
+      - "127.0.0.1:8180:8180"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [internal]
+
+  migrate:
+    image: ${BACKEND_IMAGE:-tracersaurus:local}
+    build:
+      context: ../../backend
+    command: ["migrate"]
+    environment:
+      TRACERSAURUS_DATABASE_URL: postgres://tracersaurus:tracersaurus-local-only@postgres:5432/tracersaurus
+    depends_on:
+      postgres:
+        condition: service_healthy
+    <<: *hardening
+    user: "65532:65532"
+    networks: [internal]
+
+  backend:
+    image: ${BACKEND_IMAGE:-tracersaurus:local}
+    command: ["serve"]
+    environment:
+      TRACERSAURUS_DATABASE_URL: postgres://tracersaurus:tracersaurus-local-only@postgres:5432/tracersaurus
+      TRACERSAURUS_OIDC_ISSUER: http://localhost:8180/realms/tracersaurus
+      TRACERSAURUS_OIDC_AUDIENCE: tracersaurus
+    # Shares Keycloak's network: see the note at `keycloak`. It listens on
+    # port 8080 there, and the gateway reaches it as keycloak:8080.
+    network_mode: "service:keycloak"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      keycloak:
+        condition: service_started
+    <<: *hardening
+    user: "65532:65532"
+
+  frontend:
+    image: ${FRONTEND_IMAGE:-tracersaurus-ui:local}
+    build:
+      context: ../../frontend
+    environment:
+      TRACERSAURUS_OIDC_AUTHORITY: http://localhost:8180/realms/tracersaurus
+      TRACERSAURUS_OIDC_CLIENT_ID: tracersaurus-ui
+      TRACERSAURUS_OIDC_AUDIENCE: tracersaurus
+    tmpfs:
+      - /tmp
+      - /var/cache/nginx
+      - /run
+    <<: *hardening
+    networks: [internal]
+
+  # Prepares the gateway's writable configuration directory: the root file
+  # system is read-only and the gateway writes its nginx.conf next to its files.
+  gateway-config:
+    image: &apisix apache/apisix:3.21.0-debian@sha256:1741a8e1186e5c39ea10e6b4fb3e682534d1705efb8328195de5b41ad0657380
+    user: "0:0"
+    command:
+      - sh
+      - -c
+      - >-
+        cp -R /usr/local/apisix/conf/. /work/conf/ &&
+        cp /etc/apisix-config/config.yaml /work/conf/config.yaml &&
+        cp /etc/apisix-config/apisix.yaml /work/conf/apisix.yaml &&
+        chown -R 636:636 /work/conf
+    volumes:
+      - gateway-conf:/work/conf
+      - ../apisix:/etc/apisix-config:ro
+    networks: [internal]
+
+  gateway:
+    image: *apisix
+    user: "636:636"
+    environment:
+      BACKEND_ADDR: keycloak:8080
+      FRONTEND_ADDR: frontend:8080
+      UI_ORIGIN: https://localhost:9443
+      OIDC_ISSUER: http://localhost:8180/realms/tracersaurus
+      OIDC_DISCOVERY_URL: http://keycloak:8180/realms/tracersaurus/.well-known/openid-configuration
+      OIDC_AUDIENCE: tracersaurus
+      OIDC_CLIENT_SECRET: change-me-gateway-client-secret
+      TLS_SNI: localhost
+      TLS_CERT: ${TLS_CERT:?run make stack-up, it makes the certificate}
+      TLS_KEY: ${TLS_KEY:?run make stack-up, it makes the certificate}
+    volumes:
+      - gateway-conf:/usr/local/apisix/conf
+    tmpfs:
+      - /usr/local/apisix/logs:uid=636,gid=636,mode=700
+      - /tmp:uid=636,gid=636,mode=1777
+      - /usr/local/apisix/client_body_temp:uid=636,gid=636,mode=700
+      - /usr/local/apisix/proxy_temp:uid=636,gid=636,mode=700
+      - /usr/local/apisix/fastcgi_temp:uid=636,gid=636,mode=700
+      - /usr/local/apisix/uwsgi_temp:uid=636,gid=636,mode=700
+      - /usr/local/apisix/scgi_temp:uid=636,gid=636,mode=700
+    ports:
+      - "127.0.0.1:9443:9443"
+      - "127.0.0.1:9080:9080"
+    depends_on:
+      gateway-config:
+        condition: service_completed_successfully
+      backend:
+        condition: service_started
+      frontend:
+        condition: service_started
+    <<: *hardening
+    networks: [internal]
+
+volumes:
+  pgdata:
+  gateway-conf:
+
+networks:
+  internal:

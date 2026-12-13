@@ -20,7 +20,8 @@ endef
         verify verify-backend verify-frontend verify-ci clean \
         docker-build-backend docker-test-backend docker-scan-backend \
         docker-build-frontend docker-test-frontend docker-scan-frontend \
-        docker-test-gateway helm-test kind-test-helm keycloak-test
+        docker-test-gateway helm-test kind-test-helm keycloak-test \
+        docker-build stack-up stack-down stack-reset stack-logs stack-test
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-18s %s\n", $$1, $$2}'
@@ -176,6 +177,29 @@ keycloak-test: ## Run the Keycloak example against the real backend and gateway 
 	$(call need,jq,Install jq)
 	cd $(BACKEND) && cargo build -p tracersaurus
 	$(BACKEND)/scripts/with-postgres.sh deploy/keycloak/test/run.sh
+
+# ---- local stack (Docker Compose, docs/guides/compose.md)
+
+docker-build: docker-build-backend docker-build-frontend ## Build the backend and UI images
+
+stack-up: ## Local stack with a gateway, login and database: https://localhost:9443 (docker compose, openssl)
+	$(call need,docker,Install Docker: https://docs.docker.com/get-docker/)
+	$(call need,openssl,Install openssl)
+	deploy/compose/stack.sh up
+
+stack-down: ## Stop the local stack (the database is kept)
+	deploy/compose/stack.sh down
+
+stack-reset: ## Stop the local stack and delete its database
+	deploy/compose/stack.sh reset
+
+stack-logs: ## Follow the logs of the local stack (SERVICE=backend for one)
+	deploy/compose/stack.sh logs $(SERVICE)
+
+stack-test: ## Start the stack with the test realm and check the end-to-end roles through the gateway (docker, jq, curl)
+	$(call need,docker,Install Docker: https://docs.docker.com/get-docker/)
+	$(call need,jq,Install jq)
+	deploy/compose/test.sh
 
 clean: ## Remove build outputs
 	cd $(BACKEND) && cargo clean

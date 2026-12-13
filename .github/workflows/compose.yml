@@ -1,0 +1,34 @@
+# T1.20: build every image of the local stack from its Dockerfile and run the
+# end-to-end check at the gateway. The same check runs locally with `make stack-test`.
+name: compose
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - deploy/compose/**
+      - deploy/apisix/**
+      - deploy/keycloak/**
+      - backend/Dockerfile
+      - frontend/Dockerfile
+      - Makefile
+      - .github/workflows/compose.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: compose-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  stack:
+    name: build and test the stack
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Test the stack
+        run: make stack-test
