@@ -7,8 +7,12 @@
 pub mod auth;
 pub mod ports;
 pub mod projects;
+pub mod stages;
 pub mod tenants;
 pub mod testing;
 
 #[cfg(test)]
 mod projects_tests;
+
+#[cfg(test)]
+mod stages_tests;

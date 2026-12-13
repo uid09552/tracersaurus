@@ -12,7 +12,7 @@ use std::{
 use diesel::{
     dsl::sql,
     prelude::*,
-    sql_types::{Array, BigInt, Bool, Nullable, Text, Timestamptz},
+    sql_types::{Array, BigInt, Bool, Nullable, Text},
 };
 use diesel_async::RunQueryDsl;
 use tracersaurus_application::projects::{
@@ -21,7 +21,10 @@ use tracersaurus_application::projects::{
 };
 use tracersaurus_domain::TenantId;
 
-use crate::db::{self, DbError, Pool, TenantWork};
+use crate::{
+    db::{self, DbError, Pool, TenantWork},
+    sqltime::{from_micros, micros, ts, ts_opt},
+};
 
 diesel::table! {
     projects (id) {
@@ -132,38 +135,6 @@ fn error(error: DbError) -> ProjectError {
         DbError::Conflict => ProjectError::Conflict,
         _ => ProjectError::Unavailable,
     }
-}
-
-/// Timestamps are written as microseconds since the epoch, which Postgres
-/// stores exactly; diesel has no `SystemTime` writer without extra features.
-fn from_micros(micros: i64) -> SystemTime {
-    match u64::try_from(micros) {
-        Ok(m) => UNIX_EPOCH + Duration::from_micros(m),
-        Err(_) => UNIX_EPOCH - Duration::from_micros(micros.unsigned_abs()),
-    }
-}
-
-fn micros(at: SystemTime) -> i64 {
-    match at.duration_since(UNIX_EPOCH) {
-        Ok(d) => i64::try_from(d.as_micros()).unwrap_or(i64::MAX),
-        Err(e) => -i64::try_from(e.duration().as_micros()).unwrap_or(i64::MAX),
-    }
-}
-
-macro_rules! ts {
-    ($at:expr) => {
-        sql::<Timestamptz>("TIMESTAMPTZ 'epoch' + ")
-            .bind::<BigInt, _>(micros($at))
-            .sql(" * INTERVAL '1 microsecond'")
-    };
-}
-
-macro_rules! ts_opt {
-    ($at:expr) => {
-        sql::<Nullable<Timestamptz>>("TIMESTAMPTZ 'epoch' + ")
-            .bind::<BigInt, _>(micros($at))
-            .sql(" * INTERVAL '1 microsecond'")
-    };
 }
 
 #[derive(AsChangeset)]
