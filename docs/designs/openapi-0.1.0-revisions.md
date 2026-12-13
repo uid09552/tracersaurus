@@ -1,6 +1,6 @@
 # Proposal: API revisions before 0.1.0 (task T0.6a)
 
-Status: **awaiting approval**. Nothing in `api/` is changed by this proposal. The exact change is the diff [openapi-0.1.0-revisions.patch](openapi-0.1.0-revisions.patch) (`git apply` it to `api/openapi.yaml` once approved). The MCP tool table in [auth-rbac-mcp.md](auth-rbac-mcp.md) section 7 is already updated to match; if an item is declined, the matching rows go too.
+Status: **approved by the product owner and applied** to `api/openapi.yaml` in this pull request, with the edit tool. The applied file is byte-identical to the result of the diff [openapi-0.1.0-revisions.patch](openapi-0.1.0-revisions.patch) (checked with `cmp`). The open questions below stay open; each is a later, separate change to the contract. `info.version` is still `0.1.0-draft`. The MCP tool table in [auth-rbac-mcp.md](auth-rbac-mcp.md) section 7 is already updated to match; if an item is declined, the matching rows go too.
 
 The gaps come from the traceability check of the draft against the README features. Each item says what the UI or a pipeline cannot do today and what the diff adds.
 
