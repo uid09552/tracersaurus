@@ -10,7 +10,7 @@ use std::{
 };
 
 use diesel::{QueryableByName, sql_query, sql_types::Bool};
-use diesel_async::{AsyncConnection, AsyncPgConnection, RunQueryDsl};
+use diesel_async::RunQueryDsl;
 use tracersaurus_application::ports::Readiness;
 use tracersaurus_infrastructure::db::{self, DatabaseReadiness, DbSettings};
 
@@ -39,7 +39,7 @@ async fn migrate_on_an_empty_database_applies_everything() -> TestResult {
     let applied = db::migrate(&database.url).await?;
 
     assert!(!applied.is_empty(), "the first migration must be applied");
-    let mut conn = AsyncPgConnection::establish(&database.url).await?;
+    let mut conn = database.owner().await?;
     let trgm: Flag = sql_query(
         "SELECT EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'pg_trgm') AS present",
     )
@@ -94,6 +94,20 @@ async fn readiness_needs_applied_migrations() -> TestResult {
     db::migrate(&database.url).await?;
     assert!(readiness.is_ready().await, "migrated");
 
+    database.drop().await
+}
+
+#[tokio::test]
+async fn readiness_works_for_the_application_role_after_migrating() -> TestResult {
+    let database = TestDb::create().await?;
+    db::migrate(&database.url).await?;
+    let app_url = database.app_url().await?;
+    let readiness = DatabaseReadiness::new(db::pool(&settings(&app_url))?);
+
+    assert!(
+        readiness.is_ready().await,
+        "the application role reads the bookkeeping"
+    );
     database.drop().await
 }
 
