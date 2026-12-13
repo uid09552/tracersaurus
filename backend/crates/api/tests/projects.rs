@@ -168,7 +168,7 @@ async fn req_proj_001_a_project_is_created_with_etag_and_location() -> TestResul
 }
 
 #[tokio::test]
-async fn req_proj_002_a_viewer_reads_but_cannot_write() -> TestResult {
+async fn req_proj_005_a_viewer_reads_but_cannot_write() -> TestResult {
     let w = world();
     let made = create(&w, json!({"name": "Payments"})).await?;
     let id = made.body["id"].as_str().ok_or("id")?.to_owned();
@@ -355,5 +355,42 @@ async fn an_unknown_or_foreign_project_is_404() -> TestResult {
     )
     .await?;
     assert_eq!(patch.status, StatusCode::NOT_FOUND);
+    Ok(())
+}
+
+async fn pointers_of(reply: &Reply) -> Vec<String> {
+    reply.body["errors"]
+        .as_array()
+        .map(|list| {
+            list.iter()
+                .filter_map(|e| e["pointer"].as_str().map(str::to_owned))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+#[tokio::test]
+async fn req_proj_004_each_invalid_input_names_its_field() -> TestResult {
+    let w = world();
+    let many_labels: Vec<String> = (0..21).map(|i| format!("l{i}")).collect();
+    let many_stages: Vec<String> = (0..21).map(|i| format!("s{i}")).collect();
+    let cases = [
+        (json!({"name": "shop", "labels": ["Payments!"]}), "/labels"),
+        (json!({"name": "shop", "labels": many_labels}), "/labels"),
+        (json!({"name": "shop", "stages": many_stages}), "/stages"),
+        (json!({"name": "shop", "stages": ["qa", "qa"]}), "/stages"),
+        (json!({"name": "shop", "owner": "me"}), "/owner"),
+    ];
+    for (body, field) in cases {
+        let reply = create(&w, body.clone()).await?;
+        assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+        let pointers = pointers_of(&reply).await;
+        assert!(
+            pointers
+                .iter()
+                .any(|p| p == field || p.starts_with(&format!("{field}/"))),
+            "{field} in {pointers:?} for {body}"
+        );
+    }
     Ok(())
 }

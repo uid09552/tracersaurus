@@ -189,7 +189,14 @@ fn parse<T: serde::de::DeserializeOwned>(headers: &HeaderMap, body: &[u8]) -> Re
                 .next()
                 .unwrap_or(&message)
                 .to_owned();
-            ApiError::unprocessable(vec![FieldError::new("", message)])
+            // `unknown field \`owner\`, expected ...` names the field; other
+            // shape errors name the field in the message only.
+            let pointer = message
+                .strip_prefix("unknown field `")
+                .and_then(|rest| rest.split('`').next())
+                .map(|field| format!("/{}", field.replace('~', "~0").replace('/', "~1")))
+                .unwrap_or_default();
+            ApiError::unprocessable(vec![FieldError::new(pointer, message)])
         } else {
             ApiError::bad_request("the body is not valid JSON")
         }
