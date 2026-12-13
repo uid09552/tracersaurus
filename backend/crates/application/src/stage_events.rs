@@ -544,4 +544,22 @@ impl StageEvents {
             )
             .await
     }
+
+    /// The derived status of a version at each active stage of its project, and
+    /// its release time. `NotFound` if the version is not in the tenant.
+    pub async fn status(
+        &self,
+        context: &AuthContext,
+        service_version_id: &str,
+    ) -> Result<(Vec<StageStatusItem>, Option<SystemTime>), StageEventError> {
+        if !is_id(service_version_id) {
+            return Err(StageEventError::NotFound);
+        }
+        let overview = self
+            .repository
+            .overview(&context.tenant_id, service_version_id)
+            .await?
+            .ok_or(StageEventError::NotFound)?;
+        Ok(statuses(&overview))
+    }
 }

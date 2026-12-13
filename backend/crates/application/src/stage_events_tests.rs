@@ -622,3 +622,13 @@ async fn the_status_follows_the_history_and_gives_the_release_time() {
     );
     assert!(items.iter().any(|i| i.state == StageState::NotPlanned));
 }
+
+#[tokio::test]
+async fn the_status_of_an_unknown_version_is_not_found() {
+    let w = world().await;
+    let stranger = context(OTHER, "globex");
+    assert_eq!(
+        w.events.status(&stranger, &w.version).await.unwrap_err(),
+        StageEventError::NotFound
+    );
+}
