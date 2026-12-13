@@ -37,6 +37,18 @@ pub struct InMemoryProjects {
 }
 
 impl InMemoryProjects {
+    /// The service with its newest non-archived version, as the database computes it.
+    fn with_latest(&self, mut service: ServiceItem) -> ServiceItem {
+        let names: Vec<String> = lock(&self.versions)
+            .iter()
+            .filter(|(_, v)| v.service_id == service.id && !v.archived)
+            .map(|(_, v)| v.version.clone())
+            .collect();
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        service.latest_version = tracersaurus_domain::latest_version(&names).map(str::to_owned);
+        service
+    }
+
     /// The stages of a project, in order.
     pub fn stages_of(&self, project_id: &str) -> Vec<Stage> {
         let all = self
@@ -450,6 +462,7 @@ impl ServiceRepository for InMemoryProjects {
                 created_at: record.at,
                 created_by: record.actor,
                 updated_at: None,
+                latest_version: None,
             };
             rows.push((tenant.to_string(), item.clone()));
             Ok(item)
@@ -465,7 +478,7 @@ impl ServiceRepository for InMemoryProjects {
             Ok(lock(&self.services)
                 .iter()
                 .find(|(t, s)| t == tenant.as_str() && s.id == id)
-                .map(|(_, s)| s.clone()))
+                .map(|(_, s)| self.with_latest(s.clone())))
         })
     }
 
@@ -530,7 +543,7 @@ impl ServiceRepository for InMemoryProjects {
                 });
             }
             found.truncate(query.limit as usize + 1);
-            Ok(found)
+            Ok(found.into_iter().map(|s| self.with_latest(s)).collect())
         })
     }
 
@@ -662,10 +675,10 @@ impl VersionRepository for InMemoryProjects {
         record: VersionRecord,
     ) -> Fut<'a, Result<VersionItem, VersionError>> {
         Box::pin(async move {
-            let project_id = lock(&self.services)
+            let (project_id, service_name) = lock(&self.services)
                 .iter()
                 .find(|(t, s)| t == tenant.as_str() && s.id == record.service_id)
-                .map(|(_, s)| s.project_id.clone())
+                .map(|(_, s)| (s.project_id.clone(), s.name.clone()))
                 .ok_or(VersionError::NotFound)?;
             let mut rows = lock(&self.versions);
             if rows
@@ -678,6 +691,7 @@ impl VersionRepository for InMemoryProjects {
                 id: format!("30000000-0000-4000-8000-{:012x}", rows.len() + 1),
                 service_id: record.service_id,
                 project_id,
+                service_name,
                 version: record.version,
                 release_notes: record.release_notes,
                 tags: record.tags,

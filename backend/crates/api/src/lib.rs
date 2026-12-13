@@ -19,6 +19,7 @@ mod services;
 mod stack;
 mod stage_rules;
 mod stages;
+mod versions;
 
 use std::{sync::Arc, time::Duration};
 
@@ -45,6 +46,7 @@ pub use services::routes as service_routes;
 pub use stack::{Identity, TraceId};
 pub use stage_rules::routes as stage_rule_routes;
 pub use stages::routes as stage_routes;
+pub use versions::routes as version_routes;
 
 use stack::{ConcurrencyLimit, RateLimiter};
 

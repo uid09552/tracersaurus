@@ -90,6 +90,7 @@ type Row = (
     String,
     String,
     Option<i64>,
+    String,
 );
 
 macro_rules! columns {
@@ -109,6 +110,7 @@ macro_rules! columns {
             sql::<Nullable<BigInt>>(
                 "(extract(epoch from service_versions.updated_at) * 1000000)::bigint",
             ),
+            sql::<Text>("(SELECT s.name FROM services s WHERE s.id = service_versions.service_id)"),
         )
     };
 }
@@ -134,6 +136,7 @@ fn item_from(row: Row) -> VersionItem {
         id: row.0,
         service_id: row.1,
         project_id: row.2,
+        service_name: row.12,
         version: row.3,
         release_notes: row.4,
         tags: serde_json::from_str(&row.5).unwrap_or_default(),

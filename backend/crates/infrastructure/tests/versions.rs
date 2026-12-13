@@ -35,6 +35,7 @@ type TestResult = Result<(), Box<dyn std::error::Error>>;
 struct Fixture {
     db: TestDb,
     versions: PgVersionRepository,
+    services: PgServiceRepository,
     acme: TenantId,
     globex: TenantId,
     service: String,
@@ -87,7 +88,8 @@ async fn fixture() -> Result<Fixture, Box<dyn std::error::Error>> {
         .map_err(|e| format!("{e:?}"))?
         .project
         .id;
-    let service = PgServiceRepository::new(pool.clone())
+    let services = PgServiceRepository::new(pool.clone());
+    let service = services
         .create(
             &acme,
             ServiceRecord {
@@ -106,6 +108,7 @@ async fn fixture() -> Result<Fixture, Box<dyn std::error::Error>> {
     Ok(Fixture {
         db,
         versions: PgVersionRepository::new(pool),
+        services,
         acme,
         globex,
         service,
@@ -496,6 +499,55 @@ async fn the_database_refuses_bad_rows() -> TestResult {
             "{version} {tags}"
         );
     }
+    f.db.drop().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn the_service_reports_its_newest_version_that_is_not_archived() -> TestResult {
+    let f = fixture().await?;
+    let read = |f: &Fixture| {
+        let (services, acme, service) = (f.services.clone(), f.acme.clone(), f.service.clone());
+        async move {
+            Ok::<_, Box<dyn std::error::Error>>(
+                services
+                    .get(&acme, &service)
+                    .await
+                    .map_err(|e| format!("{e:?}"))?
+                    .ok_or("missing")?
+                    .latest_version,
+            )
+        }
+    };
+    assert_eq!(read(&f).await?, None);
+    for v in ["1.9.0", "1.10.0", "main"] {
+        f.versions
+            .create(&f.acme, record(&f.service, v, &[]))
+            .await
+            .map_err(|e| format!("{e:?}"))?;
+    }
+    assert_eq!(read(&f).await?.as_deref(), Some("1.10.0"));
+    let top = f
+        .versions
+        .find(&f.acme, &f.service, "1.10.0")
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    let Lookup::Found(top) = top else {
+        return Err("missing".into());
+    };
+    let archive = VersionChange {
+        patch: VersionPatch {
+            archived: Some(true),
+            ..VersionPatch::default()
+        },
+        actor: actor(),
+        at: UNIX_EPOCH + Duration::from_micros(1_800_000_001_000_000),
+    };
+    f.versions
+        .update(&f.acme, &top.id, &top.etag(), archive)
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    assert_eq!(read(&f).await?.as_deref(), Some("1.9.0"));
     f.db.drop().await?;
     Ok(())
 }

@@ -14,6 +14,7 @@ use crate::{
     services::{ServiceCreate, ServicePage, ServiceUpdate, ServiceView},
     stage_rules::{StageRuleItem, StageRulesBody},
     stages::{StageCreate, StageList, StageOrder, StageUpdate, StageView},
+    versions::{StageStatusView, VersionPage, VersionPutBody, VersionUpdateBody, VersionView},
 };
 
 #[derive(OpenApi)]
@@ -33,6 +34,10 @@ use crate::{
         crate::services::get_service,
         crate::services::update_service,
         crate::services::list_services,
+        crate::versions::put_version,
+        crate::versions::get_version,
+        crate::versions::update_version,
+        crate::versions::list_versions,
         crate::stage_rules::get_stage_rules,
         crate::stage_rules::set_stage_rules
     ),
@@ -57,7 +62,12 @@ use crate::{
         ServiceView,
         ServicePage,
         StageRuleItem,
-        StageRulesBody
+        StageRulesBody,
+        VersionView,
+        VersionPage,
+        VersionPutBody,
+        VersionUpdateBody,
+        StageStatusView
     ))
 )]
 struct ApiDoc;

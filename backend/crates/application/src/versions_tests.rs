@@ -508,3 +508,59 @@ async fn tag_filters_and_cursors_are_checked() {
         Err(VersionError::BadCursor)
     );
 }
+
+/// A small seeded generator, so the property below needs no extra dependency
+/// and a failure repeats with the same seed.
+struct Rng(u64);
+
+impl Rng {
+    fn next(&mut self) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0
+    }
+
+    fn below(&mut self, n: usize) -> usize {
+        usize::try_from(self.next() % u64::try_from(n).unwrap_or(1)).unwrap_or(0)
+    }
+
+    fn text(&mut self, alphabet: &str, max: usize) -> String {
+        let chars: Vec<char> = alphabet.chars().collect();
+        (0..=self.below(max))
+            .map(|_| chars[self.below(chars.len())])
+            .collect()
+    }
+}
+
+/// Property: for any valid version string and body, putting the same request a
+/// second and a third time returns exactly the result of the first (REQ-VER-004).
+#[tokio::test]
+async fn the_same_put_repeated_always_gives_the_same_result() {
+    let mut rng = Rng(0x5eed_1234_abcd_ef01);
+    for case in 0..300 {
+        let w = world().await;
+        let version = format!(
+            "{}{}",
+            rng.text("0123456789abcdefABCDEF", 1),
+            rng.text("0123456789abcdefABCDEF._+~-", 20)
+        );
+        let body = VersionPut {
+            release_notes: (rng.below(2) == 0).then(|| rng.text("abc *#\n", 40)),
+            tags: (rng.below(2) == 0).then(|| {
+                (0..rng.below(4))
+                    .map(|_| (rng.text("abcdef0123", 6), rng.text("xyz 01", 10)))
+                    .collect()
+            }),
+        };
+        let first = put(&w, &version, body.clone()).await;
+        let second = put(&w, &version, body.clone()).await;
+        let third = put(&w, &version, body).await;
+        let (Ok((first, true)), Ok((second, false)), Ok((third, false))) = (first, second, third)
+        else {
+            unreachable!("case {case}, {version}: not create, then two updates");
+        };
+        assert_eq!(second, first, "case {case}, {version}");
+        assert_eq!(third, first, "case {case}, {version}");
+    }
+}

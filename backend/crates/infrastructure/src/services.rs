@@ -77,6 +77,7 @@ type Row = (
     String,
     String,
     Option<i64>,
+    Option<String>,
 );
 
 macro_rules! columns {
@@ -94,6 +95,11 @@ macro_rules! columns {
             services::created_by_id,
             services::created_by_name,
             sql::<Nullable<BigInt>>("(extract(epoch from services.updated_at) * 1000000)::bigint"),
+            // The newest version that is not archived: parseable first, then the highest key.
+            sql::<Nullable<Text>>(
+                "(SELECT sv.version FROM service_versions sv WHERE sv.service_id = services.id \
+                 AND NOT sv.archived ORDER BY NOT sv.sort_parseable ASC, sv.sort_key DESC LIMIT 1)",
+            ),
         )
     };
 }
@@ -136,6 +142,7 @@ fn item_from(row: Row) -> ServiceItem {
             display_name: row.10,
         },
         updated_at: row.11.map(from_micros),
+        latest_version: row.12,
     }
 }
 

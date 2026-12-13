@@ -38,6 +38,7 @@ pub struct VersionItem {
     pub id: String,
     pub service_id: String,
     pub project_id: String,
+    pub service_name: String,
     pub version: String,
     pub release_notes: Option<String>,
     pub tags: BTreeMap<String, String>,
