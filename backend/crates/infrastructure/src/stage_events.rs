@@ -323,7 +323,9 @@ impl StageEventRepository for PgStageEventRepository {
                             .find(|e| e.id == r.event_id)
                             .map(|e| (r.request, e.clone()))
                     });
+                    let last_recorded_at = all.iter().map(|e| e.recorded_at).max();
                     let snapshot = Snapshot {
+                        last_recorded_at,
                         version_archived: version.archived,
                         project_id: version.project_id.clone(),
                         stage_active: current.is_some(),

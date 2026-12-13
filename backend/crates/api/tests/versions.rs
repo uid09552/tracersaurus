@@ -238,7 +238,12 @@ async fn req_ver_004_put_creates_then_updates_with_etag_and_location() -> TestRe
     assert_eq!(first.body["version"], "3.4.0");
     assert_eq!(first.body["serviceName"], "orders");
     assert_eq!(first.body["archived"], false);
-    assert_eq!(first.body["stages"], json!([]));
+    // Without events every stage of the project is notPlanned (T4.2).
+    assert!(
+        first.body["stages"]
+            .as_array()
+            .is_some_and(|s| !s.is_empty() && s.iter().all(|s| s["state"] == "notPlanned"))
+    );
     assert!(first.body.get("releasedAt").is_none());
 
     let second = put(

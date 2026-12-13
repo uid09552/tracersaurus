@@ -919,7 +919,9 @@ impl StageEventRepository for InMemoryProjects {
                     .find(|e| &e.id == id)
                     .map(|e| (request.clone(), e.clone()))
             });
+            let last_recorded_at = all.iter().map(|e| e.recorded_at).max();
             let snapshot = Snapshot {
+                last_recorded_at,
                 version_archived: version.archived,
                 project_id: version.project_id.clone(),
                 stage_active,

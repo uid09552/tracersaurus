@@ -30,8 +30,8 @@ CREATE TABLE stage_events (
   FOREIGN KEY (tenant_id, project_id, stage_id) REFERENCES stages (tenant_id, project_id, id),
   -- A correction names an event of the same version and stage, and an event is superseded once.
   UNIQUE (tenant_id, id),
-  UNIQUE (id, service_version_id, stage_id),
-  FOREIGN KEY (supersedes, service_version_id, stage_id) REFERENCES stage_events (id, service_version_id, stage_id),
+  UNIQUE (tenant_id, id, service_version_id, stage_id),
+  FOREIGN KEY (tenant_id, supersedes, service_version_id, stage_id) REFERENCES stage_events (tenant_id, id, service_version_id, stage_id),
   UNIQUE (supersedes)
 );
 SELECT enable_tenant_rls('stage_events');

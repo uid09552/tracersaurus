@@ -553,9 +553,8 @@ async fn the_history_is_oldest_first_and_filters_by_stage() {
         .await
         .unwrap();
     assert_eq!(only_a.len(), 2);
-    // The clock is fixed, yet within a stage every event gets a later time than the one before.
-    assert!(all.windows(2).all(|p| p[0].recorded_at <= p[1].recorded_at));
-    assert!(only_a[0].recorded_at < only_a[1].recorded_at);
+    // The clock is fixed, yet every event of the version gets a later time than the one before.
+    assert!(all.windows(2).all(|p| p[0].recorded_at < p[1].recorded_at));
     // After the first event, with the limit of one, one more shows there is a next page.
     let cursor = (all[0].sort_key(), all[0].id.clone());
     let page = w

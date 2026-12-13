@@ -130,6 +130,8 @@ pub struct Snapshot {
     pub skippable: Vec<String>,
     /// Events of this version at this stage, oldest first.
     pub events: Vec<StageEventItem>,
+    /// The newest `recorded_at` of any event of the version, to keep the history strictly ordered.
+    pub last_recorded_at: Option<SystemTime>,
     /// The request and the event of an earlier call with the same key.
     pub replay: Option<(String, StageEventItem)>,
 }
@@ -407,8 +409,9 @@ fn decide(
         ));
     }
     // The newest event decides a plan, so a time must move on within the history.
-    let last = snapshot.events.iter().map(|e| e.recorded_at).max();
-    let recorded_at = last.map_or(now, |l| now.max(l + Duration::from_micros(1)));
+    let recorded_at = snapshot
+        .last_recorded_at
+        .map_or(now, |l| now.max(l + Duration::from_micros(1)));
     let actual_at = match input.kind {
         EventKind::Released => Some(match &input.actual_at {
             Some(text) => parse_rfc3339(text).ok_or_else(|| {

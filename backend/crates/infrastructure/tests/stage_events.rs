@@ -216,7 +216,7 @@ async fn events_are_stored_listed_oldest_first_and_give_the_status() -> TestResu
         .map_err(|e| format!("{e:?}"))?;
     assert_eq!(all.len(), 2);
     assert_eq!(all[0].planned_date.as_deref(), Some("2026-12-01"));
-    assert!(all[0].recorded_at <= all[1].recorded_at);
+    assert!(all[0].recorded_at < all[1].recorded_at);
     let only_prod = f
         .events
         .list(&f.acme, &f.version, Some(&f.prod), None, 10)
