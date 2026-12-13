@@ -1,0 +1,48 @@
+# T1.19: run the Keycloak example realm against the real backend and the
+# APISIX gateway. The same check runs locally with `make keycloak-test`.
+name: keycloak
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - deploy/keycloak/**
+      - deploy/apisix/**
+      - deploy/auth0/**
+      - backend/**
+      - Makefile
+      - .github/workflows/keycloak.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: keycloak-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  keycloak:
+    name: realm, backend and gateway
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Install the pinned Rust toolchain
+        working-directory: backend
+        run: rustup toolchain install && rustup show active-toolchain
+
+      - name: Cache cargo and build output
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            ~/.cargo/registry
+            backend/target
+          key: cargo-keycloak-${{ runner.os }}-${{ hashFiles('backend/Cargo.lock', 'backend/rust-toolchain.toml') }}
+
+      - name: Test the Auth0 Action
+        run: node --test deploy/auth0/post-login-action.test.cjs
+
+      - name: Test the Keycloak example
+        run: make keycloak-test
