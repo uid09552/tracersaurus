@@ -1,0 +1,522 @@
+--- a/api/openapi.yaml
++++ b/api/openapi.yaml
+@@ -21,6 +21,16 @@
+     of an API key (a key never exceeds its owner's current role). See docs/designs/auth-rbac-mcp.md.
+     In `--dev-mode` there is no authentication; every request runs as role `user` in the tenant `demo`.
+     Each operation lists its roles in `x-roles`.
++
++    Outside this contract: `/healthz` and `/readyz` (probes, not public), `/metrics` (separate listener)
++    and `/mcp` (the MCP endpoint, which has its own tool contract; every tool calls one operation below).
++    Tenants are not managed through this API: an operator creates them with the command line (ADR 0015).
++
++    Concurrent edits: reads of a single resource return an `ETag`; updates (`PATCH`, and `PUT` of
++    stage rules) must send it in `If-Match`. A stale value is 412, a missing one is 428. The idempotent
++    `PUT` of a service version for pipelines accepts `If-Match` but does not require it.
++    Archived service versions are left out of lists, the staging board, the schedule and dependents unless
++    `includeArchived=true`; they stay readable by ID and keep their history.
+   license:
+     name: MIT
+     identifier: MIT
+@@ -38,6 +48,7 @@
+   - name: stage-events
+   - name: dependencies
+   - name: sboms
++  - name: metadata
+   - name: packages
+   - name: schedule
+   - name: api-keys
+@@ -136,6 +147,8 @@
+       responses:
+         '200':
+           description: The project
++          headers:
++            ETag: { $ref: '#/components/headers/ETag' }
+           content:
+             application/json:
+               schema: { $ref: '#/components/schemas/Project' }
+@@ -147,6 +160,8 @@
+       summary: Rename, relabel or archive a project
+       description: Projects are archived, never deleted, so release history stays intact.
+       x-roles: [user]
++      parameters:
++        - $ref: '#/components/parameters/IfMatch'
+       requestBody:
+         required: true
+         content:
+@@ -155,6 +170,8 @@
+       responses:
+         '200':
+           description: Updated
++          headers:
++            ETag: { $ref: '#/components/headers/ETag' }
+           content:
+             application/json:
+               schema: { $ref: '#/components/schemas/Project' }
+@@ -163,7 +180,9 @@
+         '403': { $ref: '#/components/responses/Forbidden' }
+         '404': { $ref: '#/components/responses/NotFound' }
+         '409': { $ref: '#/components/responses/Conflict' }
++        '412': { $ref: '#/components/responses/PreconditionFailed' }
+         '422': { $ref: '#/components/responses/Unprocessable' }
++        '428': { $ref: '#/components/responses/PreconditionRequired' }
+ 
+   /projects/{projectId}/stages:
+     parameters:
+@@ -384,6 +403,8 @@
+       responses:
+         '200':
+           description: The service
++          headers:
++            ETag: { $ref: '#/components/headers/ETag' }
+           content:
+             application/json:
+               schema: { $ref: '#/components/schemas/Service' }
+@@ -394,6 +415,8 @@
+       operationId: updateService
+       summary: Update description, purl, tags or archive a service
+       x-roles: [user]
++      parameters:
++        - $ref: '#/components/parameters/IfMatch'
+       requestBody:
+         required: true
+         content:
+@@ -402,6 +425,8 @@
+       responses:
+         '200':
+           description: Updated
++          headers:
++            ETag: { $ref: '#/components/headers/ETag' }
+           content:
+             application/json:
+               schema: { $ref: '#/components/schemas/Service' }
+@@ -410,7 +435,9 @@
+         '403': { $ref: '#/components/responses/Forbidden' }
+         '404': { $ref: '#/components/responses/NotFound' }
+         '409': { $ref: '#/components/responses/Conflict' }
++        '412': { $ref: '#/components/responses/PreconditionFailed' }
+         '422': { $ref: '#/components/responses/Unprocessable' }
++        '428': { $ref: '#/components/responses/PreconditionRequired' }
+ 
+   /services/{serviceId}/stage-rules:
+     parameters:
+@@ -423,6 +450,8 @@
+       responses:
+         '200':
+           description: One rule per active stage of the project. Stages without a stored rule are mandatory.
++          headers:
++            ETag: { $ref: '#/components/headers/ETag' }
+           content:
+             application/json:
+               schema: { $ref: '#/components/schemas/StageRules' }
+@@ -433,6 +462,8 @@
+       operationId: setStageRules
+       summary: Replace the stage rules of a service
+       x-roles: [user]
++      parameters:
++        - $ref: '#/components/parameters/IfMatch'
+       requestBody:
+         required: true
+         content:
+@@ -445,6 +476,8 @@
+       responses:
+         '200':
+           description: Stored rules
++          headers:
++            ETag: { $ref: '#/components/headers/ETag' }
+           content:
+             application/json:
+               schema: { $ref: '#/components/schemas/StageRules' }
+@@ -452,7 +485,9 @@
+         '401': { $ref: '#/components/responses/Unauthorized' }
+         '403': { $ref: '#/components/responses/Forbidden' }
+         '404': { $ref: '#/components/responses/NotFound' }
++        '412': { $ref: '#/components/responses/PreconditionFailed' }
+         '422': { $ref: '#/components/responses/Unprocessable' }
++        '428': { $ref: '#/components/responses/PreconditionRequired' }
+ 
+   /services/{serviceId}/versions:
+     parameters:
+@@ -463,6 +498,7 @@
+       summary: List all versions of a service
+       x-roles: [viewer, user]
+       parameters:
++        - $ref: '#/components/parameters/IncludeArchived'
+         - $ref: '#/components/parameters/Tag'
+         - name: sort
+           in: query
+@@ -490,8 +526,10 @@
+       summary: Create or update a version by its version string (idempotent, for pipelines)
+       description: |
+         Same request twice gives the same result. The first call creates the version (201),
+-        later calls update release notes and tags (200).
++        later calls update release notes and tags (200). An archived version is not changed: 409.
+       x-roles: [user]
++      parameters:
++        - $ref: '#/components/parameters/IfMatchOptional'
+       requestBody:
+         required: true
+         content:
+@@ -503,6 +541,8 @@
+       responses:
+         '200':
+           description: Updated
++          headers:
++            ETag: { $ref: '#/components/headers/ETag' }
+           content:
+             application/json:
+               schema: { $ref: '#/components/schemas/ServiceVersion' }
+@@ -517,6 +557,8 @@
+         '401': { $ref: '#/components/responses/Unauthorized' }
+         '403': { $ref: '#/components/responses/Forbidden' }
+         '404': { $ref: '#/components/responses/NotFound' }
++        '409': { $ref: '#/components/responses/Conflict' }
++        '412': { $ref: '#/components/responses/PreconditionFailed' }
+         '422': { $ref: '#/components/responses/Unprocessable' }
+ 
+   /service-versions/{serviceVersionId}:
+@@ -530,6 +572,8 @@
+       responses:
+         '200':
+           description: The version
++          headers:
++            ETag: { $ref: '#/components/headers/ETag' }
+           content:
+             application/json:
+               schema: { $ref: '#/components/schemas/ServiceVersion' }
+@@ -538,16 +582,20 @@
+     patch:
+       tags: [versions]
+       operationId: updateServiceVersion
+-      summary: Update release notes or tags
++      summary: Update release notes or tags, or archive (withdraw) a version
+       x-roles: [user]
++      parameters:
++        - $ref: '#/components/parameters/IfMatch'
+       requestBody:
+         required: true
+         content:
+           application/json:
+-            schema: { $ref: '#/components/schemas/ServiceVersionPut' }
++            schema: { $ref: '#/components/schemas/ServiceVersionUpdate' }
+       responses:
+         '200':
+           description: Updated
++          headers:
++            ETag: { $ref: '#/components/headers/ETag' }
+           content:
+             application/json:
+               schema: { $ref: '#/components/schemas/ServiceVersion' }
+@@ -555,7 +603,9 @@
+         '401': { $ref: '#/components/responses/Unauthorized' }
+         '403': { $ref: '#/components/responses/Forbidden' }
+         '404': { $ref: '#/components/responses/NotFound' }
++        '412': { $ref: '#/components/responses/PreconditionFailed' }
+         '422': { $ref: '#/components/responses/Unprocessable' }
++        '428': { $ref: '#/components/responses/PreconditionRequired' }
+ 
+   /service-versions/{serviceVersionId}/stage-events:
+     parameters:
+@@ -631,9 +681,15 @@
+       tags: [dependencies]
+       operationId: listDependencies
+       summary: Direct dependencies of a version, with the exact version of each
+-      description: Used for the tree view. Expand a node by calling this on the child service version, or the package dependencies endpoint.
++      description: Used for the tree view. Expand a service version node by calling this on the child service version, and a package node by calling it on the same service version with `parentPackageId`.
+       x-roles: [viewer, user]
+       parameters:
++        - name: parentPackageId
++          in: query
++          description: |
++            Expand a package node: return the dependencies of this package as recorded for this service version
++            (the children of that tree node). `source` and `q` apply. 404 if the package is not part of this version's dependency tree.
++          schema: { $ref: '#/components/schemas/Id' }
+         - name: source
+           in: query
+           schema: { type: string, enum: [manual, sbom] }
+@@ -705,6 +761,39 @@
+         '404': { $ref: '#/components/responses/NotFound' }
+         '409': { $ref: '#/components/responses/Conflict' }
+ 
++  /service-versions/{serviceVersionId}/dependents:
++    parameters:
++      - $ref: '#/components/parameters/ServiceVersionId'
++    get:
++      tags: [dependencies]
++      operationId: listServiceVersionDependents
++      summary: Which service versions depend on this one (impact analysis between services)
++      x-roles: [viewer, user]
++      parameters:
++        - name: transitive
++          in: query
++          description: Include service versions that depend on this one through other dependencies.
++          schema: { type: boolean, default: true }
++        - name: projectId
++          in: query
++          schema: { $ref: '#/components/schemas/Id' }
++        - name: stageId
++          in: query
++          description: Only service versions that were released to this stage.
++          schema: { $ref: '#/components/schemas/Id' }
++        - $ref: '#/components/parameters/IncludeArchived'
++        - $ref: '#/components/parameters/Limit'
++        - $ref: '#/components/parameters/Cursor'
++      responses:
++        '200':
++          description: A page of dependent service versions
++          content:
++            application/json:
++              schema: { $ref: '#/components/schemas/DependentPage' }
++        '400': { $ref: '#/components/responses/BadRequest' }
++        '401': { $ref: '#/components/responses/Unauthorized' }
++        '404': { $ref: '#/components/responses/NotFound' }
++
+   /service-versions/{serviceVersionId}/dependency-graph:
+     parameters:
+       - $ref: '#/components/parameters/ServiceVersionId'
+@@ -877,6 +966,8 @@
+       responses:
+         '200':
+           description: The package
++          headers:
++            ETag: { $ref: '#/components/headers/ETag' }
+           content:
+             application/json:
+               schema: { $ref: '#/components/schemas/Package' }
+@@ -887,6 +978,8 @@
+       operationId: updatePackageTags
+       summary: Set tags on a package, for example a link to its license or source files
+       x-roles: [user]
++      parameters:
++        - $ref: '#/components/parameters/IfMatch'
+       requestBody:
+         required: true
+         content:
+@@ -901,6 +994,8 @@
+       responses:
+         '200':
+           description: Updated
++          headers:
++            ETag: { $ref: '#/components/headers/ETag' }
+           content:
+             application/json:
+               schema: { $ref: '#/components/schemas/Package' }
+@@ -908,7 +1003,9 @@
+         '401': { $ref: '#/components/responses/Unauthorized' }
+         '403': { $ref: '#/components/responses/Forbidden' }
+         '404': { $ref: '#/components/responses/NotFound' }
++        '412': { $ref: '#/components/responses/PreconditionFailed' }
+         '422': { $ref: '#/components/responses/Unprocessable' }
++        '428': { $ref: '#/components/responses/PreconditionRequired' }
+ 
+   /packages/{packageId}/dependents:
+     parameters:
+@@ -919,6 +1016,7 @@
+       summary: Which service versions contain this package, and where and when they shipped
+       x-roles: [viewer, user]
+       parameters:
++        - $ref: '#/components/parameters/IncludeArchived'
+         - name: transitive
+           in: query
+           description: Include service versions that contain the package through other dependencies.
+@@ -973,6 +1071,19 @@
+         - name: state
+           in: query
+           schema: { $ref: '#/components/schemas/StageState' }
++        - name: version
++          in: query
++          description: Exact version string.
++          schema: { $ref: '#/components/schemas/VersionString' }
++        - name: late
++          in: query
++          description: '`true` only late entries, `false` only entries that are not late.'
++          schema: { type: boolean }
++        - name: q
++          in: query
++          description: Case-insensitive substring match on service name, project name, version or stage name.
++          schema: { type: string, maxLength: 100 }
++        - $ref: '#/components/parameters/IncludeArchived'
+         - name: sort
+           in: query
+           schema:
+@@ -991,6 +1102,54 @@
+         '401': { $ref: '#/components/responses/Unauthorized' }
+         '422': { $ref: '#/components/responses/Unprocessable' }
+ 
++  /labels:
++    get:
++      tags: [metadata]
++      operationId: listLabels
++      summary: Labels in use on projects of this tenant, for autocomplete
++      x-roles: [viewer, user]
++      parameters:
++        - name: q
++          in: query
++          description: Case-insensitive prefix match.
++          schema: { type: string, maxLength: 63 }
++        - $ref: '#/components/parameters/Limit'
++        - $ref: '#/components/parameters/Cursor'
++      responses:
++        '200':
++          description: A page of labels in alphabetical order, with the number of projects that carry each
++          content:
++            application/json:
++              schema: { $ref: '#/components/schemas/LabelPage' }
++        '400': { $ref: '#/components/responses/BadRequest' }
++        '401': { $ref: '#/components/responses/Unauthorized' }
++
++  /tag-keys:
++    get:
++      tags: [metadata]
++      operationId: listTagKeys
++      summary: Tag keys in use in this tenant, for autocomplete
++      x-roles: [viewer, user]
++      parameters:
++        - name: scope
++          in: query
++          description: Where the tags are set. Without it, all three.
++          schema: { type: string, enum: [services, serviceVersions, packages] }
++        - name: q
++          in: query
++          description: Case-insensitive prefix match.
++          schema: { type: string, maxLength: 63 }
++        - $ref: '#/components/parameters/Limit'
++        - $ref: '#/components/parameters/Cursor'
++      responses:
++        '200':
++          description: A page of tag keys in alphabetical order, with the number of resources that carry each
++          content:
++            application/json:
++              schema: { $ref: '#/components/schemas/TagKeyPage' }
++        '400': { $ref: '#/components/responses/BadRequest' }
++        '401': { $ref: '#/components/responses/Unauthorized' }
++
+   /me/api-keys:
+     get:
+       tags: [api-keys]
+@@ -1074,8 +1233,28 @@
+     Location:
+       description: URL of the created or accepted resource
+       schema: { type: string }
++    ETag:
++      description: Opaque version of the resource. Send it in `If-Match` when you update it.
++      schema: { type: string, maxLength: 128 }
+ 
+   parameters:
++    IfMatch:
++      name: If-Match
++      in: header
++      required: true
++      description: The `ETag` of the resource as you read it. A stale value is 412, a missing one is 428.
++      schema: { type: string, maxLength: 128 }
++    IfMatchOptional:
++      name: If-Match
++      in: header
++      required: false
++      description: The `ETag` of the resource as you read it. When sent, a stale value is 412.
++      schema: { type: string, maxLength: 128 }
++    IncludeArchived:
++      name: includeArchived
++      in: query
++      description: Include archived service versions. They are left out by default.
++      schema: { type: boolean, default: false }
+     Limit:
+       name: limit
+       in: query
+@@ -1163,6 +1342,16 @@
+       content:
+         application/problem+json:
+           schema: { $ref: '#/components/schemas/Problem' }
++    PreconditionFailed:
++      description: '`If-Match` does not match the current `ETag`: someone changed the resource. Read it again and retry.'
++      content:
++        application/problem+json:
++          schema: { $ref: '#/components/schemas/Problem' }
++    PreconditionRequired:
++      description: '`If-Match` is required for this update.'
++      content:
++        application/problem+json:
++          schema: { $ref: '#/components/schemas/Problem' }
+     Unprocessable:
+       description: Valid JSON that breaks a rule. Lists every field problem.
+       content:
+@@ -1542,7 +1731,7 @@
+     ServiceVersion:
+       type: object
+       additionalProperties: false
+-      required: [id, serviceId, projectId, version, tags, stages, audit]
++      required: [id, serviceId, projectId, version, tags, stages, archived, audit]
+       properties:
+         id: { $ref: '#/components/schemas/Id' }
+         serviceId: { $ref: '#/components/schemas/Id' }
+@@ -1556,6 +1745,9 @@
+           description: Current status per active stage, in stage order.
+           items: { $ref: '#/components/schemas/StageStatus' }
+         currentSbomId: { $ref: '#/components/schemas/Id' }
++        archived:
++          type: boolean
++          description: A withdrawn version, for example one released by mistake. Its history, SBOMs and dependencies stay.
+         audit: { $ref: '#/components/schemas/Audit' }
+     ServiceVersionPut:
+       type: object
+@@ -1563,6 +1755,14 @@
+       properties:
+         releaseNotes: { $ref: '#/components/schemas/Markdown' }
+         tags: { $ref: '#/components/schemas/Tags' }
++    ServiceVersionUpdate:
++      type: object
++      additionalProperties: false
++      minProperties: 1
++      properties:
++        releaseNotes: { $ref: '#/components/schemas/Markdown' }
++        tags: { $ref: '#/components/schemas/Tags' }
++        archived: { type: boolean }
+     ServiceVersionPage:
+       type: object
+       additionalProperties: false
+@@ -1743,7 +1943,7 @@
+         direct: { type: boolean }
+         path:
+           type: array
+-          description: For transitive dependents, one path of node labels from the service version to the package.
++          description: For transitive dependents, one path of node labels from the dependent service version to the package or service version that was asked about.
+           maxItems: 10
+           items: { type: string }
+         stages:
+@@ -1789,6 +1989,37 @@
+           items: { $ref: '#/components/schemas/ScheduleEntry' }
+         nextCursor: { type: string }
+ 
++    LabelPage:
++      type: object
++      additionalProperties: false
++      required: [items]
++      properties:
++        items:
++          type: array
++          items:
++            type: object
++            additionalProperties: false
++            required: [label, count]
++            properties:
++              label: { $ref: '#/components/schemas/Label' }
++              count: { type: integer, minimum: 1 }
++        nextCursor: { type: string }
++    TagKeyPage:
++      type: object
++      additionalProperties: false
++      required: [items]
++      properties:
++        items:
++          type: array
++          items:
++            type: object
++            additionalProperties: false
++            required: [key, count]
++            properties:
++              key: { type: string, pattern: '^[a-z0-9][a-z0-9._/-]{0,62}$' }
++              count: { type: integer, minimum: 1 }
++        nextCursor: { type: string }
++
+     ApiKey:
+       type: object
+       additionalProperties: false
