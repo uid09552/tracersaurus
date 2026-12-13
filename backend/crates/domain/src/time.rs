@@ -100,7 +100,11 @@ pub fn days_between(from: &str, to: &str) -> Option<i64> {
         if !crate::stage_state::is_date(text) {
             return None;
         }
-        let (y, m, d) = (text[0..4].parse().ok()?, text[5..7].parse().ok()?, text[8..10].parse().ok()?);
+        let (y, m, d) = (
+            text[0..4].parse().ok()?,
+            text[5..7].parse().ok()?,
+            text[8..10].parse().ok()?,
+        );
         Some(days_from_civil(y, m, d))
     };
     Some(days(to)? - days(from)?)
