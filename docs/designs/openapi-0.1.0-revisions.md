@@ -23,6 +23,25 @@ The gaps come from the traceability check of the draft against the README featur
 * **Labels exist only on projects**, so `GET /labels` lists project labels. Tags exist on services, versions and packages, hence `scope`.
 * **The role of every new operation is `viewer, user`** (reads). Updates keep `user`. The generated role matrix picks them up from `x-roles`.
 
+## Added after the Goldfish review (see [the review report](openapi-0.1.0-revisions.review.md))
+
+* **ETag**: a strong, quoted, opaque validator bound to the tenant and the resource, over the editable fields only (a stage event or an SBOM upload does not change it). `If-Match: *` and weak values are 400. Order of checks: role, then the resource (unknown or foreign is always 404), then 428, then 412, then the body. The creating `201` also returns the `ETag`. Cursors are signed and bound to the tenant and the query.
+* **Dependents**: defined (closure, once each, shortest path, order), capped (depth 10, 10000 nodes) with `truncated` on the page; `archivedHidden` counts what the archived default leaves out, so impact analysis never omits a version silently. A filter ID that is not visible gives an empty page, never a different error.
+* **Archived versions**: `latestVersion` is the newest non-archived version; `ServiceVersionRef` and `ScheduleEntry` carry `archived`; the staging board and the schedule take `includeArchived`; stage events, SBOM uploads and dependency changes on an archived version are 409; `archived: false` restores, audited. The pipeline `PUT` on an archived version is 409 with the problem type `version-archived`.
+* **Schedule**: `late` is defined (UTC) and required; `q` is a literal match with at least two characters; 400 and 422 are told apart.
+* **Contract hygiene**: `429` on every operation, `400` on every list with query parameters, named schemas for the label and tag-key pages, an example for the new reads.
+
+## For the product owner, before 0.1.0 is frozen (not in the diff)
+
+1. **Work-item links** (feature and bug links to Jira or TFS, link-only) have no field. The brief puts them in a later phase. If they stay out of 0.1.0, a `workItems` array later is an additive change, but `additionalProperties: false` makes it a new minor version. Decide: in 0.1.0 or not.
+2. **Tenant-wide service lookup** (by name, tag or purl) does not exist; `listServices` is per project. Add `GET /services`?
+3. **Lookup of a version by service and version string** is served by `PUT /services/{id}/versions/{version}` only. Add a `GET` on that path (returns the same `ServiceVersion` and `ETag`)? Pipelines and the "where did 1.2 ship" question need it.
+4. **Schedule range**: `from` and `to` apply to the planned date or the actual date, whichever the entry has. Should there be separate filters?
+5. **Archiving projects and services** (`archived` exists, lists have no filter except stages): add `includeArchived` to `listProjects` and `listServices` in the same pass?
+6. **Pipelines and archived versions**: a re-run of a rolled-back build gets a permanent 409. Intended?
+7. **If-Match on stage rules and package tags**: kept (stage rules are a whole-set `PUT`, so a stale write drops others' changes). Drop for package tags if the UI does not need it.
+8. **Requirements**: archiving, ETag and the new reads need requirement IDs and Given/When/Then scenarios (protected path), proposed with the implementing tasks.
+
 ## Not in this diff (follow-ups when implementing)
 
 * Requirements and scenarios (`docs/requirements/`, a protected path) for ETag, archiving and the new reads: proposed with the tasks that implement them (T2.x to T4.x), each needing approval.
@@ -32,4 +51,4 @@ The gaps come from the traceability check of the draft against the README featur
 
 ## Checks run
 
-The patched file parses, has 41 operations, every operation has `x-roles`, and every `$ref` resolves. Spectral and `oasdiff` are not available in this sandbox (T1.7 adds them to CI).
+The contract has 38 operations before and 41 after (`listServiceVersionDependents`, `listLabels`, `listTagKeys`). The patched file parses, every operation has `x-roles` and a `429`, and every `$ref` resolves. Spectral and `oasdiff` are not available in this sandbox (T1.7 adds them to CI).
