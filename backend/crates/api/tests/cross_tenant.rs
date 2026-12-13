@@ -88,6 +88,9 @@ fn fixtures() -> Vec<(&'static str, Fixture)> {
         ("getPackage", Pending("T8.1")),
         ("searchPackages", Pending("T8.1")),
         ("listPackageDependents", Pending("T8.2")),
+        ("listServiceVersionDependents", Pending("T6.3")),
+        ("listLabels", Pending("T2.2")),
+        ("listTagKeys", Pending("T8.1")),
         ("updatePackageTags", Pending("T8.3")),
     ]
 }
