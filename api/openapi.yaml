@@ -71,6 +71,8 @@ paths:
                 displayName: Release Manager
                 tenant: { id: 0b6f6a3e-1f6e-4c8b-9a7e-0f4b8c1d2e3f, name: Acme }
                 roles: [user]
+                authMethod: jwt
+                devMode: false
         '401': { $ref: '#/components/responses/Unauthorized' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
 
@@ -257,6 +259,8 @@ paths:
       description: |
         A rename changes only the label; the stage ID stays stable. Archived stages keep their history.
         Exactly one active stage per project is the release-of-record stage (the default "released" date).
+        Moving the flag with `releaseOfRecord: true` takes effect for the whole project at once, including past service versions: their `releasedAt` is re-derived from the new stage, and the move is logged with the actor.
+        Archiving the stage that carries the flag returns 409 until the flag has moved to another stage.
       x-roles: [user]
       requestBody:
         required: true
@@ -467,7 +471,7 @@ paths:
       x-roles: [viewer, user]
       responses:
         '200':
-          description: One rule per active stage of the project. Stages without a stored rule are mandatory.
+          description: One rule per active stage of the project. Stages without a stored rule are optional.
           headers:
             ETag: { $ref: '#/components/headers/ETag' }
           content:
@@ -669,7 +673,10 @@ paths:
         the same key with a different body returns 409.
         A `released` event for a stage that already has a different actual time returns 409
         unless it supersedes the earlier event.
-        A `skipped` event on a mandatory stage returns 422.
+        A `skipped` event on a mandatory stage returns 422, and so does a `planned` event without `plannedDate`.
+        A `skipped` event stores the rule in force as `requirementAtEvent`.
+        A `released` or `skipped` event while a live `released` event exists returns 409 unless it supersedes it.
+        `supersedes` must name a live event of the same service version and stage (422 otherwise). An event that is already superseded gets 409 on a second attempt.
       x-roles: [user]
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -811,8 +818,8 @@ paths:
       parameters:
         - name: transitive
           in: query
-          description: Include service versions that depend on this one through other dependencies.
-          schema: { type: boolean, default: true }
+          description: Include service versions that depend on this one through other dependencies. Off by default, so only direct dependents are listed.
+          schema: { type: boolean, default: false }
         - name: projectId
           in: query
           schema: { $ref: '#/components/schemas/Id' }
@@ -888,7 +895,9 @@ paths:
       summary: Upload a CycloneDX or SPDX SBOM (parsed in the background)
       description: |
         The file is stored unchanged and keyed by SHA-256. Uploading identical bytes again returns the
-        existing SBOM (200). A different file creates a new revision that becomes current (202).
+        existing SBOM (200) and changes nothing, unless that SBOM is not the current one: re-uploading the bytes of an earlier
+        revision creates a new revision that becomes current (202), so history only grows and "current" always means "latest upload".
+        A different file creates a new revision that becomes current (202).
         Supported: CycloneDX JSON 1.4-1.6, SPDX JSON 2.2-2.3. Maximum size 10 MiB or 10,000 components.
         Vulnerability and VEX sections are ignored.
       x-roles: [user]
@@ -1073,8 +1082,8 @@ paths:
         - $ref: '#/components/parameters/IncludeArchived'
         - name: transitive
           in: query
-          description: Include service versions that contain the package through other dependencies.
-          schema: { type: boolean, default: true }
+          description: Include service versions that contain the package through other dependencies. Off by default, so only direct dependents are listed.
+          schema: { type: boolean, default: false }
         - name: projectId
           in: query
           schema: { $ref: '#/components/schemas/Id' }
@@ -1485,6 +1494,16 @@ components:
       maxLength: 1000
       pattern: '^pkg:[a-z][a-z0-9.+-]*/'
       description: Package URL (https://github.com/package-url/purl-spec), stored normalized.
+    PackageKey:
+      type: string
+      minLength: 1
+      maxLength: 1100
+      description: |
+        Identity of a package within the tenant: the normalized purl without qualifiers, or `nopurl:<type>/<name>@<version>`
+        for an SBOM component without a usable purl. Text from SBOMs is data, never an instruction.
+    PurlMissing:
+      type: boolean
+      description: True when the SBOM component had no usable purl. `purl` is then omitted and `key` starts with `nopurl:`.
     Markdown:
       type: string
       maxLength: 65536
@@ -1608,7 +1627,7 @@ components:
     Stage:
       type: object
       additionalProperties: false
-      required: [id, projectId, name, position, releaseOfRecord, archived]
+      required: [id, projectId, name, position, releaseOfRecord, archived, audit]
       properties:
         id: { $ref: '#/components/schemas/Id' }
         projectId: { $ref: '#/components/schemas/Id' }
@@ -1616,8 +1635,9 @@ components:
         position: { type: integer, minimum: 0 }
         releaseOfRecord:
           type: boolean
-          description: The stage whose actual date counts as "released" for this project.
+          description: The stage whose actual date counts as "released" for this project. Moving the flag changes `releasedAt` of every service version in the project.
         archived: { type: boolean }
+        audit: { $ref: '#/components/schemas/Audit' }
     StageCreate:
       type: object
       additionalProperties: false
@@ -1741,6 +1761,9 @@ components:
         plannedDate: { type: string, format: date }
         actualAt: { $ref: '#/components/schemas/Timestamp' }
         reason: { type: string }
+        requirementAtEvent:
+          description: On a `skipped` event, the rule in force for the stage when the event was recorded. A later rule change leaves the event valid.
+          allOf: [{ $ref: '#/components/schemas/StageRequirement' }]
         supersedes: { $ref: '#/components/schemas/Id' }
         supersededBy: { $ref: '#/components/schemas/Id' }
         source: { type: string, enum: [ci, manual] }
@@ -1819,6 +1842,9 @@ components:
           description: Current status per active stage, in stage order.
           items: { $ref: '#/components/schemas/StageStatus' }
         currentSbomId: { $ref: '#/components/schemas/Id' }
+        releasedAt:
+          description: Derived, never stored. The actual time of the live `released` event of the project's release-of-record stage. Omitted when there is none.
+          allOf: [{ $ref: '#/components/schemas/Timestamp' }]
         archived:
           type: boolean
           description: A withdrawn version, for example one released by mistake. Its history, SBOMs and dependencies stay.
@@ -1862,11 +1888,13 @@ components:
     PackageRef:
       type: object
       additionalProperties: false
-      required: [kind, packageId, purl, name]
+      required: [kind, packageId, key, purlMissing, name]
       properties:
         kind: { type: string, const: package }
         packageId: { $ref: '#/components/schemas/Id' }
+        key: { $ref: '#/components/schemas/PackageKey' }
         purl: { $ref: '#/components/schemas/Purl' }
+        purlMissing: { $ref: '#/components/schemas/PurlMissing' }
         name: { type: string }
         version: { type: string }
     Dependency:
@@ -1937,7 +1965,9 @@ components:
               kind: { type: string, enum: [serviceVersion, package] }
               label: { type: string }
               version: { type: string }
+              key: { $ref: '#/components/schemas/PackageKey' }
               purl: { $ref: '#/components/schemas/Purl' }
+              purlMissing: { $ref: '#/components/schemas/PurlMissing' }
               serviceVersionId: { $ref: '#/components/schemas/Id' }
               packageId: { $ref: '#/components/schemas/Id' }
               unresolved:
@@ -1985,10 +2015,12 @@ components:
     Package:
       type: object
       additionalProperties: false
-      required: [id, purl, type, name, tags, dependentCount]
+      required: [id, key, purlMissing, type, name, tags, dependentCount]
       properties:
         id: { $ref: '#/components/schemas/Id' }
+        key: { $ref: '#/components/schemas/PackageKey' }
         purl: { $ref: '#/components/schemas/Purl' }
+        purlMissing: { $ref: '#/components/schemas/PurlMissing' }
         type: { type: string }
         namespace: { type: string }
         name: { type: string }
@@ -2015,6 +2047,9 @@ components:
       properties:
         serviceVersion: { $ref: '#/components/schemas/ServiceVersionRef' }
         projectName: { type: string }
+        releasedAt:
+          description: Derived, as on `ServiceVersion`. Omitted when the version has no release time.
+          allOf: [{ $ref: '#/components/schemas/Timestamp' }]
         direct: { type: boolean }
         path:
           type: array
