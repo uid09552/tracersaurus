@@ -1,0 +1,50 @@
+# T1.7: lint the API contract and detect breaking changes.
+# A breaking change fails unless a person added the `api-breaking-approved` label.
+name: openapi
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+    paths:
+      - api/**
+      - .github/openapi/**
+      - .github/scripts/openapi-*
+      - .github/workflows/openapi.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: openapi-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  openapi:
+    name: lint and breaking changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Go ships on the runner image; the script pins the oasdiff version.
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+
+      - name: Test the checks
+        run: .github/scripts/openapi-breaking.test.sh
+
+      - name: Spectral
+        run: .github/scripts/openapi-lint.sh
+
+      - name: Breaking changes against the base branch
+        env:
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          LABELS_JSON: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+        run: |
+          set -euo pipefail
+          git show "origin/${BASE_REF}:api/openapi.yaml" > "$RUNNER_TEMP/base.yaml"
+          labels="$(jq -r '.[]' <<<"$LABELS_JSON")"
+          .github/scripts/openapi-breaking.sh "$RUNNER_TEMP/base.yaml" api/openapi.yaml "$labels"
