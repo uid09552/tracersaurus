@@ -17,6 +17,7 @@ use axum::{
 use serde::{Deserialize, Serialize};
 use tracersaurus_application::{
     auth::AuthContext,
+    stage_events::{StageEventError, StageEvents},
     versions::{
         VersionError, VersionItem, VersionPatch, VersionPut, VersionQuery, VersionSort, Versions,
     },
@@ -26,7 +27,7 @@ use utoipa::ToSchema;
 
 use crate::{
     ApiError, Cursor, FieldError, Page, QuerySpec, Secured,
-    projects::{Audit, audit_of, parse},
+    projects::{Audit, audit_of, parse, time},
     services::a_string,
 };
 
@@ -40,12 +41,12 @@ const READ: &[Role] = &[Role::Viewer, Role::User];
 const WRITE: &[Role] = &[Role::User];
 
 /// The four version routes, wired to `versions`.
-pub fn routes(versions: Arc<Versions>) -> Secured {
+pub fn routes(versions: Arc<Versions>, events: Arc<StageEvents>) -> Secured {
     let (for_list, for_put, for_get, for_update) = (
-        versions.clone(),
-        versions.clone(),
-        versions.clone(),
-        versions,
+        (versions.clone(), events.clone()),
+        (versions.clone(), events.clone()),
+        (versions.clone(), events.clone()),
+        (versions, events),
     );
     Secured::new()
         .route(
@@ -55,8 +56,8 @@ pub fn routes(versions: Arc<Versions>) -> Secured {
             move |Extension(context): Extension<AuthContext>,
                   Path(service): Path<String>,
                   uri: Uri| {
-                let versions = for_list.clone();
-                async move { list_versions(&versions, &context, &service, &uri).await }
+                let (versions, events) = for_list.clone();
+                async move { list_versions(&versions, &events, &context, &service, &uri).await }
             },
         )
         .route(
@@ -67,9 +68,10 @@ pub fn routes(versions: Arc<Versions>) -> Secured {
                   Path((service, version)): Path<(String, String)>,
                   headers: HeaderMap,
                   body: Bytes| {
-                let versions = for_put.clone();
+                let (versions, events) = for_put.clone();
                 async move {
-                    put_version(&versions, &context, &service, &version, &headers, &body).await
+                    put_version(&versions, &events, &context, &service, &version, &headers, &body)
+                        .await
                 }
             },
         )
@@ -78,8 +80,8 @@ pub fn routes(versions: Arc<Versions>) -> Secured {
             "/service-versions/{serviceVersionId}",
             READ,
             move |Extension(context): Extension<AuthContext>, Path(id): Path<String>| {
-                let versions = for_get.clone();
-                async move { get_version(&versions, &context, &id).await }
+                let (versions, events) = for_get.clone();
+                async move { get_version(&versions, &events, &context, &id).await }
             },
         )
         .route(
@@ -90,14 +92,13 @@ pub fn routes(versions: Arc<Versions>) -> Secured {
                   Path(id): Path<String>,
                   headers: HeaderMap,
                   body: Bytes| {
-                let versions = for_update.clone();
-                async move { update_version(&versions, &context, &id, &headers, &body).await }
+                let (versions, events) = for_update.clone();
+                async move { update_version(&versions, &events, &context, &id, &headers, &body).await }
             },
         )
 }
 
-/// The status of a version at one stage. Stage events arrive with T4.2; until
-/// then no version has any, so `stages` is empty.
+/// The status of a version at one stage, derived from its stage events.
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct StageStatusView {
@@ -131,7 +132,7 @@ pub(crate) struct VersionView {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     current_sbom_id: Option<String>,
-    /// Derived from the release-of-record stage event (T4.2); absent until then.
+    /// The actual time of the live release at the release-of-record stage; absent until then.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false, schema_with = a_string)]
     released_at: Option<String>,
@@ -139,8 +140,21 @@ pub(crate) struct VersionView {
     audit: Audit,
 }
 
-fn view(version: &VersionItem) -> VersionView {
-    VersionView {
+/// The version with its derived status per stage and its release time.
+async fn view(
+    events: &StageEvents,
+    context: &AuthContext,
+    version: &VersionItem,
+) -> Result<VersionView, ApiError> {
+    let (stages, released_at) =
+        events
+            .status(context, &version.id)
+            .await
+            .map_err(|error| match error {
+                StageEventError::NotFound => ApiError::not_found(),
+                _ => ApiError::from_status(StatusCode::SERVICE_UNAVAILABLE),
+            })?;
+    Ok(VersionView {
         id: version.id.clone(),
         service_id: version.service_id.clone(),
         service_name: Some(version.service_name.clone()),
@@ -148,12 +162,22 @@ fn view(version: &VersionItem) -> VersionView {
         version: version.version.clone(),
         release_notes: version.release_notes.clone(),
         tags: version.tags.clone(),
-        stages: Vec::new(),
+        stages: stages
+            .into_iter()
+            .map(|s| StageStatusView {
+                stage_id: s.stage_id,
+                stage_name: s.stage_name,
+                requirement: s.requirement.as_str().to_owned(),
+                state: s.state.as_str().to_owned(),
+                planned_date: s.planned_date,
+                actual_at: s.actual_at.map(time),
+            })
+            .collect(),
         current_sbom_id: None,
-        released_at: None,
+        released_at: released_at.map(time),
         archived: version.archived,
         audit: audit_of(version.created_at, &version.created_by, version.updated_at),
-    }
+    })
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -218,12 +242,17 @@ fn query_problem(error: VersionError) -> ApiError {
     }
 }
 
-fn with_etag(status: StatusCode, version: &VersionItem) -> Response {
-    let mut response = (status, Json(view(version))).into_response();
+async fn with_etag(
+    events: &StageEvents,
+    context: &AuthContext,
+    status: StatusCode,
+    version: &VersionItem,
+) -> Result<Response, ApiError> {
+    let mut response = (status, Json(view(events, context, version).await?)).into_response();
     if let Ok(value) = HeaderValue::from_str(&version.etag()) {
         response.headers_mut().insert(header::ETAG, value);
     }
-    response
+    Ok(response)
 }
 
 fn if_match(headers: &HeaderMap) -> Option<&str> {
@@ -257,6 +286,7 @@ fn if_match(headers: &HeaderMap) -> Option<&str> {
 )]
 async fn put_version(
     versions: &Versions,
+    events: &StageEvents,
     context: &AuthContext,
     service: &str,
     version: &str,
@@ -278,9 +308,9 @@ async fn put_version(
         .await
         .map_err(problem)?;
     if !created {
-        return Ok(with_etag(StatusCode::OK, &item));
+        return with_etag(events, context, StatusCode::OK, &item).await;
     }
-    let mut response = with_etag(StatusCode::CREATED, &item);
+    let mut response = with_etag(events, context, StatusCode::CREATED, &item).await?;
     if let Ok(value) = HeaderValue::from_str(&format!("/api/v1/service-versions/{}", item.id)) {
         response.headers_mut().insert(header::LOCATION, value);
     }
@@ -302,11 +332,12 @@ async fn put_version(
 )]
 async fn get_version(
     versions: &Versions,
+    events: &StageEvents,
     context: &AuthContext,
     id: &str,
 ) -> Result<Response, ApiError> {
     let version = versions.get(context, id).await.map_err(problem)?;
-    Ok(with_etag(StatusCode::OK, &version))
+    with_etag(events, context, StatusCode::OK, &version).await
 }
 
 /// `PATCH /service-versions/{serviceVersionId}`: release notes, tags, archive or restore.
@@ -330,6 +361,7 @@ async fn get_version(
 )]
 async fn update_version(
     versions: &Versions,
+    events: &StageEvents,
     context: &AuthContext,
     id: &str,
     headers: &HeaderMap,
@@ -345,7 +377,7 @@ async fn update_version(
         .update(context, id, if_match(headers), patch)
         .await
         .map_err(problem)?;
-    Ok(with_etag(StatusCode::OK, &version))
+    with_etag(events, context, StatusCode::OK, &version).await
 }
 
 /// `GET /services/{serviceId}/versions`: sorted by creation time or by the version order; paged.
@@ -364,6 +396,7 @@ async fn update_version(
 )]
 async fn list_versions(
     versions: &Versions,
+    events: &StageEvents,
     context: &AuthContext,
     service: &str,
     uri: &Uri,
@@ -414,8 +447,12 @@ async fn list_versions(
     let page = Page::from_rows(rows, parsed.limit, |v| {
         Cursor::new(vec![sort.clone(), v.sort_key(field), v.id.clone()])
     });
+    let mut items = Vec::with_capacity(page.items.len());
+    for version in &page.items {
+        items.push(view(events, context, version).await?);
+    }
     Ok(Json(VersionPage {
-        items: page.items.iter().map(view).collect(),
+        items,
         next_cursor: page.next_cursor,
     }))
 }

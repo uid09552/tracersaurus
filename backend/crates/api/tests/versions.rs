@@ -13,14 +13,15 @@ use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use tower::ServiceExt;
 use tracersaurus_api::{
-    Authentication, Limits, Metrics, project_routes, router_observed, service_routes, v1,
-    version_routes,
+    Authentication, Limits, Metrics, project_routes, router_observed, service_routes,
+    stage_event_routes, v1, version_routes,
 };
 use tracersaurus_application::{
     auth::{AuthContext, AuthMethod},
     ports::{AuditEvent, AuditLog, FixedClock, Readiness},
     projects::Projects,
     services::Services,
+    stage_events::StageEvents,
     testing::InMemoryProjects,
     versions::Versions,
 };
@@ -49,6 +50,7 @@ struct World {
     projects: Arc<Projects>,
     services: Arc<Services>,
     versions: Arc<Versions>,
+    events: Arc<StageEvents>,
 }
 
 fn world() -> World {
@@ -59,7 +61,8 @@ fn world() -> World {
     World {
         projects: Arc::new(Projects::new(store.clone(), clock.clone(), Arc::new(Quiet))),
         services: Arc::new(Services::new(store.clone(), clock.clone(), Arc::new(Quiet))),
-        versions: Arc::new(Versions::new(store, clock, Arc::new(Quiet))),
+        versions: Arc::new(Versions::new(store.clone(), clock.clone(), Arc::new(Quiet))),
+        events: Arc::new(StageEvents::new(store, clock, Arc::new(Quiet))),
     }
 }
 
@@ -80,7 +83,8 @@ fn app(w: &World, tenant: &str, role: Role) -> Router {
             Authentication::Dev(Box::new(context)),
             project_routes(w.projects.clone())
                 .merge(service_routes(w.services.clone()))
-                .merge(version_routes(w.versions.clone())),
+                .merge(version_routes(w.versions.clone(), w.events.clone()))
+                .merge(stage_event_routes(w.events.clone())),
         ),
         Arc::new(Metrics::new()),
     )

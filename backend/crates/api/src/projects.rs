@@ -135,6 +135,15 @@ pub(crate) fn time(at: SystemTime) -> String {
     rfc3339(at)
 }
 
+/// Who did it, as the API shows it.
+pub(crate) fn actor_of(actor: &tracersaurus_application::projects::Actor) -> Actor {
+    Actor {
+        kind: actor.kind.as_str(),
+        id: actor.id.clone(),
+        display_name: actor.display_name.clone(),
+    }
+}
+
 /// The audit block of any resource: who made it and when, and the last update.
 pub(crate) fn audit_of(
     created_at: SystemTime,
