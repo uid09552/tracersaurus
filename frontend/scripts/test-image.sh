@@ -100,8 +100,8 @@ has / '^cache-control: no-cache' "index.html is revalidated"
 has /projects/42/services '^content-type: text/html' "deep links fall back to index.html"
 main_js="$(curl -fsS "$base/" | grep -Eo 'main-[A-Z0-9]{8}\.js' | head -n1)"
 has "/$main_js" '^cache-control: .*immutable' "hashed assets are cached as immutable"
-font="$(curl -fsS "$base/$(curl -fsS "$base/" | grep -Eo 'styles-[A-Z0-9]{8}\.css' | head -n1)" | grep -Eo 'media/[^")]+\.woff2' | head -n1)"
-has "/$font" '^cache-control: .*immutable' "hashed fonts are cached as immutable"
+styles_css="$(curl -fsS "$base/" | grep -Eo 'styles-[A-Z0-9]{8}\.css' | head -n1)"
+has "/$styles_css" '^cache-control: .*immutable' "hashed stylesheets are cached as immutable"
 status="$(curl -s -o /dev/null -w '%{http_code}' "$base/main-AAAAAAAA.js")"
 if [ "$status" = 404 ]; then pass "a missing hashed asset is 404, not index.html"; else fail "missing asset returned $status"; fi
 

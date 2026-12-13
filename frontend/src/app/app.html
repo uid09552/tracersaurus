@@ -1,7 +1,45 @@
-<mat-toolbar color="primary">
-  <span>Tracersaurus</span>
-</mat-toolbar>
+<ix-application>
+  <ix-application-header name="Tracersaurus" data-testid="app-title">
+    <ix-avatar
+      slot="ix-application-header-avatar"
+      username="Signed-in user"
+      initials="U"
+      data-testid="profile-menu"
+    >
+      <ix-dropdown-item
+        label="User Profile"
+        icon="user"
+        data-testid="menu-user-profile"
+        (click)="go('/profile')"
+      />
+      <ix-dropdown-item
+        label="Settings"
+        icon="cogwheel"
+        data-testid="menu-settings"
+        (click)="go('/settings')"
+      />
+      <ix-dropdown-item
+        label="Logout"
+        icon="log-out"
+        data-testid="menu-logout"
+        (click)="logout()"
+      />
+    </ix-avatar>
+  </ix-application-header>
 
-<main>
-  <router-outlet />
-</main>
+  <ix-menu data-testid="side-menu">
+    @for (item of nav; track item.path) {
+      <ix-menu-item
+        [label]="item.label"
+        [icon]="item.icon"
+        [active]="isActive(item.path)"
+        [attr.data-testid]="item.testId"
+        (click)="go(item.path)"
+      />
+    }
+  </ix-menu>
+
+  <ix-content>
+    <router-outlet />
+  </ix-content>
+</ix-application>

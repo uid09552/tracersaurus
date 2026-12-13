@@ -37,5 +37,6 @@ An ADR records one decision: context, options, the decision, and consequences. I
 | [0013](0013-gateway.md) | Apache APISIX gateway (l) | T0.7 | Proposed |
 | [0014](0014-test-first-tooling.md) | Test-first practice and BDD tooling (m) | T0.7 | Proposed |
 | [0015](0015-tenant-provisioning.md) | Tenant provisioning | T0.10 | Proposed |
+| [0016](0016-ui-library-siemens-ix.md) | UI library: Siemens iX instead of Angular Material | UI shell | Proposed |
 
 Thirteen topics (a) to (m) need numbers 0002 to 0014; the earlier plan's range 0002 to 0013 was one short.
