@@ -118,4 +118,75 @@ test.describe('projects', () => {
     // The dialog fades in; colors are only final after that.
     await expect.poll(() => axe(page)).toEqual([]);
   });
+
+  test('the project table sorts by a column header and keeps the sort in the URL', async ({
+    page,
+  }) => {
+    await open(page, {
+      roles: ['user'],
+      projects: [
+        { name: 'beta', labels: [] },
+        { name: 'alpha', labels: [] },
+        { name: 'gamma', labels: [] },
+      ],
+    });
+    const names = rows(page).locator('[data-testid="project-name-text"]');
+    await expect(names).toHaveText(['alpha', 'beta', 'gamma']);
+    await expect(page.locator('th', { has: byId(page, 'sort-name') })).toHaveAttribute(
+      'aria-sort',
+      'ascending',
+    );
+
+    await byId(page, 'sort-name').click();
+    await expect(names).toHaveText(['gamma', 'beta', 'alpha']);
+    await expect(page.locator('th', { has: byId(page, 'sort-name') })).toHaveAttribute(
+      'aria-sort',
+      'descending',
+    );
+    expect(page.url()).toContain('sort=-name');
+
+    await byId(page, 'sort-created').click();
+    await expect(names).toHaveText(['beta', 'alpha', 'gamma']);
+    await expect(page.locator('th', { has: byId(page, 'sort-created') })).toHaveAttribute(
+      'aria-sort',
+      'ascending',
+    );
+    await byId(page, 'sort-created').click();
+    await expect(names).toHaveText(['gamma', 'alpha', 'beta']);
+    expect(page.url()).toContain('sort=-createdAt');
+  });
+
+  test('the table shows labels and the creation date, and the filters narrow it', async ({
+    page,
+  }) => {
+    await open(page, {
+      roles: ['user'],
+      projects: [
+        { name: 'shop', labels: ['web'] },
+        { name: 'billing', labels: ['payments'] },
+      ],
+    });
+    await expect(page.locator('table[data-testid="project-table"]')).toBeVisible();
+    await expect(page.locator('th')).toContainText(['Name', 'Labels', 'Created']);
+    await expect(rows(page).first().locator('td').nth(2)).toContainText('2026');
+    await byId(page, 'label-chip-web').click();
+    await expect(rows(page)).toHaveCount(1);
+  });
+
+  test('New project opens the form again after it was closed, with the URL still on new=1', async ({
+    page,
+  }) => {
+    await open(page, { roles: ['user'], projects: [{ name: 'shop', labels: [] }] });
+    for (let i = 0; i < 2; i++) {
+      await byId(page, 'new-project').click();
+      await expect(page.locator('[data-testid="project-name"] input')).toBeVisible();
+      await page.locator('ix-modal-footer ix-button', { hasText: 'Cancel' }).first().click();
+      await expect(byId(page, 'project-dialog')).toBeHidden();
+      await page.waitForFunction(() => {
+        const modal = document.querySelector('ix-modal');
+        return !modal?.shadowRoot?.querySelector('dialog')?.open;
+      });
+    }
+    expect(page.url()).not.toContain('new=1');
+  });
 });

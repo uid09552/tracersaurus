@@ -19,12 +19,12 @@ body {
 @mixin tint {
   --tr-page: color-mix(
     in srgb,
-    var(--si-ref-color-data-deep-blue-900) 28%,
+    var(--si-ref-color-data-deep-blue-900) 55%,
     var(--si-sys-color-background-0)
   );
   --tr-raised: color-mix(
     in srgb,
-    var(--si-ref-color-data-deep-blue-900) 45%,
+    var(--si-ref-color-data-deep-blue-900) 80%,
     var(--si-sys-color-background-0)
   );
   background: var(--tr-page);

@@ -11,7 +11,15 @@ import { ApiError, FieldProblem, LabelInfo, PROJECTS_API, ProjectInfo } from '..
 import { SessionService } from '../../auth/session.service';
 import { ErrorState } from '../../states/error-state';
 import { ProjectsService } from '../../shell/projects.service';
-import { Filters, fieldErrors, parseLabels, queryFor, readQuery } from './projects.logic';
+import {
+  Filters,
+  ariaSort,
+  fieldErrors,
+  nextSort,
+  parseLabels,
+  queryFor,
+  readQuery,
+} from './projects.logic';
 
 /** The two `ix-modal` methods the page calls. */
 interface Modal {
@@ -68,36 +76,76 @@ interface Modal {
         [header]="hasFilters() ? 'No project matches' : 'No projects yet'"
       ></ix-empty-state>
     } @else {
-      <ul class="list" data-testid="project-list">
-        @for (p of items(); track p.id) {
-          <li class="row" data-testid="project-row">
-            <div>
-              <strong data-testid="project-name-text">{{ p.name }}</strong>
-              @if (p.description) {
-                <div>{{ p.description }}</div>
-              }
-              <div class="labels">
-                @for (l of p.labels; track l) {
-                  <span class="label">{{ l }}</span>
+      <table class="table" data-testid="project-table">
+        <thead>
+          <tr>
+            <th scope="col" [attr.aria-sort]="sortOf('name')">
+              <button type="button" class="sort" data-testid="sort-name" (click)="sortBy('name')">
+                Name {{ arrow('name') }}
+              </button>
+            </th>
+            <th scope="col">Labels</th>
+            <th scope="col" [attr.aria-sort]="sortOf('createdAt')">
+              <button
+                type="button"
+                class="sort"
+                data-testid="sort-created"
+                (click)="sortBy('createdAt')"
+              >
+                Created {{ arrow('createdAt') }}
+              </button>
+            </th>
+            <th scope="col" class="end">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (p of items(); track p.id) {
+            <tr data-testid="project-row">
+              <td>
+                <strong data-testid="project-name-text">{{ p.name }}</strong>
+                @if (p.description) {
+                  <div class="soft">{{ p.description }}</div>
                 }
-              </div>
-            </div>
-            <div class="actions">
-              <ix-button variant="secondary" data-testid="open-project" (click)="open(p)"
-                >Open</ix-button
-              >
-              <ix-button variant="secondary" data-testid="project-settings" (click)="settings(p)"
-                >Stages and services</ix-button
-              >
-              @if (session.canWrite()) {
-                <ix-button variant="secondary" data-testid="edit-project" (click)="openEdit(p)"
-                  >Edit</ix-button
-                >
-              }
-            </div>
-          </li>
-        }
-      </ul>
+              </td>
+              <td>
+                <div class="labels">
+                  @for (l of p.labels; track l) {
+                    <span class="label">{{ l }}</span>
+                  }
+                </div>
+              </td>
+              <td>{{ p.audit.createdAt.slice(0, 10) }}</td>
+              <td class="end">
+                <div class="actions">
+                  <ix-button
+                    variant="secondary"
+                    outline
+                    data-testid="open-project"
+                    (click)="open(p)"
+                    >Open</ix-button
+                  >
+                  <ix-button
+                    variant="secondary"
+                    outline
+                    data-testid="project-settings"
+                    (click)="settings(p)"
+                    >Stages and services</ix-button
+                  >
+                  @if (session.canWrite()) {
+                    <ix-button
+                      variant="secondary"
+                      outline
+                      data-testid="edit-project"
+                      (click)="openEdit(p)"
+                      >Edit</ix-button
+                    >
+                  }
+                </div>
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
       @if (next()) {
         <ix-button variant="secondary" data-testid="more" (click)="more()">Show more</ix-button>
       }
@@ -172,24 +220,45 @@ interface Modal {
       gap: var(--theme-space-2, 0.5rem);
       margin-bottom: var(--theme-space-4, 1rem);
     }
-    .list {
-      list-style: none;
-      padding: 0;
+    .table {
+      width: 100%;
+      border-collapse: collapse;
+      border: 1px solid var(--si-sys-color-border-3);
     }
-    .row {
-      display: flex;
-      justify-content: space-between;
-      gap: var(--theme-space-4, 1rem);
-      padding-block: var(--theme-space-3, 0.75rem);
-      border-bottom: 1px solid var(--theme-color-soft-bdr);
+    th,
+    td {
+      padding: var(--theme-space-3, 0.75rem) var(--theme-space-4, 1rem);
+      text-align: start;
+      border-bottom: 1px solid var(--si-sys-color-border-3);
+    }
+    thead th {
+      background: var(--tr-raised, var(--si-sys-color-background-1));
+    }
+    .end {
+      text-align: end;
+    }
+    .sort {
+      all: unset;
+      cursor: pointer;
+      font-weight: 600;
+    }
+    .sort:focus-visible {
+      outline: 2px solid var(--si-sys-color-border-accent);
+    }
+    .soft {
+      color: var(--si-sys-color-text-weak);
     }
     .actions,
     .labels {
       display: flex;
+      flex-wrap: wrap;
       gap: var(--theme-space-2, 0.5rem);
     }
+    .end .actions {
+      justify-content: flex-end;
+    }
     .label {
-      color: var(--theme-color-soft-text);
+      color: var(--si-sys-color-text-weak);
     }
   `,
 })
@@ -204,7 +273,7 @@ export class Projects implements OnInit {
   private readonly dialogRef = () =>
     this.host.nativeElement.querySelector('ix-modal') as unknown as Modal;
 
-  protected readonly filters = signal<Filters>({ q: '', labels: [] });
+  protected readonly filters = signal<Filters>({ q: '', labels: [], sort: 'name' });
   protected readonly items = signal<ProjectInfo[]>([]);
   protected readonly labels = signal<LabelInfo[]>([]);
   protected readonly next = signal<string | undefined>(undefined);
@@ -229,7 +298,30 @@ export class Projects implements OnInit {
   async ngOnInit(): Promise<void> {
     this.filters.set(readQuery(this.route.snapshot.queryParamMap));
     await Promise.all([this.reload(), this.loadLabels()]);
-    if (this.route.snapshot.queryParamMap.get('new') && this.session.canWrite()) this.openCreate();
+    // `?new=1` (the shell's button) opens the form. The parameter is removed
+    // again, so the next click changes the URL and opens it once more.
+    this.route.queryParamMap.subscribe((params) => {
+      if (!params.get('new')) return;
+      if (this.session.canWrite()) this.openCreate();
+      void this.router.navigate([], {
+        queryParams: { new: null },
+        queryParamsHandling: 'merge',
+        replaceUrl: true,
+      });
+    });
+  }
+
+  protected sortOf(column: 'name' | 'createdAt'): string {
+    return ariaSort(this.filters().sort, column);
+  }
+
+  protected arrow(column: 'name' | 'createdAt'): string {
+    const state = this.sortOf(column);
+    return state === 'ascending' ? '▲' : state === 'descending' ? '▼' : '';
+  }
+
+  protected sortBy(column: 'name' | 'createdAt'): void {
+    void this.apply({ ...this.filters(), sort: nextSort(this.filters().sort, column) });
   }
 
   private async loadLabels(): Promise<void> {
