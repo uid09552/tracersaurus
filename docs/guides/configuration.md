@@ -24,7 +24,7 @@ Keys are flat. The environment variable for a key is `TRACERSAURUS_` plus the ke
 | `tenant_claim` | `tenant` | 1 to 64 characters from `A-Z a-z 0-9 . _ : / -` | |
 | `role_claim` | `roles` | same | Both claim names may be dotted paths into nested claims (`realm_access.roles`). |
 | `token_max_lifetime_secs` | 3600 | 60 to 86400 | Longest accepted token lifetime (`exp` minus `iat`). Longer tokens get 401. |
-| `jwks_url` | none | `http://` or `https://` address | The issuer's key set. Default: taken from the issuer's OIDC discovery document. Needs `oidc_issuer`. **Until the TLS decision (ADR 0017) only loopback `http://` works**; the service refuses to start with any other address. |
+| `jwks_url` | none | `http://` or `https://` address | The issuer's key set. Default: taken from the issuer's OIDC discovery document. Needs `oidc_issuer`. `https://` is verified against the system trust store ([ADR 0017](../decisions/0017-https-for-identity-provider-keys.md)); there is no switch to skip that. `http://` is accepted only for `localhost`, `127.0.0.1` and `[::1]`. The service refuses to start with any other address, or with an `https://` address when the system has no CA certificates (set `SSL_CERT_FILE` or `SSL_CERT_DIR`). |
 | `rate_limit_per_minute` | 600 | 1 to 1000000 | |
 | `max_concurrent_requests` | 512 | 1 to 100000 | Requests handled at once; more get a 503 problem with `Retry-After`. |
 | `shutdown_grace_secs` | 25 | 1 to 300 | After SIGTERM, in-flight requests get this long to finish before they are closed. |

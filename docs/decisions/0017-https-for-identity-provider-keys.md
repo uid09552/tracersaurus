@@ -1,8 +1,8 @@
 # ADR 0017: HTTPS for the identity provider's key set
 
-* Status: Proposed
+* Status: Accepted
 * Date: 2026-12-14
-* Approver: —
+* Approver: uid09552 (option A, license exception for `ring`)
 * Task: T1.5, [#21](https://github.com/uid09552/tracersaurus/issues/21)
 
 ## Context
@@ -23,14 +23,16 @@ The service must fetch the identity provider's signing keys (JWKS and the OIDC d
 
 ## Recommendation
 
-**A**, with the two license exceptions recorded in `backend/deny.toml` (crate, version, license, reason, approver), the platform trust store through `rustls-native-certs` (Apache-2.0/MIT/ISC) instead of `webpki-roots` so that the MPL data set is not needed, and `ring` only for TLS. Until this ADR is accepted the service accepts only loopback HTTP.
+**A**, with the two license exceptions recorded in `backend/deny.toml` (crate, version, license, reason, approver), the platform trust store through `rustls-native-certs` (Apache-2.0/MIT/ISC) instead of `webpki-roots` so that the MPL data set is not needed, and `ring` only for TLS. 
 
 ## Decision
 
-Open.
+**Option A** (accepted by uid09552 in the T1.5 session): `rustls` 0.23 with the `ring` provider and `tokio-rustls` for the connection, the platform trust store through `rustls-native-certs`. No `webpki-roots`. The provider is passed explicitly, so no process-wide default is installed.
+
+License exception for `ring` 0.17: recorded in `backend/deny.toml`. Its declared expression (`Apache-2.0 AND ISC`) uses allowed licenses, so `cargo deny` needs no technical exception, but the crate ships code derived from BoringSSL/OpenSSL, so the approver accepted it explicitly.
 
 ## Consequences (security, operations, migration and rollout)
 
 * **Security:** certificates are verified against the platform store; there is no flag to skip verification. The fetch keeps its 5 second timeout, 1 MiB limit and one-per-minute refresh limit.
 * **Operations:** the image needs CA certificates (a distroless image has them in the `static` or `base` variants). Air-gapped installs can set `jwks_url` to an internal HTTPS address.
-* **Rollout:** nothing changes for loopback HTTP. Existing configuration keeps working; the HTTPS error message at startup is replaced by the real fetcher.
+* **Rollout:** nothing changes for loopback HTTP. Existing configuration keeps working; the HTTPS error message at startup is gone; an https address needs CA certificates on the system or the service does not start.
