@@ -135,6 +135,23 @@ fn time(at: SystemTime) -> String {
     rfc3339(at)
 }
 
+/// The audit block of any resource: who made it and when, and the last update.
+pub(crate) fn audit_of(
+    created_at: SystemTime,
+    created_by: &tracersaurus_application::projects::Actor,
+    updated_at: Option<SystemTime>,
+) -> Audit {
+    Audit {
+        created_at: time(created_at),
+        created_by: Actor {
+            kind: created_by.kind.as_str(),
+            id: created_by.id.clone(),
+            display_name: created_by.display_name.clone(),
+        },
+        updated_at: updated_at.map(time),
+    }
+}
+
 fn view(project: &Project) -> ProjectView {
     ProjectView {
         id: project.id.clone(),
@@ -211,7 +228,10 @@ fn is_json(headers: &HeaderMap) -> bool {
 
 /// 415 for a wrong media type, 400 for text that is not JSON, 422 for JSON
 /// that is not the shape the operation takes (unknown or mistyped field).
-fn parse<T: serde::de::DeserializeOwned>(headers: &HeaderMap, body: &[u8]) -> Result<T, ApiError> {
+pub(crate) fn parse<T: serde::de::DeserializeOwned>(
+    headers: &HeaderMap,
+    body: &[u8],
+) -> Result<T, ApiError> {
     if !is_json(headers) {
         return Err(
             ApiError::unsupported_media_type().with_allowed(vec!["application/json".to_owned()])

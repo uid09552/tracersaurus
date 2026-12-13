@@ -8,11 +8,14 @@ mod clock;
 pub mod db;
 pub mod jwt;
 mod projects;
+mod sqltime;
+mod stages;
 mod tenants;
 mod users;
 
 pub use audit::TracingAuditLog;
 pub use clock::SystemClock;
 pub use projects::PgProjectRepository;
+pub use stages::PgStageRepository;
 pub use tenants::PgTenantRepository;
 pub use users::PgUserDirectory;

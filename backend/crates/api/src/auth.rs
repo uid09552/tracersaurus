@@ -78,6 +78,14 @@ impl Secured {
         self
     }
 
+    /// Adds the routes of `other`. A path with the same method in both is a
+    /// wiring mistake and panics at start-up, never at request time.
+    pub fn merge(mut self, other: Secured) -> Self {
+        self.router = self.router.merge(other.router);
+        self.operations.extend(other.operations);
+        self
+    }
+
     /// The routes added so far.
     pub fn operations(&self) -> &[Operation] {
         &self.operations

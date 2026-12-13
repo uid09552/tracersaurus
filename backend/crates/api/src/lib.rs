@@ -16,6 +16,7 @@ mod problem;
 mod projects;
 mod query;
 mod stack;
+mod stages;
 
 use std::{sync::Arc, time::Duration};
 
@@ -39,6 +40,7 @@ pub use problem::{ApiError, FieldError};
 pub use projects::routes as project_routes;
 pub use query::{ListQuery, QuerySpec, Sort};
 pub use stack::{Identity, TraceId};
+pub use stages::routes as stage_routes;
 
 use stack::{ConcurrencyLimit, RateLimiter};
 

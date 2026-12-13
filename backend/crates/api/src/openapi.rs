@@ -11,6 +11,7 @@ use crate::{
         Actor, Audit, LabelPage, LabelUsageView, ProjectCreate, ProjectPage, ProjectUpdate,
         ProjectView,
     },
+    stages::{StageCreate, StageList, StageOrder, StageUpdate, StageView},
 };
 
 #[derive(OpenApi)]
@@ -21,7 +22,11 @@ use crate::{
         crate::projects::get_project,
         crate::projects::update_project,
         crate::projects::list_projects,
-        crate::projects::list_labels
+        crate::projects::list_labels,
+        crate::stages::list_stages,
+        crate::stages::create_stage,
+        crate::stages::update_stage,
+        crate::stages::reorder_stages
     ),
     components(schemas(
         Me,
@@ -33,7 +38,12 @@ use crate::{
         ProjectView,
         ProjectPage,
         LabelPage,
-        LabelUsageView
+        LabelUsageView,
+        StageView,
+        StageList,
+        StageCreate,
+        StageUpdate,
+        StageOrder
     ))
 )]
 struct ApiDoc;

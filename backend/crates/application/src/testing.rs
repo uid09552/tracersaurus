@@ -1,13 +1,17 @@
 //! Test doubles for the ports, shared by the tests of this crate and the
 //! adapters. Not used by the service itself.
 
-use std::{collections::HashMap, sync::Mutex};
+use std::{collections::HashMap, sync::Mutex, time::SystemTime};
 
 use tracersaurus_domain::TenantId;
 
 use crate::projects::{
     CreatedProject, LabelUsage, Project, ProjectChange, ProjectError, ProjectQuery, ProjectRecord,
     ProjectRepository, SortField, Stage,
+};
+use crate::stages::{
+    StageChange, StageError, StageItem, StageRepository, check_create, check_reorder, check_update,
+    in_order,
 };
 
 type Fut<'a, T> = std::pin::Pin<Box<dyn std::future::Future<Output = T> + Send + 'a>>;
@@ -17,18 +21,30 @@ type Fut<'a, T> = std::pin::Pin<Box<dyn std::future::Future<Output = T> + Send +
 #[derive(Default)]
 pub struct InMemoryProjects {
     rows: Mutex<Vec<(String, Project)>>,
-    stages: Mutex<HashMap<String, Vec<Stage>>>,
+    stages: Mutex<HashMap<String, Vec<StageItem>>>,
 }
 
 impl InMemoryProjects {
     /// The stages of a project, in order.
     pub fn stages_of(&self, project_id: &str) -> Vec<Stage> {
-        self.stages
+        let all = self
+            .stages
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut items: Vec<&StageItem> = all
             .get(project_id)
-            .cloned()
-            .unwrap_or_default()
+            .map(|v| v.iter().filter(|s| !s.archived).collect())
+            .unwrap_or_default();
+        items.sort_by_key(|s| s.position);
+        items
+            .into_iter()
+            .map(|s| Stage {
+                id: s.id.clone(),
+                name: s.name.clone(),
+                position: s.position,
+                release_of_record: s.release_of_record,
+            })
+            .collect()
     }
 }
 
@@ -57,26 +73,40 @@ impl ProjectRepository for InMemoryProjects {
                 labels: record.labels,
                 archived: false,
                 created_at: record.at,
-                created_by: record.actor,
+                created_by: record.actor.clone(),
                 updated_at: None,
             };
             let last = record.stages.len().saturating_sub(1);
-            let stages: Vec<Stage> = record
+            let items: Vec<StageItem> = record
                 .stages
-                .into_iter()
+                .iter()
                 .enumerate()
-                .map(|(i, name)| Stage {
+                .map(|(i, name)| StageItem {
                     id: format!("10000000-0000-4000-8000-{:012x}", rows.len() * 100 + i),
-                    name,
+                    project_id: id.clone(),
+                    name: name.clone(),
                     position: i32::try_from(i).unwrap_or(i32::MAX),
                     release_of_record: i == last,
+                    archived: false,
+                    created_at: record.at,
+                    created_by: record.actor.clone(),
+                    updated_at: None,
+                })
+                .collect();
+            let stages: Vec<Stage> = items
+                .iter()
+                .map(|s| Stage {
+                    id: s.id.clone(),
+                    name: s.name.clone(),
+                    position: s.position,
+                    release_of_record: s.release_of_record,
                 })
                 .collect();
             rows.push((tenant.to_string(), project.clone()));
             self.stages
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .insert(id, stages.clone());
+                .insert(id, items);
             Ok(CreatedProject { project, stages })
         })
     }
@@ -238,6 +268,137 @@ impl ProjectRepository for InMemoryProjects {
             }
             project.updated_at = Some(change.at);
             Ok(project.clone())
+        })
+    }
+}
+
+impl InMemoryProjects {
+    fn has_project(&self, tenant: &TenantId, project_id: &str) -> bool {
+        let rows = self
+            .rows
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        rows.iter()
+            .any(|(t, p)| t == tenant.as_str() && p.id == project_id)
+    }
+}
+
+impl StageRepository for InMemoryProjects {
+    fn list<'a>(
+        &'a self,
+        tenant: &'a TenantId,
+        project_id: &'a str,
+        include_archived: bool,
+    ) -> Fut<'a, Result<Vec<StageItem>, StageError>> {
+        Box::pin(async move {
+            if !self.has_project(tenant, project_id) {
+                return Err(StageError::NotFound);
+            }
+            let all = self
+                .stages
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            Ok(in_order(
+                all.get(project_id).map_or(&[][..], Vec::as_slice),
+                include_archived,
+            ))
+        })
+    }
+
+    fn create<'a>(
+        &'a self,
+        tenant: &'a TenantId,
+        project_id: &'a str,
+        name: &'a str,
+        actor: crate::projects::Actor,
+        at: SystemTime,
+    ) -> Fut<'a, Result<StageItem, StageError>> {
+        Box::pin(async move {
+            if !self.has_project(tenant, project_id) {
+                return Err(StageError::NotFound);
+            }
+            let mut all = self
+                .stages
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let items = all.entry(project_id.to_owned()).or_default();
+            let position = check_create(items, name)?;
+            let stage = StageItem {
+                id: format!(
+                    "20000000-0000-4000-8000-{:012x}",
+                    items.len() + 1000 + project_id.len()
+                ),
+                project_id: project_id.to_owned(),
+                name: name.to_owned(),
+                position,
+                release_of_record: false,
+                archived: false,
+                created_at: at,
+                created_by: actor,
+                updated_at: None,
+            };
+            items.push(stage.clone());
+            Ok(stage)
+        })
+    }
+
+    fn update<'a>(
+        &'a self,
+        tenant: &'a TenantId,
+        project_id: &'a str,
+        stage_id: &'a str,
+        change: StageChange,
+        at: SystemTime,
+    ) -> Fut<'a, Result<StageItem, StageError>> {
+        Box::pin(async move {
+            if !self.has_project(tenant, project_id) {
+                return Err(StageError::NotFound);
+            }
+            let mut all = self
+                .stages
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let items = all.get_mut(project_id).ok_or(StageError::NotFound)?;
+            let mut next = check_update(items, stage_id, &change)?;
+            next.updated_at = Some(at);
+            if next.release_of_record {
+                for s in items.iter_mut() {
+                    s.release_of_record = false;
+                }
+            }
+            let slot = items
+                .iter_mut()
+                .find(|s| s.id == stage_id)
+                .ok_or(StageError::NotFound)?;
+            *slot = next.clone();
+            Ok(next)
+        })
+    }
+
+    fn reorder<'a>(
+        &'a self,
+        tenant: &'a TenantId,
+        project_id: &'a str,
+        ids: Vec<String>,
+        at: SystemTime,
+    ) -> Fut<'a, Result<Vec<StageItem>, StageError>> {
+        Box::pin(async move {
+            if !self.has_project(tenant, project_id) {
+                return Err(StageError::NotFound);
+            }
+            let mut all = self
+                .stages
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let items = all.get_mut(project_id).ok_or(StageError::NotFound)?;
+            check_reorder(items, &ids)?;
+            for (position, id) in ids.iter().enumerate() {
+                if let Some(s) = items.iter_mut().find(|s| &s.id == id) {
+                    s.position = i32::try_from(position).unwrap_or(i32::MAX);
+                    s.updated_at = Some(at);
+                }
+            }
+            Ok(in_order(items, false))
         })
     }
 }
