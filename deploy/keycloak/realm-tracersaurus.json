@@ -128,15 +128,17 @@
       "serviceAccountsEnabled": false,
       "redirectUris": [
         "https://tracersaurus.example.org/*",
-        "http://localhost:4200/*"
+        "http://localhost:4200/*",
+        "https://localhost:9443/*"
       ],
       "webOrigins": [
         "https://tracersaurus.example.org",
-        "http://localhost:4200"
+        "http://localhost:4200",
+        "https://localhost:9443"
       ],
       "attributes": {
         "pkce.code.challenge.method": "S256",
-        "post.logout.redirect.uris": "https://tracersaurus.example.org/*##http://localhost:4200/*"
+        "post.logout.redirect.uris": "https://tracersaurus.example.org/*##http://localhost:4200/*##https://localhost:9443/*"
       },
       "defaultClientScopes": [
         "tracersaurus"
