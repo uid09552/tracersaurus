@@ -6,6 +6,7 @@
 //! limits, applied once in [`router_with`]. The probes are `/healthz`
 //! (liveness) and `/readyz` (readiness).
 
+mod dev;
 mod json;
 mod metrics;
 mod pagination;
@@ -79,6 +80,29 @@ pub fn router_observed(
     routes: Router,
     metrics: Arc<Metrics>,
 ) -> Router {
+    build(limits, readiness, routes, metrics, false)
+}
+
+/// Like [`router_observed`] for `--dev-mode`: every response carries
+/// `X-Tracersaurus-Dev-Mode: true`, and requests for a `Host` or from an
+/// `Origin` that is not loopback get 403. Nothing else here changes; who the
+/// caller is stays the job of the authentication layer.
+pub fn router_dev_mode(
+    limits: Limits,
+    readiness: Arc<dyn Readiness>,
+    routes: Router,
+    metrics: Arc<Metrics>,
+) -> Router {
+    build(limits, readiness, routes, metrics, true)
+}
+
+fn build(
+    limits: Limits,
+    readiness: Arc<dyn Readiness>,
+    routes: Router,
+    metrics: Arc<Metrics>,
+    dev_mode: bool,
+) -> Router {
     let limited = routes
         .layer(from_fn_with_state(
             Arc::new(RateLimiter::new(limits.rate_limit_per_minute)),
@@ -88,7 +112,7 @@ pub fn router_observed(
             ConcurrencyLimit::new(limits.max_concurrent_requests),
             stack::limit_concurrency,
         ));
-    Router::new()
+    let router = Router::new()
         .route("/healthz", get(healthz))
         .route("/readyz", get(readyz))
         .with_state(readiness)
@@ -101,8 +125,15 @@ pub fn router_observed(
         ))
         .layer(RequestBodyLimitLayer::new(limits.max_body_bytes))
         .layer(CatchPanicLayer::custom(stack::panic_response))
-        .layer(from_fn_with_state(metrics, stack::observe))
-        .layer(from_fn(stack::finalize))
+        .layer(from_fn_with_state(metrics, stack::observe));
+    // Inside `finalize`, so a refusal is rendered as a normal problem body,
+    // and outside everything else, so every response is marked.
+    let router = if dev_mode {
+        router.layer(from_fn(dev::guard))
+    } else {
+        router
+    };
+    router.layer(from_fn(stack::finalize))
 }
 
 /// Liveness: the process is running and serving requests.

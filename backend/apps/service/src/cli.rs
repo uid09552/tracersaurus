@@ -73,6 +73,12 @@ pub struct ServeArgs {
     /// Request timeout in seconds (default 30).
     #[arg(long)]
     pub request_timeout_secs: Option<u64>,
+
+    /// Local development without an identity provider: NO AUTHORIZATION.
+    /// Refuses to start unless every address is loopback and no OIDC issuer is
+    /// set. Only a flag: there is no environment variable and no config key.
+    #[arg(long)]
+    pub dev_mode: bool,
 }
 
 impl ServeArgs {
@@ -154,13 +160,26 @@ mod tests {
     }
 
     #[test]
-    fn there_is_no_flag_for_secrets_or_dev_mode_yet() {
-        for flag in ["--database-url", "--dev-mode"] {
-            assert!(
-                Cli::try_parse_from(["tracersaurus", "serve", flag, "x"]).is_err(),
-                "{flag}"
-            );
-        }
+    fn there_is_no_flag_for_secrets() {
+        assert!(Cli::try_parse_from(["tracersaurus", "serve", "--database-url", "x"]).is_err());
+    }
+
+    #[test]
+    fn dev_mode_is_a_flag_of_serve_only() {
+        let cli = Cli::try_parse_from(["tracersaurus", "serve", "--dev-mode"]).unwrap();
+        assert!(serve_args(cli).unwrap().dev_mode);
+        let cli = Cli::try_parse_from(["tracersaurus", "serve"]).unwrap();
+        assert!(!serve_args(cli).unwrap().dev_mode);
+        // It takes no value and no other command has it.
+        assert!(Cli::try_parse_from(["tracersaurus", "serve", "--dev-mode=true"]).is_err());
+        assert!(Cli::try_parse_from(["tracersaurus", "migrate", "--dev-mode"]).is_err());
+        assert!(Cli::try_parse_from(["tracersaurus", "tenant", "list", "--dev-mode"]).is_err());
+    }
+
+    #[test]
+    fn the_dev_mode_flag_is_not_a_configuration_value() {
+        let cli = Cli::try_parse_from(["tracersaurus", "serve", "--dev-mode"]).unwrap();
+        assert!(!serve_args(cli).unwrap().flags().contains_key("dev_mode"));
     }
 
     #[test]
