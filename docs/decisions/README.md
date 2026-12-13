@@ -34,7 +34,7 @@ An ADR records one decision: context, options, the decision, and consequences. I
 | [0010](0010-graphql-facade.md) | GraphQL facade (i): recommended no for v1 | T0.7 | Proposed |
 | [0011](0011-persistence-library.md) | Persistence library (j): recommended Diesel | T0.7 | Proposed |
 | [0012](0012-search-indexes.md) | Search with `pg_trgm` and `tsvector` (k) | T0.7 | Proposed |
-| [0013](0013-gateway.md) | Apache APISIX gateway (l) | T0.7 | Proposed |
+| [0013](0013-gateway.md) | Apache APISIX gateway (l) | T0.7 | Accepted |
 | [0014](0014-test-first-tooling.md) | Test-first practice and BDD tooling (m) | T0.7 | Proposed |
 | [0015](0015-tenant-provisioning.md) | Tenant provisioning | T0.10 | Proposed |
 | [0016](0016-ui-library-siemens-ix.md) | UI library: Siemens iX instead of Angular Material | UI shell | Proposed |

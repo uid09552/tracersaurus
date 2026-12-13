@@ -19,7 +19,8 @@ endef
         run run-backend run-frontend dev dev-backend dev-frontend debug debug-backend debug-frontend \
         verify verify-backend verify-frontend verify-ci clean \
         docker-build-backend docker-test-backend docker-scan-backend \
-        docker-build-frontend docker-test-frontend docker-scan-frontend
+        docker-build-frontend docker-test-frontend docker-scan-frontend \
+        docker-test-gateway
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-18s %s\n", $$1, $$2}'
@@ -111,6 +112,8 @@ verify-ci: ## Test and run the CI gates (approval labels, no --dev-mode in deplo
 	.github/scripts/approval-gate.test.sh
 	.github/scripts/no-dev-mode-in-deploy.test.sh
 	.github/scripts/no-dev-mode-in-deploy.sh
+	deploy/apisix/lint.test.sh
+	deploy/apisix/lint.sh
 	.github/scripts/traceability-check.test.sh
 	.github/scripts/traceability-check.sh docs/requirements docs/requirements/features
 
@@ -151,6 +154,10 @@ docker-scan-frontend: docker-build-frontend ## Scan the UI image for HIGH/CRITIC
 	docker save -o $(FRONTEND)/dist/frontend-image.tar $(FRONTEND_IMAGE)
 	docker run --rm -v $(CURDIR)/$(FRONTEND)/dist/frontend-image.tar:/image.tar:ro $(TRIVY_IMAGE) \
 	  image --input /image.tar --scanners vuln,secret --severity HIGH,CRITICAL --exit-code 1 --no-progress
+
+docker-test-gateway: ## Test the APISIX gateway configuration against stub services (needs Docker, openssl, curl, python3)
+	$(call need,docker,Install Docker: https://docs.docker.com/get-docker/)
+	deploy/apisix/test/run.sh
 
 clean: ## Remove build outputs
 	cd $(BACKEND) && cargo clean

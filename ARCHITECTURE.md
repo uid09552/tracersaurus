@@ -70,7 +70,7 @@ Existing choices win unless an ADR changes them. One library per concern.
 | Tests | Built-in harness, `cucumber` for BDD (ADR), Playwright for UI | |
 | Dependency policy | `cargo-deny` | |
 | UI | Angular, Siemens iX | [DESIGN.md](DESIGN.md). |
-| Delivery | Docker, Helm, Kubernetes, Apache APISIX | Gateway ADR pending. |
+| Delivery | Docker, Helm, Kubernetes, Apache APISIX | [ADR 0013](docs/decisions/0013-gateway.md) accepted. |
 
 ## 5. Data, graph and search
 
