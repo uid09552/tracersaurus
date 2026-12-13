@@ -12,6 +12,7 @@ use crate::projects::{
 use crate::services::{
     ServiceChange, ServiceError, ServiceItem, ServiceQuery, ServiceRecord, ServiceRepository,
 };
+use crate::stage_rules::{RuleInput, RulesState, StageRuleError, StageRuleRepository};
 use crate::stages::{
     StageChange, StageError, StageItem, StageRepository, check_create, check_reorder, check_update,
     in_order,
@@ -26,6 +27,8 @@ pub struct InMemoryProjects {
     rows: Mutex<Vec<(String, Project)>>,
     stages: Mutex<HashMap<String, Vec<StageItem>>>,
     services: Mutex<Vec<(String, ServiceItem)>>,
+    /// Per service: the counter and the stored rules.
+    rules: Mutex<HashMap<String, (i64, Vec<RuleInput>)>>,
 }
 
 impl InMemoryProjects {
@@ -557,6 +560,70 @@ impl ServiceRepository for InMemoryProjects {
             }
             item.updated_at = Some(change.at);
             Ok(item.clone())
+        })
+    }
+}
+
+impl StageRuleRepository for InMemoryProjects {
+    fn load<'a>(
+        &'a self,
+        tenant: &'a TenantId,
+        service_id: &'a str,
+    ) -> Fut<'a, Result<Option<RulesState>, StageRuleError>> {
+        Box::pin(async move {
+            let Some(project) = lock(&self.services)
+                .iter()
+                .find(|(t, s)| t == tenant.as_str() && s.id == service_id)
+                .map(|(_, s)| s.project_id.clone())
+            else {
+                return Ok(None);
+            };
+            let stages = lock(&self.stages)
+                .get(&project)
+                .map(|items| {
+                    crate::stages::in_order(items, false)
+                        .into_iter()
+                        .map(|s| s.id)
+                        .collect()
+                })
+                .unwrap_or_default();
+            let (rev, stored) = lock(&self.rules)
+                .get(service_id)
+                .cloned()
+                .unwrap_or_default();
+            Ok(Some(RulesState {
+                stages,
+                stored,
+                rev,
+            }))
+        })
+    }
+
+    fn replace<'a>(
+        &'a self,
+        tenant: &'a TenantId,
+        service_id: &'a str,
+        expected_rev: i64,
+        items: Vec<RuleInput>,
+    ) -> Fut<'a, Result<RulesState, StageRuleError>> {
+        Box::pin(async move {
+            {
+                let mut rules = lock(&self.rules);
+                let known = lock(&self.services)
+                    .iter()
+                    .any(|(t, s)| t == tenant.as_str() && s.id == service_id);
+                if !known {
+                    return Err(StageRuleError::NotFound);
+                }
+                let entry = rules.entry(service_id.to_owned()).or_default();
+                if entry.0 != expected_rev {
+                    return Err(StageRuleError::PreconditionFailed);
+                }
+                *entry = (expected_rev + 1, items);
+            }
+            self.load(tenant, service_id)
+                .await?
+                .ok_or(StageRuleError::NotFound)
         })
     }
 }
