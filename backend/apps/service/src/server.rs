@@ -4,13 +4,14 @@ use std::{
     future::{Future, IntoFuture},
     net::SocketAddr,
     pin::pin,
+    sync::Arc,
     time::Duration,
 };
 
 use anyhow::Context;
 use axum::{Router, extract::connect_info::IntoMakeServiceWithConnectInfo};
 use tokio::{net::TcpListener, signal, sync::oneshot};
-use tracersaurus_api::{Limits, router};
+use tracersaurus_api::{Limits, Metrics, metrics_router, router_observed};
 
 use crate::{config::Config, database};
 
@@ -21,13 +22,33 @@ pub async fn serve(config: Config) -> anyhow::Result<()> {
         max_concurrent_requests: config.max_concurrent_requests,
         rate_limit_per_minute: config.rate_limit_per_minute,
     };
-    let readiness = database::readiness(&config)?;
+    let database = database::connect(&config)?;
+    let metrics = Arc::new(Metrics::new());
+    if let Some((pool, max)) = &database.pool {
+        database::register_pool_gauges(&metrics, pool, *max);
+    }
+    let metrics_task = match config.metrics_bind {
+        Some(address) => {
+            let listener = TcpListener::bind(address)
+                .await
+                .with_context(|| format!("cannot bind metrics address {address}"))?;
+            tracing::info!(%address, "metrics listener started");
+            let app = metrics_router(metrics.clone());
+            Some(tokio::spawn(async move {
+                if let Err(error) = axum::serve(listener, app).await {
+                    tracing::error!(%error, "metrics listener failed");
+                }
+            }))
+        }
+        None => None,
+    };
     let listener = TcpListener::bind(config.bind)
         .await
         .with_context(|| format!("cannot bind {}", config.bind))?;
     tracing::info!(address = %config.bind, "server started");
 
-    let app = router(limits, readiness).into_make_service_with_connect_info::<SocketAddr>();
+    let app = router_observed(limits, database.readiness, Router::new(), metrics)
+        .into_make_service_with_connect_info::<SocketAddr>();
     serve_until(
         listener,
         app,
@@ -36,6 +57,9 @@ pub async fn serve(config: Config) -> anyhow::Result<()> {
     )
     .await?;
 
+    if let Some(task) = metrics_task {
+        task.abort();
+    }
     tracing::info!("server stopped");
     Ok(())
 }

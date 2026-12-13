@@ -4,6 +4,7 @@
 use std::{sync::Arc, time::Duration};
 
 use anyhow::Context;
+use tracersaurus_api::Metrics;
 use tracersaurus_application::ports::Readiness;
 use tracersaurus_infrastructure::db::{self, DatabaseReadiness, DbSettings};
 
@@ -18,19 +19,60 @@ fn settings(config: &Config) -> Option<DbSettings> {
     })
 }
 
-/// The readiness probe for `/readyz`. Without a database URL the service
-/// starts and stays "not ready".
-pub fn readiness(config: &Config) -> anyhow::Result<Arc<dyn Readiness>> {
+/// The database as the running service sees it.
+pub struct Database {
+    /// For `/readyz`. Without a database URL the service starts and stays "not ready".
+    pub readiness: Arc<dyn Readiness>,
+    /// The pool and its configured size, for metrics.
+    pub pool: Option<(db::Pool, u32)>,
+}
+
+pub fn connect(config: &Config) -> anyhow::Result<Database> {
     Ok(match settings(config) {
         Some(settings) => {
             let pool = db::pool(&settings).context("cannot set up the database pool")?;
-            Arc::new(DatabaseReadiness::new(pool))
+            Database {
+                readiness: Arc::new(DatabaseReadiness::new(pool.clone())),
+                pool: Some((pool, settings.pool_size)),
+            }
         }
         None => {
             tracing::warn!("no database_url configured; /readyz will report not ready");
-            Arc::new(DatabaseReadiness::unconfigured())
+            Database {
+                readiness: Arc::new(DatabaseReadiness::unconfigured()),
+                pool: None,
+            }
         }
     })
+}
+
+/// Exports the pool's usage as gauges, read on every scrape.
+pub fn register_pool_gauges(metrics: &Metrics, pool: &db::Pool, max: u32) {
+    let state = {
+        let pool = pool.clone();
+        move || db::pool_state(&pool, max)
+    };
+    let read = state.clone();
+    metrics.add_gauge(
+        "db_pool_connections",
+        "Database connections open now.",
+        move || f64::from(read().connections),
+    );
+    let read = state.clone();
+    metrics.add_gauge(
+        "db_pool_in_use",
+        "Database connections handed out now.",
+        move || f64::from(read().in_use),
+    );
+    let read = state.clone();
+    metrics.add_gauge("db_pool_max", "Configured pool size.", move || {
+        f64::from(read().max)
+    });
+    metrics.add_gauge(
+        "db_pool_saturation",
+        "Share of the pool in use, 0 to 1. At 1 requests wait for a connection.",
+        move || state().saturation(),
+    );
 }
 
 /// `tracersaurus migrate`: applies pending migrations once and exits. It runs
