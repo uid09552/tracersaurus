@@ -15,6 +15,12 @@ import type {
   Project,
   ProjectCreate,
   ProjectUpdate,
+  Service,
+  ServiceCreate,
+  ServiceUpdate,
+  Stage,
+  StageRequirement,
+  StageUpdate,
 } from './generated/types.gen';
 import { RUNTIME_CONFIG, RuntimeConfig } from '../runtime-config';
 import { AuthService } from '../auth/auth.service';
@@ -22,6 +28,10 @@ import { AuthService } from '../auth/auth.service';
 export type MeInfo = Me;
 export type ProjectInfo = Project;
 export type LabelInfo = LabelUsage;
+export type StageInfo = Stage;
+export type ServiceInfo = Service;
+export type Requirement = StageRequirement;
+export type StageRuleInfo = { stageId: string; requirement: Requirement };
 export type FieldProblem = { pointer: string; message: string };
 
 /** A failed API call. `traceId` comes from the RFC 9457 problem body so support can find the request. */
@@ -60,7 +70,27 @@ export interface ProjectsApi {
 }
 export const PROJECTS_API = new InjectionToken<ProjectsApi>('PROJECTS_API');
 
-function toError(error: unknown, response: Response | undefined): ApiError {
+/** The stage, service and stage-rule calls of the project settings (T3.4). */
+export interface SettingsApi {
+  project(id: string): Promise<ProjectInfo>;
+  stages(projectId: string): Promise<StageInfo[]>;
+  createStage(projectId: string, name: string): Promise<StageInfo>;
+  updateStage(projectId: string, stageId: string, body: StageUpdate): Promise<StageInfo>;
+  reorderStages(projectId: string, stageIds: string[]): Promise<void>;
+  services(projectId: string): Promise<ServiceInfo[]>;
+  createService(projectId: string, body: ServiceCreate): Promise<ServiceInfo>;
+  service(id: string): Promise<{ service: ServiceInfo; etag: string }>;
+  updateService(id: string, etag: string, body: ServiceUpdate): Promise<ServiceInfo>;
+  rules(serviceId: string): Promise<{ items: StageRuleInfo[]; etag: string }>;
+  setRules(
+    serviceId: string,
+    etag: string,
+    items: StageRuleInfo[],
+  ): Promise<{ items: StageRuleInfo[]; etag: string }>;
+}
+export const SETTINGS_API = new InjectionToken<SettingsApi>('SETTINGS_API');
+
+export function toError(error: unknown, response: Response | undefined): ApiError {
   const problem = (error ?? {}) as Partial<Problem>;
   return new ApiError(
     response?.status ?? problem.status ?? 0,
@@ -71,7 +101,7 @@ function toError(error: unknown, response: Response | undefined): ApiError {
   );
 }
 
-function makeClient(config: RuntimeConfig, token: () => string | undefined) {
+export function makeClient(config: RuntimeConfig, token: () => string | undefined) {
   const client = createClient(createConfig({ baseUrl: `${config.apiBasePath}/v1` }));
   client.interceptors.request.use((request) => {
     const value = token();

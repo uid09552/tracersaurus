@@ -9,6 +9,16 @@ export const routes: Routes = [
     loadComponent: () => import('./pages/projects/projects').then((m) => m.Projects),
     title: 'Projects',
   },
+  {
+    path: 'projects/:projectId',
+    loadComponent: () => import('./pages/settings/project-settings').then((m) => m.ProjectSettings),
+    title: 'Project settings',
+  },
+  {
+    path: 'projects/:projectId/services/:serviceId',
+    loadComponent: () => import('./pages/settings/service-detail').then((m) => m.ServiceDetail),
+    title: 'Service',
+  },
   { path: 'releases', component: Page, title: 'Releases' },
   { path: 'services', component: Page, title: 'Services' },
   { path: 'profile', component: Page, title: 'User Profile' },

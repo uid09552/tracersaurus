@@ -86,6 +86,9 @@ interface Modal {
               <ix-button variant="secondary" data-testid="open-project" (click)="open(p)"
                 >Open</ix-button
               >
+              <ix-button variant="secondary" data-testid="project-settings" (click)="settings(p)"
+                >Stages and services</ix-button
+              >
               @if (session.canWrite()) {
                 <ix-button variant="secondary" data-testid="edit-project" (click)="openEdit(p)"
                   >Edit</ix-button
@@ -291,6 +294,10 @@ export class Projects implements OnInit {
       queryParams: { project: project.id },
       queryParamsHandling: 'merge',
     });
+  }
+
+  protected settings(project: ProjectInfo): void {
+    void this.router.navigate(['/projects', project.id]);
   }
 
   protected openCreate(): void {
