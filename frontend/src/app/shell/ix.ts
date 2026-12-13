@@ -4,6 +4,7 @@ import {
   iconCogwheel,
   iconHome,
   iconLogOut,
+  iconPlus,
   iconProject,
   iconRocket,
   iconUser,
@@ -22,6 +23,6 @@ export function provideIx() {
   return provideAppInitializer(() => {
     defineIconElements();
     defineIxElements();
-    addIcons({ iconCogwheel, iconHome, iconLogOut, iconProject, iconRocket, iconUser });
+    addIcons({ iconCogwheel, iconHome, iconLogOut, iconPlus, iconProject, iconRocket, iconUser });
   });
 }
