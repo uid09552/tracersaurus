@@ -1,0 +1,33 @@
+# T1.18: lint the APISIX gateway configuration and test it against stub
+# services. The same checks run locally with `make docker-test-gateway`.
+name: gateway
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - deploy/apisix/**
+      - Makefile
+      - .github/workflows/gateway.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gateway-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gateway:
+    name: lint and test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Lint the configuration
+        run: deploy/apisix/lint.test.sh && deploy/apisix/lint.sh
+
+      - name: Test the gateway
+        run: make docker-test-gateway

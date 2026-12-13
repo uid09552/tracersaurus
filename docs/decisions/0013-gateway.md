@@ -1,8 +1,8 @@
 # ADR 0013: Apache APISIX gateway
 
-* Status: Proposed
+* Status: Accepted
 * Date: 2026-12-12
-* Approver: —
+* Approver: uid09552 (A1 and B1, T1.18 session)
 * Task: T0.7 (l), [#12](https://github.com/uid09552/tracersaurus/issues/12)
 
 ## Context
@@ -33,7 +33,13 @@
 
 ## Decision
 
-Pending approval.
+**A1 and B1** as recommended. Details settled while building T1.18:
+
+* A token that is valid but meant for another audience gets 403 from the pre-check (the plugin's answer); every other bad token gets 401. The backend answers 401 in both cases when it is reached.
+* The gateway's client id is the backend's `oidc_audience`, and the pre-check requires the audience to match it, so both check the same audience.
+* A viewer's write is refused by the backend (403), not by the gateway: the gateway does not know roles and must not.
+* TLS terminates on 9443; port 9080 only redirects. Metrics are served on port 9091, never on a public route.
+* Rate limits (20 requests per second with a burst of 40) apply per API key on the key route and per client address on the token route.
 
 ## Consequences
 
