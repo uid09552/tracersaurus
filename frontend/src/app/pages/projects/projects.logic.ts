@@ -15,23 +15,48 @@ export function fieldErrors(problems: FieldProblem[]): Record<string, string> {
   return out;
 }
 
+export type SortKey = 'name' | '-name' | 'createdAt' | '-createdAt';
+
 export interface Filters {
   q: string;
   labels: string[];
+  sort: SortKey;
 }
 
 /** Router query params for the filters; `null` removes a parameter. */
-export function queryFor(filters: Filters): { q: string | null; label: string[] | null } {
+export function queryFor(filters: Filters): {
+  q: string | null;
+  label: string[] | null;
+  sort: string | null;
+} {
   return {
     q: filters.q || null,
     label: filters.labels.length > 0 ? filters.labels : null,
+    sort: filters.sort === 'name' ? null : filters.sort,
   };
 }
 
-/** Works with `URLSearchParams` and Angular's `ParamMap`. */
+const SORTS: SortKey[] = ['name', '-name', 'createdAt', '-createdAt'];
+
+/** Works with `URLSearchParams` and Angular's `ParamMap`. An unknown sort falls back to `name`. */
 export function readQuery(params: {
   get(name: string): string | null;
   getAll(name: string): string[];
 }): Filters {
-  return { q: params.get('q') ?? '', labels: params.getAll('label') };
+  const sort = SORTS.find((s) => s === params.get('sort')) ?? 'name';
+  return { q: params.get('q') ?? '', labels: params.getAll('label'), sort };
+}
+
+/** The sort after a click on a column: the same column flips direction, a new one starts ascending. */
+export function nextSort(current: SortKey, column: 'name' | 'createdAt'): SortKey {
+  return current === column ? (`-${column}` as SortKey) : column;
+}
+
+/** `aria-sort` of a column header. */
+export function ariaSort(
+  current: SortKey,
+  column: 'name' | 'createdAt',
+): 'ascending' | 'descending' | 'none' {
+  if (current === column) return 'ascending';
+  return current === `-${column}` ? 'descending' : 'none';
 }

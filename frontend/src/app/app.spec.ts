@@ -26,7 +26,7 @@ const project = (id: string, name: string): ProjectInfo => ({
   name,
   labels: [],
   archived: false,
-  audit: {} as ProjectInfo['audit'],
+  audit: { createdAt: '2026-01-01T00:00:00Z' } as ProjectInfo['audit'],
 });
 
 /** jsdom has no IntersectionObserver; the iX components the projects page renders need one. */

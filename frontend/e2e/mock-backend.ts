@@ -27,14 +27,14 @@ const problem = (status: number, title: string, extra: object = {}) => ({
   contentType: 'application/problem+json',
   json: { type: 'about:blank', title, status, traceId: 'trace-mock', ...extra },
 });
-const view = (p: MockProject) => ({
+const view = (p: MockProject, index = 0) => ({
   id: p.id,
   name: p.name,
   ...(p.description ? { description: p.description } : {}),
   labels: p.labels,
   archived: p.archived,
   audit: {
-    createdAt: '2026-01-01T00:00:00Z',
+    createdAt: `2026-01-${String(index + 1).padStart(2, '0')}T00:00:00Z`,
     createdBy: { kind: 'user', id: 'user-1', displayName: 'Release Manager' },
   },
 });
@@ -198,8 +198,12 @@ export async function mockBackend(page: Page, scenario: Scenario): Promise<Seen>
       .filter((p) => !p.archived)
       .filter((p) => !q || p.name.toLowerCase().includes(q))
       .filter((p) => labels.every((l) => p.labels.includes(l)))
-      .sort((a, b) => a.name.localeCompare(b.name));
-    return route.fulfill({ json: { items: items.map(view) } });
+      .map((p) => ({ p, at: store.indexOf(p) }));
+    const sort = url.searchParams.get('sort') ?? 'name';
+    const key = sort.replace('-', '');
+    items.sort((a, b) => (key === 'createdAt' ? a.at - b.at : a.p.name.localeCompare(b.p.name)));
+    if (sort.startsWith('-')) items.reverse();
+    return route.fulfill({ json: { items: items.map(({ p, at }) => view(p, at)) } });
   });
 
   await page.route(/\/api\/v1\/projects\/[0-9a-f-]+$/, async (route) => {
