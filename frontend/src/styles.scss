@@ -1,7 +1,15 @@
 // Siemens iX provides the theme: see DESIGN.md. Its stylesheets are listed in
 // angular.json ("styles"); the theme is chosen by the attributes on <html>.
+//
+// iX components (header, content) add padding to `width: 100%`. Without
+// border-box they overflow the viewport and cause scroll bars.
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
 html,
 body {
-  height: 100%;
   margin: 0;
 }
