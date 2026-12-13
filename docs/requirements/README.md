@@ -50,6 +50,7 @@ Every bullet under "Planned features" and "What it is not" in the [README](../..
 | Stage rules per service | REQ-SVC-005, REQ-SVC-006, REQ-EVT-003 |
 | Staging view | REQ-BOARD-001 to REQ-BOARD-003 |
 | Release calendar (planned and actual, week and month) | REQ-SCH-001, REQ-SCH-002, REQ-SCH-005 |
+| Release trains, milestones, Gantt-like timeline | REQ-TRN-001 to REQ-TRN-016 |
 | Table view (sort and filter) | REQ-SCH-003, REQ-SCH-004, REQ-SCH-006 |
 | REST API (read everything, write from pipelines) | REQ-AUTH-005, REQ-EVT-001 to REQ-EVT-010 |
 | API keys for pipelines | REQ-KEY-004, REQ-EVT-007, REQ-EVT-008 |
