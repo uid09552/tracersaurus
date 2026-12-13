@@ -32,77 +32,101 @@ interface Modal {
   imports: [ErrorState],
   template: `
     <a href="/projects" class="back" (click)="back($event)">All projects</a>
-    <h1 class="ix-text-h1" data-testid="settings-title">{{ title() }}</h1>
 
     @if (error(); as e) {
       <app-error-state [title]="e.title" [traceId]="e.traceId" />
     } @else {
       <section aria-labelledby="stages-heading">
         <div class="head">
-          <h2 id="stages-heading" class="ix-text-h2">Stages</h2>
+          <div>
+            <h1 id="stages-heading" class="ix-text-h1" data-testid="settings-title">
+              Release Stages
+            </h1>
+            <p class="sub" data-testid="project-name-text">{{ title() }}</p>
+            @if (session.canWrite()) {
+              <p class="sub">Drag a stage to reorder it, or use the Up and Down buttons.</p>
+            }
+          </div>
           @if (session.canWrite()) {
             <ix-button data-testid="add-stage" icon="plus" (click)="openStage(null)"
-              >Add stage</ix-button
+              >Add Stage</ix-button
             >
           }
         </div>
-        @if (session.canWrite()) {
-          <p class="hint">Drag a stage to reorder it, or use the Up and Down buttons.</p>
-        }
-        <ul class="list" data-testid="stage-list">
-          @for (s of stages(); track s.id; let i = $index; let last = $last) {
-            <li
-              class="row"
-              data-testid="stage-row"
-              [attr.draggable]="session.canWrite() ? 'true' : null"
-              (dragstart)="dragFrom = i"
-              (dragover)="$event.preventDefault()"
-              (drop)="drop($event, i)"
-            >
-              <div>
-                <strong data-testid="stage-name">{{ s.name }}</strong>
-                @if (s.releaseOfRecord) {
-                  <span class="badge" data-testid="release-badge">Release of record</span>
+        <div class="card">
+          <div class="row header" aria-hidden="true">
+            <span class="grip"></span>
+            <span class="order">Order</span>
+            <span class="stage">Stage</span>
+            <span class="actions">Actions</span>
+          </div>
+          <ul class="list" data-testid="stage-list">
+            @for (s of stages(); track s.id; let i = $index; let last = $last) {
+              <li
+                class="row"
+                data-testid="stage-row"
+                [attr.draggable]="session.canWrite() ? 'true' : null"
+                (dragstart)="dragFrom = i"
+                (dragover)="$event.preventDefault()"
+                (drop)="drop($event, i)"
+              >
+                <span class="grip" aria-hidden="true">⋮⋮</span>
+                <span class="order"
+                  ><span class="num">{{ i + 1 }}</span></span
+                >
+                <span class="stage">
+                  <ix-pill [variant]="tone(i)" data-testid="stage-name">{{ s.name }}</ix-pill>
+                  @if (s.releaseOfRecord) {
+                    <span class="badge" data-testid="release-badge">Release of record</span>
+                  }
+                </span>
+                @if (session.canWrite()) {
+                  <div class="actions">
+                    <ix-button
+                      variant="secondary"
+                      outline
+                      data-testid="move-up"
+                      [disabled]="i === 0"
+                      (click)="shift(i, -1)"
+                      >Up</ix-button
+                    >
+                    <ix-button
+                      variant="secondary"
+                      outline
+                      data-testid="move-down"
+                      [disabled]="last"
+                      (click)="shift(i, 1)"
+                      >Down</ix-button
+                    >
+                    <ix-button
+                      variant="secondary"
+                      outline
+                      data-testid="rename-stage"
+                      (click)="openStage(s)"
+                      >Rename</ix-button
+                    >
+                    <ix-button
+                      variant="secondary"
+                      outline
+                      data-testid="set-release"
+                      [disabled]="s.releaseOfRecord"
+                      (click)="setRelease(s)"
+                      >Release of record</ix-button
+                    >
+                    <ix-button
+                      variant="secondary"
+                      outline
+                      data-testid="archive-stage"
+                      [disabled]="s.releaseOfRecord"
+                      (click)="archive(s)"
+                      >Archive</ix-button
+                    >
+                  </div>
                 }
-              </div>
-              @if (session.canWrite()) {
-                <div class="actions">
-                  <ix-button
-                    variant="secondary"
-                    data-testid="move-up"
-                    [disabled]="i === 0"
-                    (click)="shift(i, -1)"
-                    >Up</ix-button
-                  >
-                  <ix-button
-                    variant="secondary"
-                    data-testid="move-down"
-                    [disabled]="last"
-                    (click)="shift(i, 1)"
-                    >Down</ix-button
-                  >
-                  <ix-button variant="secondary" data-testid="rename-stage" (click)="openStage(s)"
-                    >Rename</ix-button
-                  >
-                  <ix-button
-                    variant="secondary"
-                    data-testid="set-release"
-                    [disabled]="s.releaseOfRecord"
-                    (click)="setRelease(s)"
-                    >Release of record</ix-button
-                  >
-                  <ix-button
-                    variant="secondary"
-                    data-testid="archive-stage"
-                    [disabled]="s.releaseOfRecord"
-                    (click)="archive(s)"
-                    >Archive</ix-button
-                  >
-                </div>
-              }
-            </li>
-          }
-        </ul>
+              </li>
+            }
+          </ul>
+        </div>
         @if (stageError(); as message) {
           <p role="alert" data-testid="stage-error">{{ message }}</p>
         }
@@ -110,15 +134,33 @@ interface Modal {
 
       <section aria-labelledby="services-heading">
         <div class="head">
-          <h2 id="services-heading" class="ix-text-h2">Services</h2>
+          <div class="title">
+            <ix-icon name="project" size="32" class="accent" aria-hidden="true"></ix-icon>
+            <div>
+              <h2 id="services-heading" class="ix-text-h2">Services</h2>
+              <p class="sub">Configure services for this release configuration.</p>
+            </div>
+          </div>
           @if (session.canWrite()) {
-            <ix-button data-testid="create-service" icon="plus" (click)="openService()"
+            <ix-button
+              variant="secondary"
+              outline
+              data-testid="create-service"
+              icon="plus"
+              (click)="openService()"
               >New service</ix-button
             >
           }
         </div>
         @if (services().length === 0) {
-          <ix-empty-state data-testid="services-empty" header="No services yet"></ix-empty-state>
+          <div class="empty" data-testid="services-empty">
+            <ix-icon name="project" size="48" class="accent" aria-hidden="true"></ix-icon>
+            <strong>No services yet</strong>
+            <span>Add services to define what should be deployed for this release.</span>
+            @if (session.canWrite()) {
+              <ix-button icon="plus" (click)="openService()">New service</ix-button>
+            }
+          </div>
         } @else {
           <ul class="list" data-testid="service-list">
             @for (s of services(); track s.id) {
@@ -129,7 +171,11 @@ interface Modal {
                     <div>{{ s.description }}</div>
                   }
                 </div>
-                <ix-button variant="secondary" data-testid="open-service" (click)="openDetail(s)"
+                <ix-button
+                  variant="secondary"
+                  outline
+                  data-testid="open-service"
+                  (click)="openDetail(s)"
                   >Open</ix-button
                 >
               </li>
@@ -224,35 +270,88 @@ interface Modal {
     .head {
       display: flex;
       justify-content: space-between;
-      align-items: center;
+      align-items: flex-start;
       margin-block: var(--theme-space-4, 1rem);
     }
-    .hint {
+    .head .title {
+      display: flex;
+      align-items: center;
+      gap: var(--theme-space-3, 0.75rem);
+    }
+    .sub {
+      margin: 0;
       color: var(--theme-color-soft-text);
+    }
+    .accent {
+      color: var(--theme-color-primary);
+    }
+    section + section {
+      margin-block-start: var(--theme-space-8, 2rem);
+    }
+    .card {
+      border: 1px solid var(--theme-color-soft-bdr);
+      border-radius: var(--theme-default-border-radius, 4px);
+      overflow: hidden;
     }
     .list {
       list-style: none;
       padding: 0;
+      margin: 0;
     }
     .row {
       display: flex;
-      justify-content: space-between;
       align-items: center;
       gap: var(--theme-space-4, 1rem);
-      padding-block: var(--theme-space-3, 0.75rem);
+      padding: var(--theme-space-3, 0.75rem) var(--theme-space-4, 1rem);
       border-bottom: 1px solid var(--theme-color-soft-bdr);
+    }
+    .list > .row:last-child {
+      border-bottom: 0;
+    }
+    .row.header {
+      font-weight: 600;
+      background: var(--theme-color-1);
     }
     .row[draggable='true'] {
       cursor: grab;
     }
+    .grip {
+      width: 1.5rem;
+      color: var(--theme-color-soft-text);
+    }
+    .order {
+      width: 3rem;
+    }
+    .num {
+      display: inline-flex;
+      justify-content: center;
+      align-items: center;
+      width: 2rem;
+      height: 2rem;
+      border-radius: 50%;
+      background: var(--theme-color-3);
+    }
+    .stage {
+      flex: 1;
+    }
     .actions {
       display: flex;
       flex-wrap: wrap;
+      justify-content: flex-end;
       gap: var(--theme-space-2, 0.5rem);
     }
     .badge {
       margin-inline-start: var(--theme-space-2, 0.5rem);
       color: var(--theme-color-soft-text);
+    }
+    .empty {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: var(--theme-space-2, 0.5rem);
+      padding: var(--theme-space-8, 2rem);
+      border: 1px dashed var(--theme-color-soft-bdr);
+      border-radius: var(--theme-default-border-radius, 4px);
     }
   `,
 })
@@ -274,6 +373,11 @@ export class ProjectSettings implements OnInit {
   protected readonly saving = signal(false);
   /** Which dialog is open, so only its errors show. */
   protected readonly open = signal<'stage' | 'service' | ''>('');
+
+  /** Pill colour per position, from the iX status variants. */
+  protected tone(index: number): string {
+    return ['information', 'success', 'accent', 'neutral'][index % 4];
+  }
 
   protected stageName = '';
   protected serviceName = '';
