@@ -21,11 +21,13 @@ use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use tower::ServiceExt;
 use tracersaurus_api::{
-    Authentication, Limits, Metrics, Secured, builtin_operations, router_observed, v1,
+    Authentication, Limits, Metrics, builtin_operations, project_routes, router_observed, v1,
 };
 use tracersaurus_application::{
     auth::{AuthError, Authenticator, ClaimSettings, Principal, UserDirectory},
-    ports::{Readiness, TokenVerifier},
+    ports::{AuditEvent, AuditLog, FixedClock, Readiness, TokenVerifier},
+    projects::Projects,
+    testing::InMemoryProjects,
 };
 use tracersaurus_domain::{TenantId, TenantName};
 
@@ -42,20 +44,23 @@ enum Fixture {
     /// The answer depends only on the caller. A caller of another tenant gets
     /// their own tenant's answer and nothing of the first tenant's.
     CallerOnly,
+    /// A project operation: seeded in tenant A, called as tenant B, it answers
+    /// 404 (or, for creating, makes B's own project and leaves A's alone).
+    Project,
     /// Not built yet (the task that builds it); the route must not exist.
     Pending(&'static str),
 }
 
-use Fixture::{CallerOnly, Pending};
+use Fixture::{CallerOnly, Pending, Project};
 
 /// One entry per `operationId` in the spec.
 fn fixtures() -> Vec<(&'static str, Fixture)> {
     vec![
         ("getMe", CallerOnly),
         ("listProjects", Pending("T2.1")),
-        ("createProject", Pending("T2.1")),
-        ("getProject", Pending("T2.1")),
-        ("updateProject", Pending("T2.1")),
+        ("createProject", Project),
+        ("getProject", Project),
+        ("updateProject", Project),
         ("listStages", Pending("T3.1")),
         ("createStage", Pending("T3.1")),
         ("updateStage", Pending("T3.1")),
@@ -154,6 +159,7 @@ fn every_operation_in_the_spec_has_a_fixture_and_no_fixture_is_stale() -> TestRe
 fn pending_means_no_route_and_a_checked_operation_has_one() -> TestResult {
     let mounted: BTreeSet<(String, String)> = builtin_operations()
         .into_iter()
+        .chain(project_routes(projects()).operations().iter().cloned())
         .map(|o| (o.method.to_owned(), o.path))
         .collect();
     let operations = spec_operations()?;
@@ -170,7 +176,7 @@ fn pending_means_no_route_and_a_checked_operation_has_one() -> TestResult {
                     "{id} has a route but is pending for {task}: write its fixture"
                 ));
             }
-            (CallerOnly, false) => wrong.push(format!("{id} has a fixture but no route")),
+            (CallerOnly | Project, false) => wrong.push(format!("{id} has a fixture but no route")),
             _ => {}
         }
     }
@@ -241,7 +247,25 @@ impl UserDirectory for Directory {
     }
 }
 
+struct Quiet;
+
+impl AuditLog for Quiet {
+    fn record(&self, _: &AuditEvent) {}
+}
+
+fn projects() -> Arc<Projects> {
+    Arc::new(Projects::new(
+        Arc::new(InMemoryProjects::default()),
+        Arc::new(FixedClock(std::time::SystemTime::UNIX_EPOCH)),
+        Arc::new(Quiet),
+    ))
+}
+
 fn app() -> Router {
+    app_with(projects())
+}
+
+fn app_with(projects: Arc<Projects>) -> Router {
     let authentication = Authentication::Tokens(Arc::new(Authenticator::new(
         Arc::new(Verifier),
         Arc::new(Directory),
@@ -250,7 +274,7 @@ fn app() -> Router {
     router_observed(
         Limits::default(),
         Arc::new(Ready),
-        v1(authentication, Secured::new()),
+        v1(authentication, project_routes(projects)),
         Arc::new(Metrics::new()),
     )
 }
@@ -299,5 +323,96 @@ async fn a_caller_only_operation_never_shows_another_tenants_data() -> TestResul
             );
         }
     }
+    Ok(())
+}
+
+type Sent = (StatusCode, Option<String>, Value);
+
+async fn send(
+    app: &Router,
+    token: &str,
+    method: &str,
+    path: &str,
+    if_match: Option<&str>,
+    body: Option<&str>,
+) -> Result<Sent, Box<dyn std::error::Error>> {
+    let mut request = Request::builder()
+        .method(method)
+        .uri(format!("/api/v1{path}"))
+        .header("authorization", format!("Bearer {token}"));
+    if body.is_some() {
+        request = request.header("content-type", "application/json");
+    }
+    if let Some(tag) = if_match {
+        request = request.header("if-match", tag);
+    }
+    let response = app
+        .clone()
+        .oneshot(request.body(Body::from(body.unwrap_or("").to_owned()))?)
+        .await?;
+    let status = response.status();
+    let etag = response
+        .headers()
+        .get("etag")
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_owned);
+    let bytes = response.into_body().collect().await?.to_bytes();
+    Ok((
+        status,
+        etag,
+        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+    ))
+}
+
+/// One store for both tenants, so the check is about isolation, not about two stores.
+#[tokio::test]
+async fn project_operations_never_reach_another_tenants_project() -> TestResult {
+    let app = app_with(projects());
+    let (status, etag, made) = send(
+        &app,
+        "acme",
+        "POST",
+        "/projects",
+        None,
+        Some(r#"{"name":"Secret"}"#),
+    )
+    .await?;
+    assert_eq!(status, StatusCode::CREATED);
+    let id = made["id"].as_str().ok_or("id")?.to_owned();
+    let etag = etag.ok_or("etag")?;
+    let path = format!("/projects/{id}");
+
+    // getProject
+    let (status, _, body) = send(&app, "other", "GET", &path, None, None).await?;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert!(!body.to_string().contains("Secret"), "{body}");
+    // updateProject: even with the right ETag
+    let (status, _, _) = send(
+        &app,
+        "other",
+        "PATCH",
+        &path,
+        Some(&etag),
+        Some(r#"{"name":"Mine"}"#),
+    )
+    .await?;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    // createProject: the same name is free in another tenant and touches nothing of acme's
+    let (status, _, theirs) = send(
+        &app,
+        "other",
+        "POST",
+        "/projects",
+        None,
+        Some(r#"{"name":"Secret"}"#),
+    )
+    .await?;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_ne!(theirs["id"], made["id"]);
+    // acme's project is unchanged
+    let (status, again, body) = send(&app, "acme", "GET", &path, None, None).await?;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(again.as_deref(), Some(etag.as_str()));
+    assert_eq!(body["name"], "Secret");
     Ok(())
 }

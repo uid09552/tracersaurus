@@ -90,6 +90,9 @@ pub enum DbError {
     /// No connection could be had from the pool in time.
     #[error("no database connection available")]
     Unavailable,
+    /// A unique constraint was violated: the row exists already.
+    #[error("the row exists already")]
+    Conflict,
     /// A query failed. The cause is logged, never returned: it may name
     /// tables, columns or values.
     #[error("database operation failed")]
@@ -287,9 +290,15 @@ where
             work(connection).await
         })
         .await
-        .map_err(|error: diesel::result::Error| {
-            tracing::error!(%error, "tenant transaction failed");
-            DbError::Query
+        .map_err(|error: diesel::result::Error| match error {
+            diesel::result::Error::DatabaseError(
+                diesel::result::DatabaseErrorKind::UniqueViolation,
+                _,
+            ) => DbError::Conflict,
+            other => {
+                tracing::error!(error = %other, "tenant transaction failed");
+                DbError::Query
+            }
         })
 }
 

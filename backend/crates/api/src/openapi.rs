@@ -5,10 +5,29 @@
 
 use utoipa::OpenApi;
 
-use crate::auth::{Me, TenantView};
+use crate::{
+    auth::{Me, TenantView},
+    projects::{Actor, Audit, ProjectCreate, ProjectUpdate, ProjectView},
+};
 
 #[derive(OpenApi)]
-#[openapi(paths(crate::auth::me), components(schemas(Me, TenantView)))]
+#[openapi(
+    paths(
+        crate::auth::me,
+        crate::projects::create_project,
+        crate::projects::get_project,
+        crate::projects::update_project
+    ),
+    components(schemas(
+        Me,
+        TenantView,
+        Actor,
+        Audit,
+        ProjectCreate,
+        ProjectUpdate,
+        ProjectView
+    ))
+)]
 struct ApiDoc;
 
 /// The OpenAPI document of the operations documented in code so far.

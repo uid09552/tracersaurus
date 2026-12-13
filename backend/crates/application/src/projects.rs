@@ -1,0 +1,335 @@
+//! Projects (task T2.1, REQ-PROJ-001 to 005): create, read, update and archive.
+//!
+//! The use case checks the rules first, so a client gets every field problem at
+//! once, and keeps the order of checks the contract promises for updates:
+//! the resource (404), then `If-Match` missing (428) or malformed (400) or stale
+//! (412), then the body (422). The repository does the writes and decides
+//! atomically that the ETag it was given is still current.
+
+use std::{
+    future::Future,
+    pin::Pin,
+    sync::Arc,
+    time::{Duration, SystemTime},
+};
+
+use tracersaurus_domain::{
+    FieldProblem, TenantId, check_description, check_labels, check_name, stage_names,
+    truncate_to_micros, unix_micros,
+};
+
+use crate::{
+    auth::AuthContext,
+    ports::{AuditAction, AuditEvent, AuditLog, Clock},
+};
+
+type Fut<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+
+/// Who did something: a user, or later an API key. A snapshot, so history stays
+/// readable after a rename or a revoked key.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Actor {
+    pub kind: ActorKind,
+    pub id: String,
+    pub display_name: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ActorKind {
+    User,
+    ApiKey,
+}
+
+impl ActorKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::User => "user",
+            Self::ApiKey => "apiKey",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Project {
+    pub id: String,
+    pub name: String,
+    pub description: Option<String>,
+    pub labels: Vec<String>,
+    pub archived: bool,
+    pub created_at: SystemTime,
+    pub created_by: Actor,
+    pub updated_at: Option<SystemTime>,
+}
+
+impl Project {
+    /// The strong validator: it changes whenever a caller-changeable field does
+    /// (`updated_at` moves on every update). Quoted, as `ETag` headers are.
+    pub fn etag(&self) -> String {
+        format!(
+            "\"{}\"",
+            unix_micros(self.updated_at.unwrap_or(self.created_at))
+        )
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Stage {
+    pub id: String,
+    pub name: String,
+    pub position: i32,
+    pub release_of_record: bool,
+}
+
+/// A created project with the stages it got.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CreatedProject {
+    pub project: Project,
+    pub stages: Vec<Stage>,
+}
+
+/// What a caller asks for when creating a project.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewProject {
+    pub name: String,
+    pub description: Option<String>,
+    pub labels: Vec<String>,
+    /// `None`: the default stages.
+    pub stages: Option<Vec<String>>,
+}
+
+/// What a caller changes. Fields left `None` stay as they are.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ProjectPatch {
+    pub name: Option<String>,
+    pub description: Option<String>,
+    pub labels: Option<Vec<String>>,
+    pub archived: Option<bool>,
+}
+
+impl ProjectPatch {
+    fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ProjectError {
+    /// A rule is broken; lists every field (422).
+    Invalid(Vec<FieldProblem>),
+    /// Unknown, or in another tenant: one answer (404).
+    NotFound,
+    /// The name is taken (409).
+    Conflict,
+    /// `If-Match` is missing (428).
+    PreconditionRequired,
+    /// `If-Match` is not a strong, quoted validator (400).
+    BadIfMatch,
+    /// `If-Match` is not the current ETag (412).
+    PreconditionFailed,
+    /// The store could not be reached. The cause is in the log (503).
+    Unavailable,
+}
+
+/// A project to store, after the rules were checked.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProjectRecord {
+    pub name: String,
+    pub description: Option<String>,
+    pub labels: Vec<String>,
+    pub stages: Vec<String>,
+    pub actor: Actor,
+    pub at: SystemTime,
+}
+
+/// A change to store.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProjectChange {
+    pub patch: ProjectPatch,
+    pub at: SystemTime,
+}
+
+/// Where projects are kept. Every call is for one tenant; a row of another
+/// tenant is never visible, even by ID.
+pub trait ProjectRepository: Send + Sync {
+    /// Stores the project and its stages in one step. `Conflict` if the name is taken.
+    fn create<'a>(
+        &'a self,
+        tenant: &'a TenantId,
+        record: ProjectRecord,
+    ) -> Fut<'a, Result<CreatedProject, ProjectError>>;
+
+    fn get<'a>(
+        &'a self,
+        tenant: &'a TenantId,
+        id: &'a str,
+    ) -> Fut<'a, Result<Option<Project>, ProjectError>>;
+
+    /// Applies `change` if the project's ETag is still `expected_etag`, in one step:
+    /// `NotFound`, `PreconditionFailed` or `Conflict` (the new name is taken) otherwise.
+    fn update<'a>(
+        &'a self,
+        tenant: &'a TenantId,
+        id: &'a str,
+        expected_etag: &'a str,
+        change: ProjectChange,
+    ) -> Fut<'a, Result<Project, ProjectError>>;
+}
+
+/// The project use cases.
+pub struct Projects {
+    repository: Arc<dyn ProjectRepository>,
+    clock: Arc<dyn Clock>,
+    audit: Arc<dyn AuditLog>,
+}
+
+fn is_id(text: &str) -> bool {
+    TenantId::new(text).is_ok()
+}
+
+/// A strong validator: one quoted string of printable ASCII, no `W/`, not `*`.
+fn well_formed(etag: &str) -> bool {
+    let inner = etag
+        .strip_prefix('"')
+        .and_then(|rest| rest.strip_suffix('"'));
+    inner.is_some_and(|inner| {
+        (1..=126).contains(&inner.len())
+            && inner
+                .bytes()
+                .all(|b| (b'!'..=b'~').contains(&b) && b != b'"')
+    })
+}
+
+fn check_patch(patch: &ProjectPatch) -> Vec<FieldProblem> {
+    let mut problems = Vec::new();
+    if patch.is_empty() {
+        problems.push(FieldProblem {
+            pointer: String::new(),
+            message: "at least one field".to_owned(),
+        });
+    }
+    problems.extend(patch.name.as_deref().and_then(|n| check_name("/name", n)));
+    problems.extend(
+        patch
+            .description
+            .as_deref()
+            .and_then(|d| check_description("/description", d)),
+    );
+    if let Some(labels) = &patch.labels {
+        problems.extend(check_labels("/labels", labels));
+    }
+    problems
+}
+
+impl Projects {
+    pub fn new(
+        repository: Arc<dyn ProjectRepository>,
+        clock: Arc<dyn Clock>,
+        audit: Arc<dyn AuditLog>,
+    ) -> Self {
+        Self {
+            repository,
+            clock,
+            audit,
+        }
+    }
+
+    fn actor(context: &AuthContext) -> Actor {
+        Actor {
+            kind: ActorKind::User,
+            id: context.user_id.clone(),
+            display_name: context.display_name.clone(),
+        }
+    }
+
+    fn audited(&self, context: &AuthContext, project_id: &str) {
+        self.audit.record(&AuditEvent {
+            action: AuditAction::Write,
+            success: true,
+            tenant_id: Some(context.tenant_id.to_string()),
+            user: Some(context.user_id.clone()),
+            trace_id: None,
+            resource: Some("project".to_owned()),
+            resource_id: Some(project_id.to_owned()),
+        });
+    }
+
+    pub async fn create(
+        &self,
+        context: &AuthContext,
+        input: NewProject,
+    ) -> Result<CreatedProject, ProjectError> {
+        let mut problems = Vec::new();
+        problems.extend(check_name("/name", &input.name));
+        problems.extend(
+            input
+                .description
+                .as_deref()
+                .and_then(|d| check_description("/description", d)),
+        );
+        problems.extend(check_labels("/labels", &input.labels));
+        let stages = match stage_names(input.stages.as_deref()) {
+            Ok(stages) => stages,
+            Err(found) => {
+                problems.extend(found);
+                Vec::new()
+            }
+        };
+        if !problems.is_empty() {
+            return Err(ProjectError::Invalid(problems));
+        }
+        let record = ProjectRecord {
+            name: input.name,
+            description: input.description,
+            labels: input.labels,
+            stages,
+            actor: Self::actor(context),
+            at: truncate_to_micros(self.clock.now()),
+        };
+        let created = self.repository.create(&context.tenant_id, record).await?;
+        self.audited(context, &created.project.id);
+        Ok(created)
+    }
+
+    pub async fn get(&self, context: &AuthContext, id: &str) -> Result<Project, ProjectError> {
+        if !is_id(id) {
+            return Err(ProjectError::NotFound);
+        }
+        self.repository
+            .get(&context.tenant_id, id)
+            .await?
+            .ok_or(ProjectError::NotFound)
+    }
+
+    /// `if_match` is the raw header value, if the request had one.
+    pub async fn update(
+        &self,
+        context: &AuthContext,
+        id: &str,
+        if_match: Option<&str>,
+        patch: ProjectPatch,
+    ) -> Result<Project, ProjectError> {
+        let current = self.get(context, id).await?;
+        let expected = if_match.ok_or(ProjectError::PreconditionRequired)?;
+        if !well_formed(expected) {
+            return Err(ProjectError::BadIfMatch);
+        }
+        if expected != current.etag() {
+            return Err(ProjectError::PreconditionFailed);
+        }
+        let problems = check_patch(&patch);
+        if !problems.is_empty() {
+            return Err(ProjectError::Invalid(problems));
+        }
+        // The ETag is the update time, so it must move on every update even if
+        // the clock does not (a coarse or stepped clock).
+        let last = current.updated_at.unwrap_or(current.created_at);
+        let at = truncate_to_micros(self.clock.now()).max(last + Duration::from_micros(1));
+        let change = ProjectChange { patch, at };
+        let updated = self
+            .repository
+            .update(&context.tenant_id, id, expected, change)
+            .await?;
+        self.audited(context, &updated.id);
+        Ok(updated)
+    }
+}
