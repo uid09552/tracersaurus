@@ -6,6 +6,7 @@
 //! limits, applied once in [`router_with`]. The probes are `/healthz`
 //! (liveness) and `/readyz` (readiness).
 
+mod auth;
 mod dev;
 mod json;
 mod metrics;
@@ -28,6 +29,7 @@ use tower_http::{
 };
 use tracersaurus_application::ports::Readiness;
 
+pub use auth::{Authentication, Secured, v1};
 pub use json::ValidJson;
 pub use metrics::{Metrics, metrics_router};
 pub use pagination::{Cursor, MAX_CURSOR_LEN, Page};

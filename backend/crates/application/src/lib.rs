@@ -4,5 +4,6 @@
 //! infrastructure depend on this crate, never the other way round
 //! (`scripts/check-layers.sh`).
 
+pub mod auth;
 pub mod ports;
 pub mod tenants;

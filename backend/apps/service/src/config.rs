@@ -24,7 +24,7 @@ use serde::Deserialize;
 const ENV_PREFIX: &str = "TRACERSAURUS";
 
 /// Every configuration key, in the order the documentation lists them.
-pub const KEYS: [&str; 14] = [
+pub const KEYS: [&str; 16] = [
     "bind",
     "max_body_bytes",
     "request_timeout_secs",
@@ -35,6 +35,8 @@ pub const KEYS: [&str; 14] = [
     "oidc_audience",
     "tenant_claim",
     "role_claim",
+    "token_max_lifetime_secs",
+    "jwks_url",
     "rate_limit_per_minute",
     "max_concurrent_requests",
     "shutdown_grace_secs",
@@ -92,6 +94,13 @@ pub struct Config {
     /// Name of the token claim that holds the role.
     #[garde(custom(check_claim_name))]
     pub role_claim: String,
+    /// Longest accepted token lifetime (`exp` minus `iat`), in seconds.
+    #[garde(range(min = 60, max = 86_400))]
+    pub token_max_lifetime_secs: u64,
+    /// Address of the issuer's key set. Default: found through the issuer's
+    /// OIDC discovery document. Needs `oidc_issuer`.
+    #[garde(custom(check_jwks_url))]
+    pub jwks_url: Option<String>,
     /// Requests per minute allowed from one client address.
     #[garde(range(min = 1, max = 1_000_000))]
     pub rate_limit_per_minute: u32,
@@ -120,11 +129,24 @@ impl Default for Config {
             oidc_audience: None,
             tenant_claim: "tenant".to_owned(),
             role_claim: "roles".to_owned(),
+            token_max_lifetime_secs: 3600,
+            jwks_url: None,
             rate_limit_per_minute: 600,
             max_concurrent_requests: 512,
             shutdown_grace_secs: 25,
             metrics_bind: None,
         }
+    }
+}
+
+fn check_jwks_url(value: &Option<String>, _: &()) -> garde::Result {
+    match value {
+        Some(url)
+            if !is_plain(url) || !(url.starts_with("http://") || url.starts_with("https://")) =>
+        {
+            Err(garde::Error::new("must be an http:// or https:// address"))
+        }
+        _ => Ok(()),
     }
 }
 
@@ -286,6 +308,9 @@ pub fn load(sources: Sources) -> Result<Config, ConfigError> {
     };
     if config.oidc_issuer.is_some() && config.oidc_audience.is_none() {
         problems.push("oidc_audience: required when oidc_issuer is set".to_owned());
+    }
+    if config.jwks_url.is_some() && config.oidc_issuer.is_none() {
+        problems.push("oidc_issuer: required when jwks_url is set".to_owned());
     }
     if config.oidc_audience.is_some() && config.oidc_issuer.is_none() {
         problems.push("oidc_issuer: required when oidc_audience is set".to_owned());
@@ -630,7 +655,8 @@ mod tests {
         for key in KEYS {
             let value = match key {
                 "bind" | "metrics_bind" => "\"127.0.0.1:8080\"",
-                "database_url" | "oidc_issuer" | "oidc_audience" => continue,
+                "database_url" | "oidc_issuer" | "oidc_audience" | "jwks_url" => continue,
+                "token_max_lifetime_secs" => "600",
                 "tenant_claim" | "role_claim" => "\"x\"",
                 _ => "5",
             };
@@ -640,5 +666,40 @@ mod tests {
             });
             assert!(result.is_ok(), "{key}: {result:?}");
         }
+    }
+
+    #[test]
+    fn token_lifetime_and_key_set_address_are_checked() {
+        let load_file = |text: &str| {
+            load(Sources {
+                file: Some(text.to_owned()),
+                ..Sources::default()
+            })
+        };
+        assert_eq!(load_file("").unwrap().token_max_lifetime_secs, 3600);
+        for bad in ["59", "86401", "0"] {
+            let message = load_file(&format!("token_max_lifetime_secs = {bad}\n"))
+                .unwrap_err()
+                .to_string();
+            assert!(
+                message.contains("token_max_lifetime_secs"),
+                "{bad}: {message}"
+            );
+        }
+        for ok in ["60", "86400"] {
+            assert!(load_file(&format!("token_max_lifetime_secs = {ok}\n")).is_ok());
+        }
+        let with_issuer = |url: &str| {
+            load_file(&format!(
+                "oidc_issuer = \"https://idp.example.test\"\noidc_audience = \"a\"\njwks_url = \"{url}\"\n"
+            ))
+        };
+        assert!(with_issuer("https://idp.example.test/certs").is_ok());
+        assert!(with_issuer("ftp://idp/certs").is_err());
+        assert!(with_issuer("idp/certs").is_err());
+        let alone = load_file("jwks_url = \"https://idp.example.test/certs\"\n")
+            .unwrap_err()
+            .to_string();
+        assert!(alone.contains("oidc_issuer"), "{alone}");
     }
 }

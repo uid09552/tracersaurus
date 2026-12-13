@@ -25,8 +25,9 @@ While it runs:
 * The tenant name `demo` cannot be created with `tenant create` (it is
   reserved for dev mode).
 
-**Not built yet** (needs T1.5, authentication and `GET /me`): running requests as
-user `dev` with role `user`, `devMode` and `authMethod: dev` in `/me`, the `dev`
-user row, ignoring tokens and API keys, `--dev-role viewer`, and rejecting a
-token for tenant `demo` in normal mode. The Helm chart test (no `--dev-mode` in
-any template) waits for the chart (T1.11).
+* Every request runs as the real user record `dev` (role `user`) in tenant `demo`.
+  Tokens and API keys are ignored. `GET /api/v1/me` returns `devMode: true` and
+  `authMethod: dev`.
+
+**Not built yet:** `--dev-role viewer` (needs its approval, open question 3) and
+the Helm chart test (no `--dev-mode` in any template), which waits for the chart (T1.11).

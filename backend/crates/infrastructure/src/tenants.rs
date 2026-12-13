@@ -10,13 +10,16 @@ use tracersaurus_application::tenants::{NewTenant, Tenant, TenantRepository, Ten
 use tracersaurus_domain::{TenantId, TenantName};
 
 use crate::db::Pool;
+use schema::tenants;
 
-diesel::table! {
-    tenants (id) {
-        id -> Uuid,
-        name -> Text,
-        display_name -> Nullable<Text>,
-        created_at -> Timestamptz,
+pub(crate) mod schema {
+    diesel::table! {
+        tenants (id) {
+            id -> Uuid,
+            name -> Text,
+            display_name -> Nullable<Text>,
+            created_at -> Timestamptz,
+        }
     }
 }
 
