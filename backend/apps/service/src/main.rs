@@ -2,6 +2,7 @@
 
 mod cli;
 mod config;
+mod database;
 mod server;
 
 use clap::Parser;
@@ -24,6 +25,11 @@ async fn main() -> anyhow::Result<()> {
             env: Sources::env_from_process(),
             flags: args.flags(),
         })?,
+        Command::Migrate(args) => config::load(Sources {
+            file: args.config.as_deref().map(config::read_file).transpose()?,
+            env: Sources::env_from_process(),
+            flags: Default::default(),
+        })?,
     };
 
     tracing_subscriber::fmt()
@@ -37,5 +43,6 @@ async fn main() -> anyhow::Result<()> {
 
     match cli.command {
         Command::Serve(_) => server::serve(config).await,
+        Command::Migrate(_) => database::migrate(&config).await,
     }
 }

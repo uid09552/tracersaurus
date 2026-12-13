@@ -3,6 +3,9 @@
 //! adapters never depend on it, only composition roots do
 //! (`scripts/check-layers.sh`).
 
+mod audit;
 mod clock;
+pub mod db;
 
+pub use audit::TracingAuditLog;
 pub use clock::SystemClock;

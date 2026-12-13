@@ -22,15 +22,21 @@ tracersaurus-infrastructure = { path = "crates/infrastructure", version = "0.0.1
 tracersaurus-api = { path = "crates/api", version = "0.0.1" }
 
 anyhow = "1"
-axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "json", "matched-path", "query"] }
 clap = { version = "4", features = ["derive", "env"] }
+bb8 = "0.9"
 config = { version = "0.15", default-features = false, features = ["toml"] }
+diesel = { version = "2", default-features = false, features = ["postgres_backend"] }
+diesel-async = { version = "0.10", default-features = false, features = ["postgres", "bb8", "async-connection-wrapper"] }
+diesel_migrations = { version = "2", default-features = false }
 garde = { version = "0.23", default-features = false, features = ["derive"] }
+serde_json = "1"
 serde = { version = "1", features = ["derive"] }
 http-body-util = "0.1"
+thiserror = "2"
 tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "signal"] }
 tower = { version = "0.5", default-features = false, features = ["util"] }
-tower-http = { version = "0.6", default-features = false, features = ["limit", "timeout", "trace"] }
+tower-http = { version = "0.6", default-features = false, features = ["catch-panic", "limit", "timeout", "trace"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 

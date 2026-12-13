@@ -1,13 +1,64 @@
 //! Ports: what use cases need from the outside world, as traits that
 //! infrastructure implements.
 
-use std::time::SystemTime;
+use std::{future::Future, pin::Pin, time::SystemTime};
 
 /// The current time. Use cases read time only through this port, so tests and
 /// the golden dataset can fix it (`recordedAt`, the default `actualAt`, "late").
 pub trait Clock: Send + Sync {
     /// The current instant (UTC; `SystemTime` carries no time zone).
     fn now(&self) -> SystemTime;
+}
+
+/// Whether the service can do its work: the database is reachable and its
+/// migrations are applied. Behind `/readyz`; liveness (`/healthz`) never asks it.
+pub trait Readiness: Send + Sync {
+    /// `true` when the service is ready to take traffic. Never returns an
+    /// error: any failure to find out means "not ready".
+    fn is_ready(&self) -> Pin<Box<dyn Future<Output = bool> + Send + '_>>;
+}
+
+/// What happened in an audited event.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AuditAction {
+    /// A user or API key authenticated.
+    Login,
+    /// A request was refused: bad credentials, wrong role, wrong tenant.
+    Denied,
+    /// Data was created, changed or removed.
+    Write,
+}
+
+impl AuditAction {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Login => "login",
+            Self::Denied => "denied",
+            Self::Write => "write",
+        }
+    }
+}
+
+/// One audit event. It names who, what and where, never the data itself: no
+/// tokens, keys, SBOM contents or request bodies.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AuditEvent {
+    pub action: AuditAction,
+    /// `true` when the action went through, `false` when it failed or was refused.
+    pub success: bool,
+    pub tenant_id: Option<String>,
+    pub user: Option<String>,
+    /// The request's trace id, to find the matching request log line.
+    pub trace_id: Option<String>,
+    /// What was acted on, as a stable name such as `project` or `api_key`.
+    pub resource: Option<String>,
+    /// The resource's id, if it has one.
+    pub resource_id: Option<String>,
+}
+
+/// Where audit events go. Use cases record logins, denials and writes here.
+pub trait AuditLog: Send + Sync {
+    fn record(&self, event: &AuditEvent);
 }
 
 /// A clock that always returns the same instant, for tests.
