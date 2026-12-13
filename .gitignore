@@ -17,6 +17,9 @@ yarn-error.log*
 !.env.example
 *.pem
 *.key
+# Test-only TLS material for the JWKS tests; no secrets. See the README there.
+!backend/apps/service/tests/fixtures/*.pem
+!backend/apps/service/tests/fixtures/*.key
 
 # Editors and OS
 .idea/
