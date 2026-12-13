@@ -19,6 +19,7 @@ tracersaurus-application.workspace = true
 tracersaurus-domain.workspace = true
 
 [dev-dependencies]
+tracing-subscriber.workspace = true
 tokio = { workspace = true, features = ["time"] }
 
 [lints]

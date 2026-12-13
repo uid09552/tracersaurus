@@ -22,7 +22,7 @@ tracersaurus-infrastructure = { path = "crates/infrastructure", version = "0.0.1
 tracersaurus-api = { path = "crates/api", version = "0.0.1" }
 
 anyhow = "1"
-axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "json", "query"] }
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "json", "matched-path", "query"] }
 clap = { version = "4", features = ["derive", "env"] }
 bb8 = "0.9"
 config = { version = "0.15", default-features = false, features = ["toml"] }

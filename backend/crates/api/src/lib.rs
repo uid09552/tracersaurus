@@ -7,6 +7,7 @@
 //! (liveness) and `/readyz` (readiness).
 
 mod json;
+mod metrics;
 mod pagination;
 mod problem;
 mod query;
@@ -27,10 +28,11 @@ use tower_http::{
 use tracersaurus_application::ports::Readiness;
 
 pub use json::ValidJson;
+pub use metrics::{Metrics, metrics_router};
 pub use pagination::{Cursor, MAX_CURSOR_LEN, Page};
 pub use problem::{ApiError, FieldError};
 pub use query::{ListQuery, QuerySpec, Sort};
-pub use stack::TraceId;
+pub use stack::{Identity, TraceId};
 
 use stack::{ConcurrencyLimit, RateLimiter};
 
@@ -66,6 +68,17 @@ pub fn router(limits: Limits, readiness: Arc<dyn Readiness>) -> Router {
 /// The router with the shared stack around `routes`. The concurrency and rate
 /// limits apply to `routes` only; the probes are exempt.
 pub fn router_with(limits: Limits, readiness: Arc<dyn Readiness>, routes: Router) -> Router {
+    router_observed(limits, readiness, routes, Arc::new(Metrics::new()))
+}
+
+/// Like [`router_with`], recording request metrics into `metrics` and writing
+/// one log line per request.
+pub fn router_observed(
+    limits: Limits,
+    readiness: Arc<dyn Readiness>,
+    routes: Router,
+    metrics: Arc<Metrics>,
+) -> Router {
     let limited = routes
         .layer(from_fn_with_state(
             Arc::new(RateLimiter::new(limits.rate_limit_per_minute)),
@@ -88,6 +101,7 @@ pub fn router_with(limits: Limits, readiness: Arc<dyn Readiness>, routes: Router
         ))
         .layer(RequestBodyLimitLayer::new(limits.max_body_bytes))
         .layer(CatchPanicLayer::custom(stack::panic_response))
+        .layer(from_fn_with_state(metrics, stack::observe))
         .layer(from_fn(stack::finalize))
 }
 
