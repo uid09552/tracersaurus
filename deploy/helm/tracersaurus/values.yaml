@@ -1,0 +1,80 @@
+# Tracersaurus chart values. There are no secrets here: credentials are read
+# from Kubernetes Secrets that the operator creates (see docs/guides/helm.md).
+
+# Container images. Pin tag and digest in production.
+images:
+  backend:
+    repository: tracersaurus-backend
+    tag: ""            # default: the chart's appVersion
+    digest: ""
+  frontend:
+    repository: tracersaurus-ui
+    tag: ""
+    digest: ""
+  gateway:
+    repository: apache/apisix
+    tag: 3.21.0-debian
+    digest: sha256:1741a8e1186e5c39ea10e6b4fb3e682534d1705efb8328195de5b41ad0657380
+  pullPolicy: IfNotPresent
+  pullSecrets: []
+
+# Required. The identity provider that signs the tokens.
+oidc:
+  issuer: ""           # https://idp.example.org/realms/acme
+  audience: ""         # also the gateway's client id
+  uiClientId: ""       # public client of the UI (authorization code with PKCE)
+  # Secret holding the gateway pre-check's client secret.
+  clientSecret:
+    existingSecret: ""
+    key: OIDC_CLIENT_SECRET
+
+# Required. A Secret with the PostgreSQL connection URL.
+database:
+  existingSecret: ""
+  key: DATABASE_URL
+
+# Required. The public address.
+ui:
+  origin: ""           # https://tracersaurus.example.org (CORS origin)
+
+# Required. A kubernetes.io/tls Secret for the gateway.
+tls:
+  existingSecret: ""
+  sni: ""              # host name of the certificate
+
+backend:
+  replicas: 2
+  resources:
+    requests: { cpu: 100m, memory: 128Mi }
+    limits: { cpu: "1", memory: 512Mi }
+  extraEnv: []         # more TRACERSAURUS_* settings (never secrets in plain text)
+
+frontend:
+  replicas: 2
+  resources:
+    requests: { cpu: 25m, memory: 32Mi }
+    limits: { cpu: 250m, memory: 128Mi }
+
+gateway:
+  replicas: 2
+  resources:
+    requests: { cpu: 100m, memory: 128Mi }
+    limits: { cpu: "1", memory: 512Mi }
+
+migration:
+  # Runs `tracersaurus migrate` before every install and upgrade. An advisory
+  # lock in the command serializes concurrent runs.
+  activeDeadlineSeconds: 600
+  backoffLimit: 2
+  resources:
+    requests: { cpu: 50m, memory: 64Mi }
+    limits: { cpu: 500m, memory: 256Mi }
+
+# Ingress traffic: the backend and the UI accept connections only from the
+# gateway. The gateway is reachable from anywhere in the cluster and from its
+# load balancer or ingress.
+networkPolicy:
+  enabled: true
+
+service:
+  type: ClusterIP      # the gateway service; use LoadBalancer or an ingress to expose it

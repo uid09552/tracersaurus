@@ -1,0 +1,142 @@
+{{- $fullname := include "tracersaurus.fullname" . }}
+{{- $selector := dict "root" . "component" "gateway" }}
+{{- $gatewayImage := include "tracersaurus.image" (dict "root" . "image" .Values.images.gateway) }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $fullname }}-gateway
+  labels:
+    {{- include "tracersaurus.labels" . | nindent 4 }}
+    app.kubernetes.io/component: gateway
+data:
+  config.yaml: |
+    {{- .Files.Get "files/apisix/config.yaml" | nindent 4 }}
+  apisix.yaml: |
+    {{- .Files.Get "files/apisix/apisix.yaml" | nindent 4 }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $fullname }}-gateway
+  labels:
+    {{- include "tracersaurus.labels" . | nindent 4 }}
+    app.kubernetes.io/component: gateway
+spec:
+  replicas: {{ .Values.gateway.replicas }}
+  selector:
+    matchLabels:
+      {{- include "tracersaurus.selector" $selector | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "tracersaurus.labels" . | nindent 8 }}
+        app.kubernetes.io/component: gateway
+      annotations:
+        # A changed configuration is a rollout, not a live update (ADR 0013).
+        checksum/config: {{ printf "%s%s" (.Files.Get "files/apisix/config.yaml") (.Files.Get "files/apisix/apisix.yaml") | sha256sum }}
+    spec:
+      automountServiceAccountToken: false
+      {{- include "tracersaurus.pullSecrets" . | nindent 6 }}
+      {{- include "tracersaurus.podSecurity" (dict "user" 636) | nindent 6 }}
+      initContainers:
+        # The root file system is read-only: the gateway writes its generated
+        # nginx.conf next to its configuration, so conf/ is an empty directory
+        # that starts as a copy of the image's and gets the two files of this chart.
+        - name: config
+          image: {{ $gatewayImage | quote }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          command: ["sh", "-c"]
+          args:
+            - >-
+              cp -R /usr/local/apisix/conf/. /work/conf/ &&
+              cp /etc/apisix-config/config.yaml /work/conf/config.yaml &&
+              cp /etc/apisix-config/apisix.yaml /work/conf/apisix.yaml
+          resources:
+            requests: { cpu: 10m, memory: 16Mi }
+            limits: { cpu: 100m, memory: 64Mi }
+          {{- include "tracersaurus.containerSecurity" . | nindent 10 }}
+          volumeMounts:
+            - { name: conf, mountPath: /work/conf }
+            - { name: config, mountPath: /etc/apisix-config, readOnly: true }
+      containers:
+        - name: gateway
+          image: {{ $gatewayImage | quote }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          ports:
+            - { name: http, containerPort: 9080 }
+            - { name: https, containerPort: 9443 }
+            - { name: metrics, containerPort: 9091 }
+          env:
+            - name: BACKEND_ADDR
+              value: "{{ $fullname }}-backend:8080"
+            - name: FRONTEND_ADDR
+              value: "{{ $fullname }}-frontend:8080"
+            - name: UI_ORIGIN
+              value: {{ required "ui.origin is required" .Values.ui.origin | quote }}
+            - name: OIDC_ISSUER
+              value: {{ required "oidc.issuer is required" .Values.oidc.issuer | quote }}
+            - name: OIDC_AUDIENCE
+              value: {{ required "oidc.audience is required" .Values.oidc.audience | quote }}
+            - name: OIDC_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ required "oidc.clientSecret.existingSecret is required" .Values.oidc.clientSecret.existingSecret }}
+                  key: {{ .Values.oidc.clientSecret.key }}
+            - name: TLS_SNI
+              value: {{ required "tls.sni is required" .Values.tls.sni | quote }}
+            - name: TLS_CERT
+              valueFrom:
+                secretKeyRef:
+                  name: {{ required "tls.existingSecret is required" .Values.tls.existingSecret }}
+                  key: tls.crt
+            - name: TLS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.tls.existingSecret }}
+                  key: tls.key
+          livenessProbe:
+            tcpSocket: { port: http }
+            periodSeconds: 10
+          readinessProbe:
+            tcpSocket: { port: https }
+            periodSeconds: 5
+          resources:
+            {{- toYaml .Values.gateway.resources | nindent 12 }}
+          {{- include "tracersaurus.containerSecurity" . | nindent 10 }}
+          volumeMounts:
+            - { name: conf, mountPath: /usr/local/apisix/conf }
+            - { name: logs, mountPath: /usr/local/apisix/logs }
+            - { name: tmp, mountPath: /tmp }
+            # nginx's temporary files; the root file system is read-only.
+            {{- range $name := list "client_body" "proxy" "fastcgi" "uwsgi" "scgi" }}
+            - { name: {{ $name | replace "_" "-" }}-temp, mountPath: /usr/local/apisix/{{ $name }}_temp }
+            {{- end }}
+      volumes:
+        - name: config
+          configMap:
+            name: {{ $fullname }}-gateway
+        - name: conf
+          emptyDir: { sizeLimit: 16Mi }
+        - name: logs
+          emptyDir: { sizeLimit: 128Mi }
+        - name: tmp
+          emptyDir: { sizeLimit: 64Mi }
+        {{- range $name := list "client_body" "proxy" "fastcgi" "uwsgi" "scgi" }}
+        - name: {{ $name | replace "_" "-" }}-temp
+          emptyDir: { sizeLimit: 64Mi }
+        {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $fullname }}-gateway
+  labels:
+    {{- include "tracersaurus.labels" . | nindent 4 }}
+    app.kubernetes.io/component: gateway
+spec:
+  type: {{ .Values.service.type }}
+  selector:
+    {{- include "tracersaurus.selector" $selector | nindent 4 }}
+  ports:
+    - { name: http, port: 80, targetPort: http }
+    - { name: https, port: 443, targetPort: https }

@@ -1,0 +1,68 @@
+{{- $fullname := include "tracersaurus.fullname" . }}
+{{- $selector := dict "root" . "component" "frontend" }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $fullname }}-frontend
+  labels:
+    {{- include "tracersaurus.labels" . | nindent 4 }}
+    app.kubernetes.io/component: frontend
+spec:
+  replicas: {{ .Values.frontend.replicas }}
+  selector:
+    matchLabels:
+      {{- include "tracersaurus.selector" $selector | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "tracersaurus.labels" . | nindent 8 }}
+        app.kubernetes.io/component: frontend
+    spec:
+      automountServiceAccountToken: false
+      {{- include "tracersaurus.pullSecrets" . | nindent 6 }}
+      {{- include "tracersaurus.podSecurity" (dict "user" 101) | nindent 6 }}
+      containers:
+        - name: frontend
+          image: {{ include "tracersaurus.image" (dict "root" . "image" .Values.images.frontend) | quote }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: TRACERSAURUS_OIDC_AUTHORITY
+              value: {{ required "oidc.issuer is required" .Values.oidc.issuer | quote }}
+            - name: TRACERSAURUS_OIDC_CLIENT_ID
+              value: {{ required "oidc.uiClientId is required" .Values.oidc.uiClientId | quote }}
+            - name: TRACERSAURUS_OIDC_AUDIENCE
+              value: {{ required "oidc.audience is required" .Values.oidc.audience | quote }}
+            - name: TRACERSAURUS_API_BASE_PATH
+              value: /api
+          livenessProbe:
+            tcpSocket: { port: http }
+            periodSeconds: 10
+          readinessProbe:
+            httpGet: { path: /, port: http }
+            periodSeconds: 5
+          resources:
+            {{- toYaml .Values.frontend.resources | nindent 12 }}
+          {{- include "tracersaurus.containerSecurity" . | nindent 10 }}
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: tmp
+          emptyDir: { sizeLimit: 16Mi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $fullname }}-frontend
+  labels:
+    {{- include "tracersaurus.labels" . | nindent 4 }}
+    app.kubernetes.io/component: frontend
+spec:
+  selector:
+    {{- include "tracersaurus.selector" $selector | nindent 4 }}
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http

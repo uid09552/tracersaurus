@@ -98,9 +98,18 @@ start() { # start NAME DOCKER_ARGS...
 
 start stub -v "$here/stub-backend.conf:/etc/nginx/nginx.conf:ro" "$STUB_IMAGE"
 start idp -v "$work/idp.conf:/etc/nginx/nginx.conf:ro" -v "$work/idp:/srv/idp:ro" "$STUB_IMAGE"
-start gateway \
-  -v "$conf/config.yaml:/usr/local/apisix/conf/config.yaml:ro" \
-  -v "$conf/apisix.yaml:/usr/local/apisix/conf/apisix.yaml:ro" \
+# The gateway runs as it does in Kubernetes (deploy/helm): unprivileged, no
+# capabilities, read-only root file system. Its conf/ and logs/ are writable
+# directories; conf/ starts as a copy of the image's plus the two files.
+mkdir -p "$work/conf" "$work/logs" "$work/tmp"
+chmod 777 "$work/conf" "$work/logs" "$work/tmp"
+docker run --rm --user 636:636 --read-only --cap-drop ALL \
+  -v "$work/conf:/work/conf" -v "$conf:/etc/apisix-config:ro" "$APISIX_IMAGE" \
+  sh -c 'cp -R /usr/local/apisix/conf/. /work/conf/ && cp /etc/apisix-config/config.yaml /work/conf/config.yaml && cp /etc/apisix-config/apisix.yaml /work/conf/apisix.yaml' ||
+  { echo "cannot prepare the gateway configuration"; exit 2; }
+start gateway --user 636:636 --read-only --cap-drop ALL --security-opt no-new-privileges \
+  -v "$work/conf:/usr/local/apisix/conf" -v "$work/logs:/usr/local/apisix/logs" -v "$work/tmp:/tmp" \
+  $(for d in client_body proxy fastcgi uwsgi scgi; do printf -- "--tmpfs /usr/local/apisix/%s_temp:uid=636,gid=636,mode=700 " "$d"; done) \
   -e BACKEND_ADDR=127.0.0.1:18080 -e FRONTEND_ADDR=127.0.0.1:18082 -e UI_ORIGIN="$UI_ORIGIN" \
   -e OIDC_ISSUER="$ISSUER" -e OIDC_AUDIENCE="$AUDIENCE" -e OIDC_CLIENT_SECRET=test-secret \
   -e TLS_SNI=localhost -e TLS_CERT="$(cat "$work/tls.crt")" -e TLS_KEY="$(cat "$work/tls.key")" \

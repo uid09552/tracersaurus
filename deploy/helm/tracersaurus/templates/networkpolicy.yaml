@@ -1,0 +1,46 @@
+{{- if .Values.networkPolicy.enabled }}
+{{- $fullname := include "tracersaurus.fullname" . }}
+{{- $gateway := dict "root" . "component" "gateway" }}
+{{- range $index, $component := list "backend" "frontend" }}
+{{- $selector := dict "root" $ "component" $component }}
+{{- if $index }}
+---
+{{- end }}
+# Only the gateway may reach the {{ $component }}.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $fullname }}-{{ $component }}
+  labels:
+    {{- include "tracersaurus.labels" $ | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "tracersaurus.selector" $selector | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "tracersaurus.selector" $gateway | nindent 14 }}
+      ports:
+        - { protocol: TCP, port: 8080 }
+{{- end }}
+---
+# The gateway is the one entry point.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $fullname }}-gateway
+  labels:
+    {{- include "tracersaurus.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "tracersaurus.selector" $gateway | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    - ports:
+        - { protocol: TCP, port: 9080 }
+        - { protocol: TCP, port: 9443 }
+{{- end }}

@@ -1,0 +1,169 @@
+# Routes of the Tracersaurus gateway (ADR 0013, option A1 + B1; task T1.18).
+#
+# Who decides identity: the backend, always. The openid-connect plugin below is
+# a pre-check that rejects bad tokens early; it never replaces the backend's
+# validation, and the backend ignores every identity header (ADR 0013).
+#
+# Settings come from environment variables (no secrets in this file):
+#   BACKEND_ADDR      host:port of the backend         (e.g. tracersaurus-api:8080)
+#   FRONTEND_ADDR     host:port of the frontend        (e.g. tracersaurus-ui:8080)
+#   UI_ORIGIN         browser origin of the UI         (e.g. https://tracersaurus.example.org)
+#   OIDC_ISSUER       issuer URL, same as the backend's oidc_issuer
+#   OIDC_AUDIENCE     audience, same as the backend's oidc_audience; also the
+#                     client id of the gateway's pre-check
+#   OIDC_CLIENT_SECRET  client secret for the pre-check (a Kubernetes Secret)
+#   TLS_CERT, TLS_KEY   PEM contents of the server certificate and key
+#   TLS_SNI           host name of the certificate
+upstreams:
+  - id: backend
+    type: roundrobin
+    scheme: http
+    nodes:
+      "${{BACKEND_ADDR}}": 1
+    timeout: { connect: 3, send: 30, read: 30 }
+    retries: 0
+  - id: frontend
+    type: roundrobin
+    scheme: http
+    nodes:
+      "${{FRONTEND_ADDR}}": 1
+    timeout: { connect: 3, send: 30, read: 30 }
+    retries: 0
+
+plugin_configs:
+  # Applied to every route that reaches the backend.
+  - id: backend-common
+    plugins:
+      request-id: { header_name: X-Request-Id, include_in_response: true }
+      client-control: { max_body_size: 1048576 }   # same as the backend's max_body_bytes
+      cors:
+        allow_origins: "${{UI_ORIGIN}}"
+        allow_methods: "GET,POST,PUT,PATCH,DELETE,OPTIONS"
+        allow_headers: "Authorization,Content-Type,X-API-Key,X-Request-Id"
+        expose_headers: "X-Request-Id,Retry-After"
+        max_age: 600
+        allow_credential: false
+      # Identity is established from the token or key and nothing else: any
+      # identity header the client sends is removed before the backend sees it.
+      proxy-rewrite:
+        headers:
+          remove:
+            - X-User-Id
+            - X-User-Name
+            - X-User-Email
+            - X-User
+            - X-Tenant
+            - X-Tenant-Id
+            - X-Tenant-Name
+            - X-Forwarded-User
+            - X-Forwarded-Email
+            - X-Forwarded-Preferred-Username
+            - X-Userinfo
+            - X-Access-Token
+            - X-Id-Token
+            - X-Authenticated-User
+            - X-Tracersaurus-Dev-Mode
+      response-rewrite:
+        headers:
+          set:
+            Strict-Transport-Security: "max-age=31536000; includeSubDomains"
+            X-Content-Type-Options: nosniff
+            Referrer-Policy: no-referrer
+            Content-Security-Policy: "default-src 'none'; frame-ancestors 'none'"
+            Cache-Control: "no-store"
+
+routes:
+  # ---- backend: requests with an API key pass through; the backend validates it
+  - id: api-key
+    name: api-with-key
+    priority: 20
+    uris: ["/api/*", "/mcp", "/mcp/*"]
+    vars: [["http_x_api_key", "~~", ".+"]]
+    upstream_id: backend
+    plugin_config_id: backend-common
+    plugins:
+      limit-req:
+        rate: 20
+        burst: 40
+        key_type: var
+        key: http_x_api_key
+        rejected_code: 429
+
+  # ---- backend: everything else needs a valid bearer token (pre-check)
+  - id: api-token
+    name: api-with-token
+    priority: 10
+    uris: ["/api/*", "/mcp", "/mcp/*"]
+    upstream_id: backend
+    plugin_config_id: backend-common
+    plugins:
+      limit-req:
+        rate: 20
+        burst: 40
+        key_type: var
+        key: remote_addr
+        rejected_code: 429
+      openid-connect:
+        bearer_only: true
+        use_jwks: true
+        discovery: "${{OIDC_ISSUER}}/.well-known/openid-configuration"
+        client_id: "${{OIDC_AUDIENCE}}"
+        client_secret: "$ENV://OIDC_CLIENT_SECRET"
+        ssl_verify: true
+        timeout: 3
+        unauth_action: deny
+        claim_validator:
+          issuer:
+            valid_issuers: ["${{OIDC_ISSUER}}"]
+          audience:
+            claim: aud
+            required: true
+            match_with_client_id: true
+        # The plugin must not add identity headers of its own.
+        set_userinfo_header: false
+        set_access_token_header: false
+        set_id_token_header: false
+        set_refresh_token_header: false
+
+  # ---- operational endpoints are never public
+  - id: not-public
+    name: operational-endpoints
+    priority: 30
+    uris: ["/healthz", "/readyz", "/metrics"]
+    plugins:
+      response-rewrite:
+        status_code: 404
+        body: ""
+    upstream_id: backend
+
+  # ---- the UI
+  - id: frontend
+    name: frontend
+    priority: 0
+    uri: /*
+    upstream_id: frontend
+    plugins:
+      request-id: { header_name: X-Request-Id, include_in_response: true }
+      limit-req:
+        rate: 50
+        burst: 100
+        key_type: var
+        key: remote_addr
+        rejected_code: 429
+      # The UI's own security headers (CSP with the OIDC origin) come from its
+      # nginx; the gateway adds nothing that could conflict with them.
+
+global_rules:
+  - id: https-only
+    plugins:
+      redirect:
+        http_to_https: true
+      prometheus:
+        prefer_name: true
+
+ssls:
+  - id: server
+    snis: ["${{TLS_SNI}}"]
+    cert: "$ENV://TLS_CERT"
+    key: "$ENV://TLS_KEY"
+#END

@@ -1,0 +1,56 @@
+# T1.11: lint, render and validate the Helm chart, then install, upgrade and roll
+# it back in a kind cluster. The static checks run locally with `make helm-test`,
+# the cluster test with `make kind-test-helm`.
+name: helm
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - deploy/helm/**
+      - deploy/apisix/**
+      - backend/**
+      - frontend/**
+      - Makefile
+      - .github/workflows/helm.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: helm-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  chart:
+    name: lint and validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Lint, render, validate
+        run: make helm-test
+
+  cluster:
+    name: install, upgrade, rollback (kind)
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    needs: chart
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      # kind and kubectl are installed from their releases and checked against
+      # pinned checksums. Helm is the version on the runner image.
+      - name: Install kind and kubectl
+        run: |
+          set -euo pipefail
+          curl -fsSL -o kind https://github.com/kubernetes-sigs/kind/releases/download/v0.30.0/kind-linux-amd64
+          echo "517ab7fc89ddeed5fa65abf71530d90648d9638ef0c4cde22c2c11f8097b8889  kind" | sha256sum -c -
+          curl -fsSL -o kubectl https://dl.k8s.io/release/v1.34.0/bin/linux/amd64/kubectl
+          echo "cfda68cba5848bc3b6c6135ae2f20ba2c78de20059f68789c090166d6abc3e2c  kubectl" | sha256sum -c -
+          sudo install -m 0755 kind kubectl /usr/local/bin/
+          helm version --short
+
+      - name: Cluster test
+        run: make kind-test-helm
