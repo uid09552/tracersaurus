@@ -37,6 +37,8 @@ Every request runs as user `dev`, role `user`, tenant `demo` (created at startup
 
 Pending approval.
 
+**Proposed answers from the T0.7a review** (2026-12-13; a person confirms or changes them; see [the design](../designs/auth-rbac-mcp.md), sections 6 and 12). Open question 3: yes, `--dev-role viewer`. Added safeguards: only loopback IP addresses (no `0.0.0.0`, no hostnames), `Host` and `Origin` checks against DNS rebinding, a real `dev` user row, tokens and keys ignored in dev mode, warning every 60 seconds.
+
 ## Consequences
 
 * **Security.** A02: the loopback and no-issuer rules stop the common accident; the reserved tenant keeps dev data unreachable in a real deployment that shares the database.
