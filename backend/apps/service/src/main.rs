@@ -3,6 +3,7 @@
 mod cli;
 mod config;
 mod database;
+mod devmode;
 mod server;
 mod tenants;
 
@@ -53,7 +54,7 @@ async fn main() -> anyhow::Result<()> {
     tracing::info!(?config, "configuration loaded");
 
     match cli.command {
-        Command::Serve(_) => server::serve(config).await,
+        Command::Serve(args) => server::serve(config, args.dev_mode).await,
         Command::Migrate(_) => database::migrate(&config).await,
         Command::Tenant(args) => tenants::run(&config, args.command).await,
     }

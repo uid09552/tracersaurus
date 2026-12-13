@@ -76,6 +76,23 @@ pub fn validate(name: &str, display_name: Option<&str>) -> Result<(), CreateTena
     Ok(())
 }
 
+/// Creates the tenant `demo` of dev mode if it is missing: `Some` when this
+/// call created it, `None` when it already existed. Not audited as an
+/// operator action; dev mode logs its own warnings.
+pub async fn ensure_dev_tenant(
+    repository: &dyn TenantRepository,
+) -> Result<Option<Tenant>, TenantStoreError> {
+    let tenant = NewTenant {
+        name: TenantName::dev(),
+        display_name: None,
+    };
+    match repository.create(&tenant).await {
+        Ok(created) => Ok(Some(created)),
+        Err(TenantStoreError::AlreadyExists) => Ok(None),
+        Err(other) => Err(other),
+    }
+}
+
 /// The tenant use cases.
 #[derive(Clone)]
 pub struct Tenants {
@@ -281,6 +298,23 @@ mod tests {
         assert_eq!(
             tenants.create("acme", None, "ops").await,
             Err(CreateTenantError::Unavailable)
+        );
+    }
+
+    #[tokio::test]
+    async fn the_dev_tenant_is_created_once() {
+        let (_, _, fake) = setup(false);
+        let first = ensure_dev_tenant(fake.as_ref()).await;
+        assert_eq!(
+            first.ok().flatten().map(|t| t.name.to_string()).as_deref(),
+            Some("demo")
+        );
+        assert_eq!(ensure_dev_tenant(fake.as_ref()).await, Ok(None));
+        assert_eq!(fake.rows.lock().map(|r| r.len()).unwrap_or(0), 1);
+        let (_, _, down) = setup(true);
+        assert_eq!(
+            ensure_dev_tenant(down.as_ref()).await,
+            Err(TenantStoreError::Unavailable)
         );
     }
 
