@@ -6,7 +6,7 @@ Every route under `/api/v1` needs a caller. `/healthz`, `/readyz` and the metric
 
 ## Configuration
 
-`oidc_issuer`, `oidc_audience`, `tenant_claim`, `role_claim`, `token_max_lifetime_secs`, `jwks_url` (see [configuration.md](configuration.md)). Without `oidc_issuer` and outside dev mode every request to `/api/v1` is 401. **Until [ADR 0017](../decisions/0017-https-for-identity-provider-keys.md) is accepted only a loopback `http://` identity provider works**; the service refuses to start with an `https://` one.
+`oidc_issuer`, `oidc_audience`, `tenant_claim`, `role_claim`, `token_max_lifetime_secs`, `jwks_url` (see [configuration.md](configuration.md)). Without `oidc_issuer` and outside dev mode every request to `/api/v1` is 401. The key set is fetched over HTTPS and the certificate is always verified against the system trust store ([ADR 0017](../decisions/0017-https-for-identity-provider-keys.md)); plain `http://` works only for loopback. The image needs CA certificates.
 
 ## What a token must be
 
@@ -38,4 +38,4 @@ The request log names the tenant and user ids, never headers, so tokens are not 
 ## Not built yet
 
 * The generated role matrix from `x-roles` in `api/openapi.yaml` and the build failure for an operation without `x-roles`: needs a YAML reader (a dependency decision) and the routes of later tasks.
-* API keys, HTTPS for the key set (ADR 0017), the optional provider role mapping (the application layer supports it; there is no configuration key yet).
+* API keys, the optional provider role mapping (the application layer supports it; there is no configuration key yet).

@@ -18,6 +18,12 @@ allow = [
   "CC0-1.0",
 ]
 
+# Recorded exceptions (crate, version, license, reason, approver):
+# * ring 0.17: declared as "Apache-2.0 AND ISC" (both allowed); the crate also
+#   carries BoringSSL/OpenSSL-derived code. Reason: crypto provider for rustls,
+#   which verifies the identity provider's TLS certificate (ADR 0017, option A).
+#   Approver: uid09552. Only used through rustls; no other crate may use it directly.
+
 [bans]
 multiple-versions = "warn"
 wildcards = "deny"

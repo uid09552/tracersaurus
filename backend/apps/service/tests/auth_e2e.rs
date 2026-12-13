@@ -367,17 +367,25 @@ async fn dev_mode_runs_every_request_as_dev_in_demo() -> TestResult {
 }
 
 #[test]
-fn an_https_identity_provider_stops_the_start_until_tls_is_decided() -> TestResult {
+fn an_https_identity_provider_needs_trusted_certificate_authorities_to_start() -> TestResult {
     let address: SocketAddr = free_address()?.parse()?;
+    let empty = std::env::temp_dir().join(format!("no-roots-{}.pem", address.port()));
+    std::fs::write(&empty, "")?;
+    let empty_dir = std::env::temp_dir().join(format!("no-roots-dir-{}", address.port()));
+    std::fs::create_dir_all(&empty_dir)?;
     let out = Command::new(env!("CARGO_BIN_EXE_tracersaurus"))
         .args(["serve", "--bind", &address.to_string()])
         .env_clear()
+        .env("SSL_CERT_FILE", &empty)
+        .env("SSL_CERT_DIR", &empty_dir)
         .env("TRACERSAURUS_DATABASE_URL", "postgres://u:p@127.0.0.1:1/x")
         .env("TRACERSAURUS_OIDC_ISSUER", "https://idp.example.test/realm")
         .env("TRACERSAURUS_OIDC_AUDIENCE", AUD)
         .output()?;
+    let _ = std::fs::remove_file(&empty);
+    let _ = std::fs::remove_dir(&empty_dir);
     assert_eq!(out.status.code(), Some(1));
     let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(stderr.contains("https"), "{stderr}");
+    assert!(stderr.contains("certificate authorities"), "{stderr}");
     Ok(())
 }
