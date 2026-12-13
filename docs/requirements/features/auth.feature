@@ -83,3 +83,110 @@ Feature: Authentication and roles
     And a valid token for subject "alice" named "Alice" in tenant "acme" with role "user"
     When the caller requests GET /me twice
     Then tenant "acme" has exactly one user with subject "alice" and displayName "Alice"
+
+  @REQ-AUTH-007
+  Scenario Outline: The token lifetime is bounded
+    Given a valid token in tenant "acme" with role "user" that <lifetime>
+    When the caller requests GET /projects
+    Then the response status is <status>
+
+    Examples:
+      | lifetime                             | status |
+      | has no exp                           | 401    |
+      | lives 2 hours with a limit of 1 hour | 401    |
+      | lives 1 hour with a limit of 1 hour  | 200    |
+      | expired 30 seconds ago               | 200    |
+      | expired 2 minutes ago                | 401    |
+      | becomes valid in 30 seconds          | 200    |
+      | becomes valid in 2 minutes           | 401    |
+
+  @REQ-AUTH-008
+  Scenario: An unknown key id triggers one refresh of the key set
+    Given the identity provider rotates its signing key
+    When the caller sends 5 requests with a token signed by the new key within a minute
+    Then the key set is fetched at most once
+    And the requests succeed once the new key is known
+
+  @REQ-AUTH-008
+  Scenario: Cached keys survive a short outage
+    Given the key set was fetched 30 minutes ago and the endpoint is down
+    When the caller requests GET /projects with a valid token signed by a cached key
+    Then the response status is 200
+
+  @REQ-AUTH-008
+  Scenario: The service fails closed after a long outage
+    Given the key set was fetched 2 hours ago and the endpoint is down
+    When the caller requests GET /projects with a valid token signed by a cached key
+    Then the response status is 503
+
+  @REQ-AUTH-008
+  Scenario: The key set is only fetched over HTTPS
+    Given the issuer is configured with an http:// key set address that is not loopback
+    When the server starts
+    Then the process exits with a non-zero status and a message naming the HTTPS rule
+
+  @REQ-AUTH-009
+  Scenario: Claims can be read from nested paths
+    Given the claim names are "realm_access.tenant" and "realm_access.roles"
+    And a valid token with {"realm_access": {"tenant": "acme", "roles": ["viewer"]}}
+    When the caller requests GET /me
+    Then the response has tenant "acme" and role "viewer"
+
+  @REQ-AUTH-009
+  Scenario Outline: The tenant claim must be a single string
+    Given a valid token with role "user" and tenant claim <value>
+    When the caller requests GET /projects
+    Then the response status is 403
+
+    Examples:
+      | value              |
+      | ["acme"]           |
+      | 42                 |
+      | {"name": "acme"}   |
+      | ""                 |
+
+  @REQ-AUTH-009
+  Scenario Outline: The role claim may be a string or an array, unknown values are ignored
+    Given a valid token in tenant "acme" with role claim <value>
+    When the caller requests GET /me
+    Then the response has role "<role>"
+
+    Examples:
+      | value                    | role   |
+      | "viewer"                 | viewer |
+      | ["viewer"]               | viewer |
+      | ["admin", "viewer"]      | viewer |
+      | ["viewer", "user"]       | user   |
+
+  @REQ-AUTH-010
+  Scenario: Concurrent first requests create one user
+    Given no user "alice" exists in tenant "acme"
+    When 20 requests with a valid token for subject "alice" in tenant "acme" arrive at the same time
+    Then tenant "acme" has exactly one user with subject "alice"
+
+  @REQ-AUTH-010
+  Scenario: The same subject of another issuer is another user
+    Given a user "alice" of issuer "https://idp-a.example" exists in tenant "acme"
+    When a token for subject "alice" of issuer "https://idp-b.example" is used in tenant "acme"
+    Then tenant "acme" has two users with subject "alice"
+
+  @REQ-AUTH-010
+  Scenario: Display name and role follow the latest token
+    Given user "alice" has displayName "Alice" and role "user" in tenant "acme"
+    When a valid token for subject "alice" named "Alice B." with role "viewer" is used in tenant "acme"
+    Then user "alice" has displayName "Alice B." and role "viewer"
+    And the time the role was seen is the time of that request
+
+  @REQ-AUTH-010
+  Scenario: A token without a name falls back to the subject
+    Given a valid token for subject "alice" without a name in tenant "acme" with role "user"
+    When the caller requests GET /me
+    Then the response has displayName "alice"
+
+  @REQ-AUTH-011
+  Scenario: A database failure never grants access
+    Given the database is unavailable
+    When the caller requests GET /projects with a valid token
+    Then the response status is 503
+    And no data is returned
+
