@@ -11,6 +11,7 @@ use std::{sync::Arc, time::SystemTime};
 use axum::{
     Extension, Json,
     body::Bytes,
+    http::Uri,
     http::{HeaderMap, HeaderValue, StatusCode, header},
     response::{IntoResponse, Response},
     routing::MethodFilter,
@@ -18,20 +19,54 @@ use axum::{
 use serde::{Deserialize, Serialize};
 use tracersaurus_application::{
     auth::AuthContext,
-    projects::{NewProject, Project, ProjectError, ProjectPatch, Projects},
+    projects::{
+        LabelUsage, NewProject, Project, ProjectError, ProjectPatch, ProjectQuery, Projects,
+        SortField,
+    },
 };
 use tracersaurus_domain::{Role, rfc3339};
 use utoipa::ToSchema;
 
-use crate::{ApiError, FieldError, Secured};
+use crate::{ApiError, Cursor, FieldError, Page, QuerySpec, Secured};
+
+const PROJECT_QUERY: QuerySpec = QuerySpec {
+    sorts: &["name", "createdAt"],
+    default_sort: "name",
+    filters: &[("q", false), ("name", false), ("label", true)],
+};
+
+const LABEL_QUERY: QuerySpec = QuerySpec {
+    sorts: &["label"],
+    default_sort: "label",
+    filters: &[("q", false)],
+};
 
 const READ: &[Role] = &[Role::Viewer, Role::User];
 const WRITE: &[Role] = &[Role::User];
 
 /// The three project routes, wired to `projects`.
 pub fn routes(projects: Arc<Projects>) -> Secured {
-    let (for_create, for_get, for_update) = (projects.clone(), projects.clone(), projects);
+    let (for_create, for_get, for_update) = (projects.clone(), projects.clone(), projects.clone());
+    let (for_list, for_labels) = (projects.clone(), projects);
     Secured::new()
+        .route(
+            MethodFilter::GET,
+            "/projects",
+            READ,
+            move |Extension(context): Extension<AuthContext>, uri: Uri| {
+                let projects = for_list.clone();
+                async move { list_projects(&projects, &context, &uri).await }
+            },
+        )
+        .route(
+            MethodFilter::GET,
+            "/labels",
+            READ,
+            move |Extension(context): Extension<AuthContext>, uri: Uri| {
+                let projects = for_labels.clone();
+                async move { list_labels(&projects, &context, &uri).await }
+            },
+        )
         .route(
             MethodFilter::POST,
             "/projects",
@@ -160,6 +195,7 @@ fn problem(error: ProjectError) -> ApiError {
             "If-Match must be one strong, quoted ETag; * and W/ are not accepted",
         ),
         ProjectError::PreconditionFailed => ApiError::precondition_failed(),
+        ProjectError::BadCursor => ApiError::invalid_cursor(),
         ProjectError::Unavailable => ApiError::from_status(StatusCode::SERVICE_UNAVAILABLE),
     }
 }
@@ -317,4 +353,146 @@ async fn update_project(
         .await
         .map_err(problem)?;
     Ok(with_etag(StatusCode::OK, &project))
+}
+
+#[derive(Serialize, ToSchema)]
+pub(crate) struct ProjectPage {
+    items: Vec<ProjectView>,
+    #[serde(rename = "nextCursor", skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    next_cursor: Option<String>,
+}
+
+#[derive(Serialize, ToSchema)]
+pub(crate) struct LabelUsageView {
+    label: String,
+    count: u64,
+}
+
+#[derive(Serialize, ToSchema)]
+pub(crate) struct LabelPage {
+    items: Vec<LabelUsageView>,
+    #[serde(rename = "nextCursor", skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    next_cursor: Option<String>,
+}
+
+/// A bad filter is the client's query (400), not a body that broke a rule.
+fn query_problem(error: ProjectError) -> ApiError {
+    match error {
+        ProjectError::Invalid(problems) => ApiError::validation(
+            problems
+                .into_iter()
+                .map(|p| FieldError::new(p.pointer, p.message))
+                .collect(),
+        ),
+        other => problem(other),
+    }
+}
+
+fn sort_text(sort: crate::Sort) -> String {
+    format!("{}{}", if sort.descending { "-" } else { "" }, sort.field)
+}
+
+/// `GET /projects`: search by name, exact name and labels; sorted and paged.
+#[utoipa::path(
+    get,
+    path = "/projects",
+    operation_id = "listProjects",
+    responses(
+        (status = 200, description = "A page of projects", body = ProjectPage),
+        (status = 400, description = "Bad request"),
+        (status = 401, description = "Unauthorized"),
+        (status = 429, description = "Too many requests"),
+    )
+)]
+async fn list_projects(
+    projects: &Projects,
+    context: &AuthContext,
+    uri: &Uri,
+) -> Result<Json<ProjectPage>, ApiError> {
+    let parsed = PROJECT_QUERY.parse(uri)?;
+    let sort = sort_text(parsed.sort);
+    let field = if parsed.sort.field == "createdAt" {
+        SortField::CreatedAt
+    } else {
+        SortField::Name
+    };
+    // A cursor is [sort, key, id] and only fits the sort it was made for.
+    let after = match parsed.cursor.as_ref().map(Cursor::values) {
+        None => None,
+        Some([made_for, key, id]) if *made_for == sort => Some((key.clone(), id.clone())),
+        Some(_) => return Err(ApiError::invalid_cursor()),
+    };
+    let query = ProjectQuery {
+        q: parsed.filter_value("q").map(str::to_owned),
+        name: parsed.filter_value("name").map(str::to_owned),
+        labels: parsed
+            .filter_values("label")
+            .into_iter()
+            .map(str::to_owned)
+            .collect(),
+        sort: field,
+        descending: parsed.sort.descending,
+        limit: parsed.limit,
+        after,
+    };
+    let rows = projects.list(context, query).await.map_err(query_problem)?;
+    let page = Page::from_rows(rows, parsed.limit, |p| {
+        Cursor::new(vec![sort.clone(), p.sort_key(field), p.id.clone()])
+    });
+    Ok(Json(ProjectPage {
+        items: page.items.iter().map(view).collect(),
+        next_cursor: page.next_cursor,
+    }))
+}
+
+/// `GET /labels`: labels in use on active projects, with their counts.
+#[utoipa::path(
+    get,
+    path = "/labels",
+    operation_id = "listLabels",
+    responses(
+        (status = 200, description = "A page of labels", body = LabelPage),
+        (status = 400, description = "Bad request"),
+        (status = 401, description = "Unauthorized"),
+        (status = 429, description = "Too many requests"),
+    )
+)]
+async fn list_labels(
+    projects: &Projects,
+    context: &AuthContext,
+    uri: &Uri,
+) -> Result<Json<LabelPage>, ApiError> {
+    let parsed = LABEL_QUERY.parse(uri)?;
+    let prefix = parsed.filter_value("q");
+    if prefix.is_some_and(|q| q.chars().count() > 63) {
+        return Err(ApiError::validation(vec![FieldError::new(
+            "#/query/q",
+            "at most 63 characters",
+        )]));
+    }
+    let after = match parsed.cursor.as_ref().map(Cursor::values) {
+        None => None,
+        Some([label]) => Some(label.as_str()),
+        Some(_) => return Err(ApiError::invalid_cursor()),
+    };
+    let rows = projects
+        .labels(context, prefix, parsed.limit, after)
+        .await
+        .map_err(query_problem)?;
+    let page = Page::from_rows(rows, parsed.limit, |l: &LabelUsage| {
+        Cursor::new(vec![l.label.clone()])
+    });
+    Ok(Json(LabelPage {
+        items: page
+            .items
+            .into_iter()
+            .map(|l| LabelUsageView {
+                label: l.label,
+                count: l.count,
+            })
+            .collect(),
+        next_cursor: page.next_cursor,
+    }))
 }

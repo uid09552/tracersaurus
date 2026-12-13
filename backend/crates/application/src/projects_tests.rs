@@ -442,3 +442,210 @@ async fn writes_are_audited_without_the_data() {
         assert_eq!(event.user.as_deref(), Some("user-in-acme"));
     }
 }
+
+// ---- search (REQ-PROJ-006) ----
+
+use crate::projects::{ProjectQuery, SortField};
+
+fn query() -> ProjectQuery {
+    ProjectQuery {
+        q: None,
+        name: None,
+        labels: vec![],
+        sort: SortField::Name,
+        descending: false,
+        limit: 50,
+        after: None,
+    }
+}
+
+async fn seed(w: &World, name: &str, labels: &[&str]) -> String {
+    let mut input = new(name);
+    input.labels = labels.iter().map(|l| (*l).to_owned()).collect();
+    w.projects
+        .create(&context(ACME, "acme"), input)
+        .await
+        .expect("create")
+        .project
+        .id
+}
+
+async fn names(w: &World, q: ProjectQuery) -> Vec<String> {
+    w.projects
+        .list(&context(ACME, "acme"), q)
+        .await
+        .expect("list")
+        .into_iter()
+        .map(|p| p.name)
+        .collect()
+}
+
+#[tokio::test]
+async fn req_proj_006_projects_are_found_by_name_and_label() {
+    let w = world();
+    seed(&w, "shop", &["web"]).await;
+    seed(&w, "shop-admin", &["web", "internal"]).await;
+    seed(&w, "billing", &["payments"]).await;
+    let by = |q: Option<&str>, name: Option<&str>, labels: &[&str]| ProjectQuery {
+        q: q.map(str::to_owned),
+        name: name.map(str::to_owned),
+        labels: labels.iter().map(|l| (*l).to_owned()).collect(),
+        ..query()
+    };
+    assert_eq!(
+        names(&w, by(Some("SHOP"), None, &[])).await,
+        ["shop", "shop-admin"]
+    );
+    assert_eq!(names(&w, by(None, Some("shop"), &[])).await, ["shop"]);
+    assert_eq!(
+        names(&w, by(None, None, &["web"])).await,
+        ["shop", "shop-admin"]
+    );
+    assert_eq!(
+        names(&w, by(None, None, &["web", "internal"])).await,
+        ["shop-admin"]
+    );
+    assert!(names(&w, by(Some("bill"), None, &["web"])).await.is_empty());
+    // `%` and `_` are plain characters, not wildcards.
+    assert!(names(&w, by(Some("%"), None, &[])).await.is_empty());
+}
+
+#[tokio::test]
+async fn req_proj_006_sorting_and_paging_cover_every_project_once() {
+    let w = world();
+    for name in ["d", "a", "c", "b", "e"] {
+        seed(&w, name, &[]).await;
+    }
+    for (sort, descending, expected) in [
+        (SortField::Name, false, "abcde"),
+        (SortField::Name, true, "edcba"),
+    ] {
+        let mut seen = String::new();
+        let mut after = None;
+        loop {
+            let q = ProjectQuery {
+                sort,
+                descending,
+                limit: 2,
+                after: after.clone(),
+                ..query()
+            };
+            let rows = w
+                .projects
+                .list(&context(ACME, "acme"), q)
+                .await
+                .expect("list");
+            for row in rows.iter().take(2) {
+                seen.push_str(&row.name);
+            }
+            if rows.len() <= 2 {
+                break;
+            }
+            let last = &rows[1];
+            after = Some((last.name.clone(), last.id.clone()));
+        }
+        assert_eq!(seen, expected);
+    }
+}
+
+#[tokio::test]
+async fn req_proj_006_archived_projects_leave_the_list_and_tenants_stay_apart() {
+    let w = world();
+    let id = seed(&w, "legacy", &[]).await;
+    seed(&w, "shop", &["web"]).await;
+    let acme = context(ACME, "acme");
+    let current = w.projects.get(&acme, &id).await.expect("get");
+    let patch = ProjectPatch {
+        archived: Some(true),
+        ..ProjectPatch::default()
+    };
+    w.projects
+        .update(&acme, &id, Some(&current.etag()), patch)
+        .await
+        .expect("archive");
+    assert_eq!(names(&w, query()).await, ["shop"]);
+    let kept = w.projects.get(&acme, &id).await.expect("still readable");
+    assert!(kept.archived);
+    let other = w
+        .projects
+        .list(&context(OTHER, "globex"), query())
+        .await
+        .expect("list");
+    assert!(other.is_empty());
+}
+
+#[tokio::test]
+async fn req_proj_006_bad_filters_and_cursors_are_refused() {
+    let w = world();
+    let acme = context(ACME, "acme");
+    let long = ProjectQuery {
+        q: Some("x".repeat(101)),
+        ..query()
+    };
+    assert!(matches!(
+        w.projects.list(&acme, long).await,
+        Err(ProjectError::Invalid(_))
+    ));
+    let label = ProjectQuery {
+        labels: vec!["Bad!".to_owned()],
+        ..query()
+    };
+    assert!(matches!(
+        w.projects.list(&acme, label).await,
+        Err(ProjectError::Invalid(_))
+    ));
+    let cursor = ProjectQuery {
+        after: Some(("a".to_owned(), "not-an-id".to_owned())),
+        ..query()
+    };
+    assert_eq!(
+        w.projects.list(&acme, cursor).await,
+        Err(ProjectError::BadCursor)
+    );
+    let micros = ProjectQuery {
+        sort: SortField::CreatedAt,
+        after: Some((
+            "x".to_owned(),
+            "00000000-0000-4000-8000-000000000001".to_owned(),
+        )),
+        ..query()
+    };
+    assert_eq!(
+        w.projects.list(&acme, micros).await,
+        Err(ProjectError::BadCursor)
+    );
+}
+
+#[tokio::test]
+async fn labels_are_counted_over_active_projects_with_a_prefix() {
+    let w = world();
+    seed(&w, "a", &["web", "critical"]).await;
+    seed(&w, "b", &["web"]).await;
+    let acme = context(ACME, "acme");
+    let all = w
+        .projects
+        .labels(&acme, None, 50, None)
+        .await
+        .expect("labels");
+    let pairs: Vec<_> = all.iter().map(|l| (l.label.as_str(), l.count)).collect();
+    assert_eq!(pairs, [("critical", 1), ("web", 2)]);
+    let prefixed = w
+        .projects
+        .labels(&acme, Some("W"), 50, None)
+        .await
+        .expect("labels");
+    assert_eq!(prefixed.len(), 1);
+    let after = w
+        .projects
+        .labels(&acme, None, 50, Some("critical"))
+        .await
+        .expect("labels");
+    assert_eq!(after.len(), 1);
+    assert!(
+        w.projects
+            .labels(&context(OTHER, "globex"), None, 50, None)
+            .await
+            .expect("labels")
+            .is_empty()
+    );
+}

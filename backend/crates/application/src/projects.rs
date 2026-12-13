@@ -126,8 +126,49 @@ pub enum ProjectError {
     BadIfMatch,
     /// `If-Match` is not the current ETag (412).
     PreconditionFailed,
+    /// The cursor does not belong to this query (400).
+    BadCursor,
     /// The store could not be reached. The cause is in the log (503).
     Unavailable,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SortField {
+    Name,
+    CreatedAt,
+}
+
+/// A search over the active projects of one tenant (REQ-PROJ-006).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProjectQuery {
+    /// Case-insensitive substring of the name.
+    pub q: Option<String>,
+    /// Exact name.
+    pub name: Option<String>,
+    /// All of these labels.
+    pub labels: Vec<String>,
+    pub sort: SortField,
+    pub descending: bool,
+    /// Page size; the repository returns up to `limit + 1` rows.
+    pub limit: u32,
+    /// Sort key and ID of the last row of the previous page.
+    pub after: Option<(String, String)>,
+}
+
+impl Project {
+    /// The value the list is sorted by: the name, or microseconds since the epoch.
+    pub fn sort_key(&self, field: SortField) -> String {
+        match field {
+            SortField::Name => self.name.clone(),
+            SortField::CreatedAt => unix_micros(self.created_at).to_string(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LabelUsage {
+    pub label: String,
+    pub count: u64,
 }
 
 /// A project to store, after the rules were checked.
@@ -163,6 +204,23 @@ pub trait ProjectRepository: Send + Sync {
         tenant: &'a TenantId,
         id: &'a str,
     ) -> Fut<'a, Result<Option<Project>, ProjectError>>;
+
+    /// Active projects matching `query`, in its order, at most `limit + 1`.
+    fn list<'a>(
+        &'a self,
+        tenant: &'a TenantId,
+        query: &'a ProjectQuery,
+    ) -> Fut<'a, Result<Vec<Project>, ProjectError>>;
+
+    /// Labels on active projects, case-insensitively sorted, after `after`,
+    /// at most `limit + 1`.
+    fn labels<'a>(
+        &'a self,
+        tenant: &'a TenantId,
+        prefix: Option<&'a str>,
+        limit: u32,
+        after: Option<&'a str>,
+    ) -> Fut<'a, Result<Vec<LabelUsage>, ProjectError>>;
 
     /// Applies `change` if the project's ETag is still `expected_etag`, in one step:
     /// `NotFound`, `PreconditionFailed` or `Conflict` (the new name is taken) otherwise.
@@ -331,5 +389,53 @@ impl Projects {
             .await?;
         self.audited(context, &updated.id);
         Ok(updated)
+    }
+
+    /// One page of a project search (the caller passes `limit + 1` rows' worth).
+    pub async fn list(
+        &self,
+        context: &AuthContext,
+        query: ProjectQuery,
+    ) -> Result<Vec<Project>, ProjectError> {
+        let mut problems = Vec::new();
+        if query.q.as_deref().is_some_and(|q| q.chars().count() > 100) {
+            problems.push(FieldProblem {
+                pointer: "#/query/q".to_owned(),
+                message: "at most 100 characters".to_owned(),
+            });
+        }
+        if let Some(name) = &query.name {
+            problems.extend(check_name("#/query/name", name));
+        }
+        if query.labels.len() > 10 {
+            problems.push(FieldProblem {
+                pointer: "#/query/label".to_owned(),
+                message: "at most 10 labels".to_owned(),
+            });
+        }
+        problems.extend(check_labels("#/query/label", &query.labels));
+        if !problems.is_empty() {
+            return Err(ProjectError::Invalid(problems));
+        }
+        if let Some((key, id)) = &query.after {
+            let key_ok = query.sort == SortField::Name || key.parse::<i64>().is_ok();
+            if !is_id(id) || !key_ok {
+                return Err(ProjectError::BadCursor);
+            }
+        }
+        self.repository.list(&context.tenant_id, &query).await
+    }
+
+    /// Labels in use, for autocomplete; `limit + 1` rows at most.
+    pub async fn labels(
+        &self,
+        context: &AuthContext,
+        prefix: Option<&str>,
+        limit: u32,
+        after: Option<&str>,
+    ) -> Result<Vec<LabelUsage>, ProjectError> {
+        self.repository
+            .labels(&context.tenant_id, prefix, limit, after)
+            .await
     }
 }

@@ -57,7 +57,7 @@ use Fixture::{CallerOnly, Pending, Project};
 fn fixtures() -> Vec<(&'static str, Fixture)> {
     vec![
         ("getMe", CallerOnly),
-        ("listProjects", Pending("T2.1")),
+        ("listProjects", Project),
         ("createProject", Project),
         ("getProject", Project),
         ("updateProject", Project),
@@ -94,7 +94,7 @@ fn fixtures() -> Vec<(&'static str, Fixture)> {
         ("searchPackages", Pending("T8.1")),
         ("listPackageDependents", Pending("T8.2")),
         ("listServiceVersionDependents", Pending("T6.3")),
-        ("listLabels", Pending("T2.2")),
+        ("listLabels", Project),
         ("listTagKeys", Pending("T8.1")),
         ("updatePackageTags", Pending("T8.3")),
     ]
@@ -452,5 +452,34 @@ async fn a_foreign_project_answers_like_an_unknown_one() -> TestResult {
         body
     };
     assert_eq!(strip(foreign_body), strip(unknown_body));
+    Ok(())
+}
+
+#[tokio::test]
+async fn lists_and_searches_never_include_another_tenants_projects() -> TestResult {
+    let app = app_with(projects());
+    send(
+        &app,
+        "acme",
+        "POST",
+        "/projects",
+        None,
+        Some(r#"{"name":"secret-shop","labels":["secret"]}"#),
+    )
+    .await?;
+    for path in [
+        "/projects",
+        "/projects?q=secret",
+        "/projects?name=secret-shop",
+        "/projects?label=secret",
+        "/projects?limit=1",
+        "/labels",
+        "/labels?q=sec",
+    ] {
+        let (status, _, body) = send(&app, "other", "GET", path, None, None).await?;
+        assert_eq!(status, StatusCode::OK, "{path}");
+        assert_eq!(body["items"], json!([]), "{path}");
+        assert!(body.get("nextCursor").is_none(), "{path}");
+    }
     Ok(())
 }

@@ -343,3 +343,221 @@ async fn the_database_refuses_what_the_rules_forbid() -> TestResult {
     f.db.drop().await?;
     Ok(())
 }
+
+// ---- search (T2.2, REQ-PROJ-006) ----
+
+use tracersaurus_application::projects::{ProjectQuery, SortField};
+
+fn query() -> ProjectQuery {
+    ProjectQuery {
+        q: None,
+        name: None,
+        labels: vec![],
+        sort: SortField::Name,
+        descending: false,
+        limit: 50,
+        after: None,
+    }
+}
+
+async fn seed(
+    f: &Fixture,
+    tenant: &TenantId,
+    name: &str,
+    labels: &[&str],
+) -> Result<(), Box<dyn std::error::Error>> {
+    let mut r = record(name);
+    r.labels = labels.iter().map(|l| (*l).to_owned()).collect();
+    f.projects
+        .create(tenant, r)
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    Ok(())
+}
+
+async fn found(f: &Fixture, q: ProjectQuery) -> Result<Vec<String>, Box<dyn std::error::Error>> {
+    let rows = f
+        .projects
+        .list(&f.acme, &q)
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    Ok(rows.into_iter().map(|p| p.name).collect())
+}
+
+#[tokio::test]
+async fn projects_are_found_by_name_substring_exact_name_and_labels() -> TestResult {
+    let f = fixture().await?;
+    seed(&f, &f.acme, "shop", &["web"]).await?;
+    seed(&f, &f.acme, "shop-admin", &["web", "internal"]).await?;
+    seed(&f, &f.acme, "billing", &["payments"]).await?;
+    seed(&f, &f.globex, "shop-secret", &["web"]).await?;
+    let q = |q: Option<&str>, name: Option<&str>, labels: &[&str]| ProjectQuery {
+        q: q.map(str::to_owned),
+        name: name.map(str::to_owned),
+        labels: labels.iter().map(|l| (*l).to_owned()).collect(),
+        ..query()
+    };
+    assert_eq!(
+        found(&f, q(Some("SHOP"), None, &[])).await?,
+        ["shop", "shop-admin"]
+    );
+    assert_eq!(found(&f, q(None, Some("shop"), &[])).await?, ["shop"]);
+    assert_eq!(
+        found(&f, q(None, None, &["web"])).await?,
+        ["shop", "shop-admin"]
+    );
+    assert_eq!(
+        found(&f, q(None, None, &["web", "internal"])).await?,
+        ["shop-admin"]
+    );
+    assert!(found(&f, q(Some("bill"), None, &["web"])).await?.is_empty());
+    // Wildcards in the input are plain characters.
+    assert!(found(&f, q(Some("%"), None, &[])).await?.is_empty());
+    assert!(found(&f, q(Some("sh_p"), None, &[])).await?.is_empty());
+    f.db.drop().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn paging_in_both_directions_visits_each_project_once() -> TestResult {
+    let f = fixture().await?;
+    for name in ["d", "a", "c", "b", "e"] {
+        seed(&f, &f.acme, name, &[]).await?;
+    }
+    for (sort, descending, expected) in [
+        (SortField::Name, false, "abcde"),
+        (SortField::Name, true, "edcba"),
+        (SortField::CreatedAt, false, "daceb"),
+    ] {
+        let mut seen = String::new();
+        let mut after = None;
+        loop {
+            let q = ProjectQuery {
+                sort,
+                descending,
+                limit: 2,
+                after: after.clone(),
+                ..query()
+            };
+            let rows = f
+                .projects
+                .list(&f.acme, &q)
+                .await
+                .map_err(|e| format!("{e:?}"))?;
+            seen.extend(rows.iter().take(2).map(|p| p.name.as_str()));
+            if rows.len() <= 2 {
+                break;
+            }
+            after = Some((rows[1].sort_key(sort), rows[1].id.clone()));
+        }
+        // Equal `created_at` falls back to the ID, so only the set is fixed there.
+        if sort == SortField::Name {
+            assert_eq!(seen, expected);
+        } else {
+            let mut letters: Vec<char> = seen.chars().collect();
+            letters.sort_unstable();
+            assert_eq!(letters.into_iter().collect::<String>(), "abcde");
+        }
+    }
+    f.db.drop().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn archived_projects_leave_the_list_and_labels_are_counted_per_tenant() -> TestResult {
+    let f = fixture().await?;
+    seed(
+        &f,
+        &f.acme,
+        "a",
+        &["web", "Critical".to_lowercase().as_str()],
+    )
+    .await?;
+    seed(&f, &f.acme, "b", &["web"]).await?;
+    seed(&f, &f.globex, "c", &["other"]).await?;
+    let a = f
+        .projects
+        .list(
+            &f.acme,
+            &ProjectQuery {
+                name: Some("a".into()),
+                ..query()
+            },
+        )
+        .await;
+    let a = a.map_err(|e| format!("{e:?}"))?.remove(0);
+    f.projects
+        .update(
+            &f.acme,
+            &a.id,
+            &a.etag(),
+            ProjectChange {
+                patch: ProjectPatch {
+                    archived: Some(true),
+                    ..ProjectPatch::default()
+                },
+                at: UNIX_EPOCH + Duration::from_micros(1_800_000_001_000_000),
+            },
+        )
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    assert_eq!(found(&f, query()).await?, ["b"]);
+    let labels = f
+        .projects
+        .labels(&f.acme, None, 50, None)
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    let pairs: Vec<_> = labels.iter().map(|l| (l.label.as_str(), l.count)).collect();
+    assert_eq!(pairs, [("web", 1)]);
+    let web = f
+        .projects
+        .labels(&f.acme, Some("W"), 50, None)
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    assert_eq!(web.len(), 1);
+    let none = f
+        .projects
+        .labels(&f.acme, None, 50, Some("web"))
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    assert!(none.is_empty());
+    f.db.drop().await?;
+    Ok(())
+}
+
+#[derive(QueryableByName)]
+struct Plan {
+    #[diesel(sql_type = Text, column_name = "QUERY PLAN")]
+    line: String,
+}
+
+#[tokio::test]
+async fn the_name_search_uses_the_trigram_index() -> TestResult {
+    let f = fixture().await?;
+    let mut owner = f.db.owner().await?;
+    let tenant = f.acme.as_str();
+    sql_query(format!(
+        "INSERT INTO projects (tenant_id, name, created_by_kind, created_by_id, created_by_name) \
+         SELECT '{tenant}', 'project-' || md5(g::text), 'user', 'u', 'U' FROM generate_series(1, 5000) g"
+    ))
+    .execute(&mut owner)
+    .await?;
+    sql_query("ANALYZE projects").execute(&mut owner).await?;
+    // On a few thousand rows the planner may rightly prefer a scan; this proves
+    // the index can serve the predicate, which is what matters as data grows.
+    sql_query("SET enable_seqscan = off")
+        .execute(&mut owner)
+        .await?;
+    let plan: Vec<Plan> =
+        sql_query("EXPLAIN SELECT id FROM projects WHERE name ILIKE '%abc123%' AND NOT archived")
+            .load(&mut owner)
+            .await?;
+    let plan = plan
+        .into_iter()
+        .map(|l| l.line)
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(plan.contains("projects_name_trgm"), "{plan}");
+    f.db.drop().await?;
+    Ok(())
+}

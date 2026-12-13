@@ -7,7 +7,10 @@ use utoipa::OpenApi;
 
 use crate::{
     auth::{Me, TenantView},
-    projects::{Actor, Audit, ProjectCreate, ProjectUpdate, ProjectView},
+    projects::{
+        Actor, Audit, LabelPage, LabelUsageView, ProjectCreate, ProjectPage, ProjectUpdate,
+        ProjectView,
+    },
 };
 
 #[derive(OpenApi)]
@@ -16,7 +19,9 @@ use crate::{
         crate::auth::me,
         crate::projects::create_project,
         crate::projects::get_project,
-        crate::projects::update_project
+        crate::projects::update_project,
+        crate::projects::list_projects,
+        crate::projects::list_labels
     ),
     components(schemas(
         Me,
@@ -25,7 +30,10 @@ use crate::{
         Audit,
         ProjectCreate,
         ProjectUpdate,
-        ProjectView
+        ProjectView,
+        ProjectPage,
+        LabelPage,
+        LabelUsageView
     ))
 )]
 struct ApiDoc;

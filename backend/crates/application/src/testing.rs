@@ -6,7 +6,8 @@ use std::{collections::HashMap, sync::Mutex};
 use tracersaurus_domain::TenantId;
 
 use crate::projects::{
-    CreatedProject, Project, ProjectChange, ProjectError, ProjectRecord, ProjectRepository, Stage,
+    CreatedProject, LabelUsage, Project, ProjectChange, ProjectError, ProjectQuery, ProjectRecord,
+    ProjectRepository, SortField, Stage,
 };
 
 type Fut<'a, T> = std::pin::Pin<Box<dyn std::future::Future<Output = T> + Send + 'a>>;
@@ -94,6 +95,104 @@ impl ProjectRepository for InMemoryProjects {
                 .iter()
                 .find(|(t, p)| t == tenant.as_str() && p.id == id)
                 .map(|(_, p)| p.clone()))
+        })
+    }
+
+    fn list<'a>(
+        &'a self,
+        tenant: &'a TenantId,
+        query: &'a ProjectQuery,
+    ) -> Fut<'a, Result<Vec<Project>, ProjectError>> {
+        Box::pin(async move {
+            let rows = self
+                .rows
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let needle = query.q.as_deref().map(str::to_lowercase);
+            let key = |p: &Project| -> (String, i64, String) {
+                match query.sort {
+                    SortField::Name => (p.name.clone(), 0, p.id.clone()),
+                    SortField::CreatedAt => (
+                        String::new(),
+                        p.sort_key(SortField::CreatedAt).parse().unwrap_or(0),
+                        p.id.clone(),
+                    ),
+                }
+            };
+            let mut found: Vec<Project> = rows
+                .iter()
+                .filter(|(t, p)| {
+                    t == tenant.as_str()
+                        && !p.archived
+                        && needle
+                            .as_ref()
+                            .is_none_or(|n| p.name.to_lowercase().contains(n))
+                        && query.name.as_ref().is_none_or(|n| &p.name == n)
+                        && query.labels.iter().all(|l| p.labels.contains(l))
+                })
+                .map(|(_, p)| p.clone())
+                .collect();
+            found.sort_by_key(|p| key(p));
+            if query.descending {
+                found.reverse();
+            }
+            if let Some((after_key, after_id)) = &query.after {
+                let last = match query.sort {
+                    SortField::Name => (after_key.clone(), 0, after_id.clone()),
+                    SortField::CreatedAt => (
+                        String::new(),
+                        after_key.parse().unwrap_or(0),
+                        after_id.clone(),
+                    ),
+                };
+                found.retain(|p| {
+                    if query.descending {
+                        key(p) < last
+                    } else {
+                        key(p) > last
+                    }
+                });
+            }
+            found.truncate(query.limit as usize + 1);
+            Ok(found)
+        })
+    }
+
+    fn labels<'a>(
+        &'a self,
+        tenant: &'a TenantId,
+        prefix: Option<&'a str>,
+        limit: u32,
+        after: Option<&'a str>,
+    ) -> Fut<'a, Result<Vec<LabelUsage>, ProjectError>> {
+        Box::pin(async move {
+            let rows = self
+                .rows
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let mut counts: std::collections::BTreeMap<(String, String), u64> = Default::default();
+            for (_, p) in rows
+                .iter()
+                .filter(|(t, p)| t == tenant.as_str() && !p.archived)
+            {
+                for label in &p.labels {
+                    *counts
+                        .entry((label.to_lowercase(), label.clone()))
+                        .or_default() += 1;
+                }
+            }
+            let prefix = prefix.map(str::to_lowercase);
+            Ok(counts
+                .into_iter()
+                .filter(|((lower, label), _)| {
+                    prefix.as_ref().is_none_or(|p| lower.starts_with(p))
+                        && after.is_none_or(|a| {
+                            (lower.as_str(), label.as_str()) > (a.to_lowercase().as_str(), a)
+                        })
+                })
+                .take(limit as usize + 1)
+                .map(|((_, label), count)| LabelUsage { label, count })
+                .collect())
         })
     }
 

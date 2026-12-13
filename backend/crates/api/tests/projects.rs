@@ -394,3 +394,205 @@ async fn req_proj_004_each_invalid_input_names_its_field() -> TestResult {
     }
     Ok(())
 }
+
+// ---- search (T2.2, REQ-PROJ-006) ----
+
+async fn list(w: &World, query: &str) -> Result<Reply, Box<dyn std::error::Error>> {
+    send(
+        app(w, ACME, Role::Viewer),
+        "GET",
+        &format!("/projects{query}"),
+        &[],
+        None,
+    )
+    .await
+}
+
+fn names(reply: &Reply) -> Vec<String> {
+    reply.body["items"]
+        .as_array()
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|i| i["name"].as_str().map(str::to_owned))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+#[tokio::test]
+async fn req_proj_006_projects_are_listed_filtered_and_paged() -> TestResult {
+    let w = world();
+    create(&w, json!({"name": "shop", "labels": ["web"]})).await?;
+    create(
+        &w,
+        json!({"name": "shop-admin", "labels": ["web", "internal"]}),
+    )
+    .await?;
+    create(&w, json!({"name": "billing", "labels": ["payments"]})).await?;
+    assert_eq!(
+        names(&list(&w, "").await?),
+        ["billing", "shop", "shop-admin"]
+    );
+    assert_eq!(
+        names(&list(&w, "?sort=-name").await?),
+        ["shop-admin", "shop", "billing"]
+    );
+    assert_eq!(names(&list(&w, "?q=SHOP").await?), ["shop", "shop-admin"]);
+    assert_eq!(names(&list(&w, "?name=shop").await?), ["shop"]);
+    assert_eq!(
+        names(&list(&w, "?label=web").await?),
+        ["shop", "shop-admin"]
+    );
+    assert_eq!(
+        names(&list(&w, "?label=web&label=internal").await?),
+        ["shop-admin"]
+    );
+    assert!(names(&list(&w, "?q=bill&label=web").await?).is_empty());
+
+    let first = list(&w, "?limit=2").await?;
+    assert_eq!(names(&first), ["billing", "shop"]);
+    let cursor = first.body["nextCursor"].as_str().ok_or("nextCursor")?;
+    let second = list(&w, &format!("?limit=2&cursor={cursor}")).await?;
+    assert_eq!(names(&second), ["shop-admin"]);
+    assert!(second.body.get("nextCursor").is_none());
+    // A cursor belongs to the sort it was made for.
+    let wrong = list(&w, &format!("?limit=2&sort=-name&cursor={cursor}")).await?;
+    assert_eq!(wrong.status, StatusCode::BAD_REQUEST);
+    Ok(())
+}
+
+#[tokio::test]
+async fn req_proj_006_bad_queries_are_400_and_tenants_stay_apart() -> TestResult {
+    let w = world();
+    create(&w, json!({"name": "shop"})).await?;
+    for bad in [
+        "?limit=0",
+        "?limit=201",
+        "?sort=owner",
+        "?label=Bad!",
+        "?colour=red",
+        "?cursor=zzz",
+    ] {
+        assert_eq!(
+            list(&w, bad).await?.status,
+            StatusCode::BAD_REQUEST,
+            "{bad}"
+        );
+    }
+    let other = send(app(&w, OTHER, Role::User), "GET", "/projects", &[], None).await?;
+    assert_eq!(other.status, StatusCode::OK);
+    assert!(names(&other).is_empty());
+    Ok(())
+}
+
+#[tokio::test]
+async fn labels_are_offered_for_autocomplete() -> TestResult {
+    let w = world();
+    create(&w, json!({"name": "a", "labels": ["web", "critical"]})).await?;
+    create(&w, json!({"name": "b", "labels": ["web"]})).await?;
+    let all = send(app(&w, ACME, Role::Viewer), "GET", "/labels", &[], None).await?;
+    assert_eq!(all.status, StatusCode::OK);
+    assert_eq!(
+        all.body["items"],
+        json!([{"label": "critical", "count": 1}, {"label": "web", "count": 2}])
+    );
+    let prefix = send(app(&w, ACME, Role::Viewer), "GET", "/labels?q=W", &[], None).await?;
+    assert_eq!(prefix.body["items"], json!([{"label": "web", "count": 2}]));
+    let paged = send(
+        app(&w, ACME, Role::Viewer),
+        "GET",
+        "/labels?limit=1",
+        &[],
+        None,
+    )
+    .await?;
+    let cursor = paged.body["nextCursor"].as_str().ok_or("cursor")?;
+    let rest = send(
+        app(&w, ACME, Role::Viewer),
+        "GET",
+        &format!("/labels?limit=1&cursor={cursor}"),
+        &[],
+        None,
+    )
+    .await?;
+    assert_eq!(rest.body["items"], json!([{"label": "web", "count": 2}]));
+    assert!(rest.body.get("nextCursor").is_none());
+    let other = send(app(&w, OTHER, Role::User), "GET", "/labels", &[], None).await?;
+    assert_eq!(other.body["items"], json!([]));
+    Ok(())
+}
+
+const GOLDEN_DATASET: &str = include_str!("../../../../tests/golden/v1/dataset.json");
+const GOLDEN_SEARCH: &str = include_str!("../../../../tests/golden/v1/expected/search.json");
+
+/// The `projects-*` cases of the golden `search.json`, on the golden dataset's
+/// projects (created through the API, in the dataset's order).
+#[tokio::test]
+async fn req_proj_006_golden_project_search_cases() -> TestResult {
+    let dataset: Value = serde_json::from_str(GOLDEN_DATASET)?;
+    let search: Value = serde_json::from_str(GOLDEN_SEARCH)?;
+    let w = world();
+    let mut names_by_ref = std::collections::HashMap::new();
+    for step in dataset["steps"].as_array().ok_or("steps")? {
+        if step["op"] != "createProject" {
+            continue;
+        }
+        let tenant = if step["as"] == "gina" { OTHER } else { ACME };
+        let made = send(
+            app(&w, tenant, Role::User),
+            "POST",
+            "/projects",
+            &[],
+            Some(&step["body"].to_string()),
+        )
+        .await?;
+        assert_eq!(made.status, StatusCode::CREATED, "{step}");
+        names_by_ref.insert(
+            step["ref"].as_str().ok_or("ref")?.to_owned(),
+            step["body"]["name"].as_str().ok_or("name")?.to_owned(),
+        );
+    }
+    let mut checked = 0;
+    for case in search["cases"].as_array().ok_or("cases")? {
+        let id = case["id"].as_str().ok_or("id")?;
+        if !id.starts_with("projects-") {
+            continue;
+        }
+        let mut pairs = Vec::new();
+        for (key, value) in case["params"].as_object().ok_or("params")? {
+            let values = value
+                .as_array()
+                .cloned()
+                .unwrap_or_else(|| vec![value.clone()]);
+            for v in values {
+                pairs.push(format!("{key}={}", v.as_str().ok_or("string param")?));
+            }
+        }
+        let tenant = if case["as"] == "gina" { OTHER } else { ACME };
+        let query = if pairs.is_empty() {
+            String::new()
+        } else {
+            format!("?{}", pairs.join("&"))
+        };
+        let reply = send(
+            app(&w, tenant, Role::Viewer),
+            "GET",
+            &format!("/projects{query}"),
+            &[],
+            None,
+        )
+        .await?;
+        assert_eq!(reply.status, StatusCode::OK, "{id}");
+        let expected: Vec<String> = case["expect"]["projects"]
+            .as_array()
+            .ok_or("expect")?
+            .iter()
+            .filter_map(|r| r.as_str().and_then(|r| names_by_ref.get(r)).cloned())
+            .collect();
+        assert_eq!(names(&reply), expected, "{id}");
+        checked += 1;
+    }
+    assert_eq!(checked, 6);
+    Ok(())
+}
