@@ -1,0 +1,18 @@
+--- a/api/openapi.yaml
++++ b/api/openapi.yaml
+@@ -1,12 +1,12 @@
+ openapi: 3.1.0
+ info:
+   title: Tracersaurus API
+-  version: 0.1.0-draft
++  version: 0.1.0
+   summary: Release traceability for services, versions, stages and dependencies.
+   description: |
+-    DRAFT. Not approved. This contract changes only with human approval (guardrail G1).
++    Version 0.1.0, approved. This contract changes only with human approval (guardrail G1); a change that breaks clients needs a new major version.
+ 
+-    Assumptions this draft is built on (see tasks.md, task T0.2):
++    Assumptions this contract is built on (see tasks.md, task T0.2):
+     * The unit of release is a **service version**. There is no project-wide release in this version.
+     * A **stage event** is an append-only record. The current state of a stage is derived from its events.
+     * A **package** is a third-party component identified by a normalized package URL (purl), per tenant.
