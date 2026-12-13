@@ -1,13 +1,38 @@
 //! REST adapter. Translates HTTP into application calls.
 //!
-//! Handlers stay thin. There are no use cases yet, so the only routes are
-//! the probes: `/healthz` (liveness) and `/readyz` (readiness).
+//! Handlers stay thin. This crate holds the shared HTTP layer (task T1.6):
+//! one problem shape ([`ApiError`]), cursor paging ([`Page`], [`Cursor`]),
+//! list parameters ([`QuerySpec`]), strict bodies ([`ValidJson`]) and the
+//! limits, applied once in [`router_with`]. The probes are `/healthz`
+//! (liveness) and `/readyz` (readiness).
+
+mod json;
+mod pagination;
+mod problem;
+mod query;
+mod stack;
 
 use std::{sync::Arc, time::Duration};
 
-use axum::{Router, extract::State, http::StatusCode, routing::get};
-use tower_http::{limit::RequestBodyLimitLayer, timeout::TimeoutLayer, trace::TraceLayer};
+use axum::{
+    Router,
+    extract::State,
+    http::StatusCode,
+    middleware::{from_fn, from_fn_with_state},
+    routing::get,
+};
+use tower_http::{
+    catch_panic::CatchPanicLayer, limit::RequestBodyLimitLayer, timeout::TimeoutLayer,
+};
 use tracersaurus_application::ports::Readiness;
+
+pub use json::ValidJson;
+pub use pagination::{Cursor, MAX_CURSOR_LEN, Page};
+pub use problem::{ApiError, FieldError};
+pub use query::{ListQuery, QuerySpec, Sort};
+pub use stack::TraceId;
+
+use stack::{ConcurrencyLimit, RateLimiter};
 
 /// Limits applied to every request, set in one place.
 #[derive(Debug, Clone, Copy)]
@@ -16,6 +41,10 @@ pub struct Limits {
     pub max_body_bytes: usize,
     /// Maximum time to produce a response.
     pub request_timeout: Duration,
+    /// Requests handled at once; more get a 503.
+    pub max_concurrent_requests: usize,
+    /// Requests per minute from one source address; more get a 429.
+    pub rate_limit_per_minute: u32,
 }
 
 impl Default for Limits {
@@ -23,22 +52,43 @@ impl Default for Limits {
         Self {
             max_body_bytes: 1024 * 1024,
             request_timeout: Duration::from_secs(30),
+            max_concurrent_requests: 512,
+            rate_limit_per_minute: 600,
         }
     }
 }
 
-/// Builds the HTTP router with the shared middleware stack.
+/// The router with the probes and no API routes.
 pub fn router(limits: Limits, readiness: Arc<dyn Readiness>) -> Router {
+    router_with(limits, readiness, Router::new())
+}
+
+/// The router with the shared stack around `routes`. The concurrency and rate
+/// limits apply to `routes` only; the probes are exempt.
+pub fn router_with(limits: Limits, readiness: Arc<dyn Readiness>, routes: Router) -> Router {
+    let limited = routes
+        .layer(from_fn_with_state(
+            Arc::new(RateLimiter::new(limits.rate_limit_per_minute)),
+            stack::limit_rate,
+        ))
+        .layer(from_fn_with_state(
+            ConcurrencyLimit::new(limits.max_concurrent_requests),
+            stack::limit_concurrency,
+        ));
     Router::new()
         .route("/healthz", get(healthz))
         .route("/readyz", get(readyz))
         .with_state(readiness)
-        .layer(TraceLayer::new_for_http())
+        .merge(limited)
+        .fallback(|| async { ApiError::not_found() })
+        .method_not_allowed_fallback(|| async { ApiError::method_not_allowed() })
         .layer(TimeoutLayer::with_status_code(
             StatusCode::REQUEST_TIMEOUT,
             limits.request_timeout,
         ))
         .layer(RequestBodyLimitLayer::new(limits.max_body_bytes))
+        .layer(CatchPanicLayer::custom(stack::panic_response))
+        .layer(from_fn(stack::finalize))
 }
 
 /// Liveness: the process is running and serving requests.

@@ -1,9 +1,15 @@
 //! Runs the HTTP server with graceful shutdown.
 
-use std::time::Duration;
+use std::{
+    future::{Future, IntoFuture},
+    net::SocketAddr,
+    pin::pin,
+    time::Duration,
+};
 
 use anyhow::Context;
-use tokio::{net::TcpListener, signal};
+use axum::{Router, extract::connect_info::IntoMakeServiceWithConnectInfo};
+use tokio::{net::TcpListener, signal, sync::oneshot};
 use tracersaurus_api::{Limits, router};
 
 use crate::{config::Config, database};
@@ -12,6 +18,8 @@ pub async fn serve(config: Config) -> anyhow::Result<()> {
     let limits = Limits {
         max_body_bytes: config.max_body_bytes,
         request_timeout: Duration::from_secs(config.request_timeout_secs),
+        max_concurrent_requests: config.max_concurrent_requests,
+        rate_limit_per_minute: config.rate_limit_per_minute,
     };
     let readiness = database::readiness(&config)?;
     let listener = TcpListener::bind(config.bind)
@@ -19,12 +27,47 @@ pub async fn serve(config: Config) -> anyhow::Result<()> {
         .with_context(|| format!("cannot bind {}", config.bind))?;
     tracing::info!(address = %config.bind, "server started");
 
-    axum::serve(listener, router(limits, readiness))
-        .with_graceful_shutdown(shutdown_signal())
-        .await
-        .context("server failed")?;
+    let app = router(limits, readiness).into_make_service_with_connect_info::<SocketAddr>();
+    serve_until(
+        listener,
+        app,
+        shutdown_signal(),
+        Duration::from_secs(config.shutdown_grace_secs),
+    )
+    .await?;
 
     tracing::info!("server stopped");
+    Ok(())
+}
+
+/// Serves until `signal` resolves, then gives in-flight requests `grace` to
+/// finish before closing them.
+async fn serve_until(
+    listener: TcpListener,
+    app: IntoMakeServiceWithConnectInfo<Router, SocketAddr>,
+    signal: impl Future<Output = ()>,
+    grace: Duration,
+) -> anyhow::Result<()> {
+    let (stop, stopped) = oneshot::channel::<()>();
+    let server = axum::serve(listener, app)
+        .with_graceful_shutdown(async {
+            let _ = stopped.await;
+        })
+        .into_future();
+    let mut server = pin!(server);
+
+    let deadline = async {
+        signal.await;
+        let _ = stop.send(());
+        tokio::time::sleep(grace).await;
+    };
+    tokio::select! {
+        result = &mut server => result.context("server failed")?,
+        () = deadline => tracing::warn!(
+            grace_secs = grace.as_secs(),
+            "requests still running after the grace period; closing them"
+        ),
+    }
     Ok(())
 }
 
@@ -57,4 +100,74 @@ async fn shutdown_signal() {
         () = terminate => {},
     }
     tracing::info!("shutdown signal received, draining");
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Instant;
+
+    use axum::routing::get;
+    use tokio::{io::AsyncWriteExt, net::TcpStream};
+
+    use super::*;
+
+    async fn start(
+        grace: Duration,
+    ) -> anyhow::Result<(
+        oneshot::Sender<()>,
+        tokio::task::JoinHandle<anyhow::Result<()>>,
+        SocketAddr,
+    )> {
+        let listener = TcpListener::bind("127.0.0.1:0").await?;
+        let address = listener.local_addr()?;
+        let app = Router::new()
+            .route(
+                "/stuck",
+                get(|| async { tokio::time::sleep(Duration::from_secs(60)).await }),
+            )
+            .into_make_service_with_connect_info::<SocketAddr>();
+        let (signal, signalled) = oneshot::channel::<()>();
+        let task = tokio::spawn(serve_until(
+            listener,
+            app,
+            async {
+                let _ = signalled.await;
+            },
+            grace,
+        ));
+        Ok((signal, task, address))
+    }
+
+    #[tokio::test]
+    async fn an_idle_server_stops_at_once() -> anyhow::Result<()> {
+        let (signal, task, _) = start(Duration::from_secs(30)).await?;
+        let started = Instant::now();
+        let _ = signal.send(());
+        task.await??;
+        assert!(started.elapsed() < Duration::from_secs(5));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn a_request_that_never_finishes_is_cut_off_after_the_grace_period() -> anyhow::Result<()>
+    {
+        let (signal, task, address) = start(Duration::from_secs(1)).await?;
+        let mut client = TcpStream::connect(address).await?;
+        client
+            .write_all(b"GET /stuck HTTP/1.1\r\nhost: x\r\n\r\n")
+            .await?;
+        tokio::time::sleep(Duration::from_millis(200)).await;
+
+        let started = Instant::now();
+        let _ = signal.send(());
+        tokio::time::timeout(Duration::from_secs(10), task).await???;
+
+        let waited = started.elapsed();
+        assert!(
+            waited >= Duration::from_millis(900),
+            "cut off too early: {waited:?}"
+        );
+        assert!(waited < Duration::from_secs(5), "not cut off: {waited:?}");
+        Ok(())
+    }
 }
