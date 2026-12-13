@@ -75,6 +75,8 @@ spec:
               value: {{ required "ui.origin is required" .Values.ui.origin | quote }}
             - name: OIDC_ISSUER
               value: {{ required "oidc.issuer is required" .Values.oidc.issuer | quote }}
+            - name: OIDC_DISCOVERY_URL
+              value: {{ .Values.oidc.discoveryUrl | default (printf "%s/.well-known/openid-configuration" (trimSuffix "/" .Values.oidc.issuer)) | quote }}
             - name: OIDC_AUDIENCE
               value: {{ required "oidc.audience is required" .Values.oidc.audience | quote }}
             - name: OIDC_CLIENT_SECRET

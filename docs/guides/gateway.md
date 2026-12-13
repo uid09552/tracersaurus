@@ -17,7 +17,7 @@ On backend routes it also sets a request id (`X-Request-Id`), allows CORS only f
 
 ## Settings (environment, no secrets in files)
 
-`BACKEND_ADDR`, `FRONTEND_ADDR`, `UI_ORIGIN`, `OIDC_ISSUER` and `OIDC_AUDIENCE` (the same values as the backend's `oidc_issuer` and `oidc_audience`; the audience is also the gateway's client id), `OIDC_CLIENT_SECRET`, `TLS_SNI`, `TLS_CERT` and `TLS_KEY` (PEM contents). In Kubernetes the secrets (`OIDC_CLIENT_SECRET`, `TLS_KEY`) come from Secrets. APISIX reads environment variables when it starts; a changed variable needs a restart.
+`BACKEND_ADDR`, `FRONTEND_ADDR`, `UI_ORIGIN`, `OIDC_ISSUER`, `OIDC_DISCOVERY_URL` (the issuer without a trailing slash plus `/.well-known/openid-configuration`; the chart derives it) and `OIDC_AUDIENCE` (the same values as the backend's `oidc_issuer` and `oidc_audience`; the audience is also the gateway's client id), `OIDC_CLIENT_SECRET`, `TLS_SNI`, `TLS_CERT` and `TLS_KEY` (PEM contents). In Kubernetes the secrets (`OIDC_CLIENT_SECRET`, `TLS_KEY`) come from Secrets. APISIX reads environment variables when it starts; a changed variable needs a restart.
 
 Routes are re-read every second when the file changes; the file must end with `#END`. Mount the Kubernetes ConfigMap as a directory, not as a single file (see the APISIX docs on standalone mode).
 

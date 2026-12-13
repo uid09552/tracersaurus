@@ -8,7 +8,10 @@
 #   BACKEND_ADDR      host:port of the backend         (e.g. tracersaurus-api:8080)
 #   FRONTEND_ADDR     host:port of the frontend        (e.g. tracersaurus-ui:8080)
 #   UI_ORIGIN         browser origin of the UI         (e.g. https://tracersaurus.example.org)
-#   OIDC_ISSUER       issuer URL, same as the backend's oidc_issuer
+#   OIDC_ISSUER       issuer URL, same as the backend's oidc_issuer (exactly as in the
+#                     tokens, so for Auth0 with its trailing slash)
+#   OIDC_DISCOVERY_URL  the issuer's discovery document: the issuer without a
+#                     trailing slash, then /.well-known/openid-configuration
 #   OIDC_AUDIENCE     audience, same as the backend's oidc_audience; also the
 #                     client id of the gateway's pre-check
 #   OIDC_CLIENT_SECRET  client secret for the pre-check (a Kubernetes Secret)
@@ -106,7 +109,7 @@ routes:
       openid-connect:
         bearer_only: true
         use_jwks: true
-        discovery: "${{OIDC_ISSUER}}/.well-known/openid-configuration"
+        discovery: "${{OIDC_DISCOVERY_URL}}"
         client_id: "${{OIDC_AUDIENCE}}"
         client_secret: "$ENV://OIDC_CLIENT_SECRET"
         ssl_verify: true

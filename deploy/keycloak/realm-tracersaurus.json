@@ -1,0 +1,313 @@
+{
+  "realm": "tracersaurus",
+  "displayName": "Tracersaurus example",
+  "enabled": true,
+  "sslRequired": "external",
+  "registrationAllowed": false,
+  "resetPasswordAllowed": false,
+  "loginWithEmailAllowed": true,
+  "duplicateEmailsAllowed": false,
+  "bruteForceProtected": true,
+  "accessTokenLifespan": 300,
+  "ssoSessionIdleTimeout": 1800,
+  "roles": {
+    "realm": [
+      {
+        "name": "viewer",
+        "description": "Reads everything in the tenant"
+      },
+      {
+        "name": "user",
+        "description": "Reads and writes in the tenant"
+      }
+    ]
+  },
+  "clientScopes": [
+    {
+      "name": "tracersaurus",
+      "description": "Claims the Tracersaurus API reads: subject, name, audience, tenant and roles",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "false",
+        "display.on.consent.screen": "false"
+      },
+      "protocolMappers": [
+        {
+          "name": "sub",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-sub-mapper",
+          "consentRequired": false,
+          "config": {
+            "access.token.claim": "true",
+            "introspection.token.claim": "true"
+          }
+        },
+        {
+          "name": "name",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-full-name-mapper",
+          "consentRequired": false,
+          "config": {
+            "access.token.claim": "true",
+            "id.token.claim": "true",
+            "userinfo.token.claim": "true",
+            "introspection.token.claim": "true"
+          }
+        },
+        {
+          "name": "preferred_username",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "consentRequired": false,
+          "config": {
+            "access.token.claim": "true",
+            "id.token.claim": "true",
+            "userinfo.token.claim": "true",
+            "introspection.token.claim": "true",
+            "user.attribute": "username",
+            "claim.name": "preferred_username",
+            "jsonType.label": "String"
+          }
+        },
+        {
+          "name": "audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "userinfo.token.claim": "false",
+            "introspection.token.claim": "true",
+            "included.custom.audience": "tracersaurus"
+          }
+        },
+        {
+          "name": "tenant",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "consentRequired": false,
+          "config": {
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "userinfo.token.claim": "false",
+            "introspection.token.claim": "true",
+            "user.attribute": "tenant",
+            "claim.name": "tenant",
+            "jsonType.label": "String"
+          }
+        },
+        {
+          "name": "roles",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-realm-role-mapper",
+          "consentRequired": false,
+          "config": {
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "userinfo.token.claim": "false",
+            "introspection.token.claim": "true",
+            "claim.name": "roles",
+            "multivalued": "true",
+            "jsonType.label": "String"
+          }
+        }
+      ]
+    }
+  ],
+  "clients": [
+    {
+      "clientId": "tracersaurus-ui",
+      "name": "Tracersaurus UI",
+      "enabled": true,
+      "publicClient": true,
+      "protocol": "openid-connect",
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "redirectUris": [
+        "https://tracersaurus.example.org/*",
+        "http://localhost:4200/*"
+      ],
+      "webOrigins": [
+        "https://tracersaurus.example.org",
+        "http://localhost:4200"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "https://tracersaurus.example.org/*##http://localhost:4200/*"
+      },
+      "defaultClientScopes": [
+        "tracersaurus"
+      ],
+      "optionalClientScopes": []
+    },
+    {
+      "clientId": "tracersaurus",
+      "name": "Tracersaurus API and gateway",
+      "enabled": true,
+      "publicClient": false,
+      "protocol": "openid-connect",
+      "secret": "change-me-gateway-client-secret",
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "bearerOnly": false,
+      "defaultClientScopes": [],
+      "optionalClientScopes": []
+    }
+  ],
+  "users": [
+    {
+      "username": "acme-user",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "acme-user@acme.example.org",
+      "firstName": "User",
+      "lastName": "Acme",
+      "attributes": {
+        "tenant": [
+          "acme"
+        ]
+      },
+      "realmRoles": [
+        "user"
+      ],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "tracersaurus-example",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "acme-viewer",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "acme-viewer@acme.example.org",
+      "firstName": "Viewer",
+      "lastName": "Acme",
+      "attributes": {
+        "tenant": [
+          "acme"
+        ]
+      },
+      "realmRoles": [
+        "viewer"
+      ],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "tracersaurus-example",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "acme-both",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "acme-both@acme.example.org",
+      "firstName": "Both",
+      "lastName": "Acme",
+      "attributes": {
+        "tenant": [
+          "acme"
+        ]
+      },
+      "realmRoles": [
+        "viewer",
+        "user"
+      ],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "tracersaurus-example",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "acme-norole",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "acme-norole@acme.example.org",
+      "firstName": "Norole",
+      "lastName": "Acme",
+      "attributes": {
+        "tenant": [
+          "acme"
+        ]
+      },
+      "realmRoles": [],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "tracersaurus-example",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "globex-user",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "globex-user@globex.example.org",
+      "firstName": "User",
+      "lastName": "Globex",
+      "attributes": {
+        "tenant": [
+          "globex"
+        ]
+      },
+      "realmRoles": [
+        "user"
+      ],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "tracersaurus-example",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "globex-viewer",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "globex-viewer@globex.example.org",
+      "firstName": "Viewer",
+      "lastName": "Globex",
+      "attributes": {
+        "tenant": [
+          "globex"
+        ]
+      },
+      "realmRoles": [
+        "viewer"
+      ],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "tracersaurus-example",
+          "temporary": false
+        }
+      ]
+    }
+  ],
+  "components": {
+    "org.keycloak.userprofile.UserProfileProvider": [
+      {
+        "providerId": "declarative-user-profile",
+        "subComponents": {},
+        "config": {
+          "kc.user.profile.config": [
+            "{\"attributes\": [{\"name\": \"username\", \"displayName\": \"${username}\", \"validations\": {\"length\": {\"min\": 3, \"max\": 255}, \"username-prohibited-characters\": {}, \"up-username-not-idn-homograph\": {}}, \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\", \"user\"]}, \"multivalued\": false}, {\"name\": \"email\", \"displayName\": \"${email}\", \"validations\": {\"email\": {}, \"length\": {\"max\": 255}}, \"required\": {\"roles\": [\"user\"]}, \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\", \"user\"]}, \"multivalued\": false}, {\"name\": \"firstName\", \"displayName\": \"${firstName}\", \"validations\": {\"length\": {\"max\": 255}}, \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\", \"user\"]}, \"multivalued\": false}, {\"name\": \"lastName\", \"displayName\": \"${lastName}\", \"validations\": {\"length\": {\"max\": 255}}, \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\", \"user\"]}, \"multivalued\": false}, {\"name\": \"tenant\", \"displayName\": \"Tenant\", \"validations\": {\"pattern\": {\"pattern\": \"^[a-z][a-z0-9-]{0,62}[a-z0-9]$\", \"error-message\": \"not a tenant name\"}}, \"permissions\": {\"view\": [\"admin\"], \"edit\": [\"admin\"]}, \"multivalued\": false}]}"
+          ]
+        }
+      }
+    ]
+  }
+}

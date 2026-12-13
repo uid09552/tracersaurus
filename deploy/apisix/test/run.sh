@@ -111,7 +111,7 @@ start gateway --user 636:636 --read-only --cap-drop ALL --security-opt no-new-pr
   -v "$work/conf:/usr/local/apisix/conf" -v "$work/logs:/usr/local/apisix/logs" -v "$work/tmp:/tmp" \
   $(for d in client_body proxy fastcgi uwsgi scgi; do printf -- "--tmpfs /usr/local/apisix/%s_temp:uid=636,gid=636,mode=700 " "$d"; done) \
   -e BACKEND_ADDR=127.0.0.1:18080 -e FRONTEND_ADDR=127.0.0.1:18082 -e UI_ORIGIN="$UI_ORIGIN" \
-  -e OIDC_ISSUER="$ISSUER" -e OIDC_AUDIENCE="$AUDIENCE" -e OIDC_CLIENT_SECRET=test-secret \
+  -e OIDC_ISSUER="$ISSUER" -e OIDC_DISCOVERY_URL="$ISSUER/.well-known/openid-configuration" -e OIDC_AUDIENCE="$AUDIENCE" -e OIDC_CLIENT_SECRET=test-secret \
   -e TLS_SNI=localhost -e TLS_CERT="$(cat "$work/tls.crt")" -e TLS_KEY="$(cat "$work/tls.key")" \
   "$APISIX_IMAGE"
 

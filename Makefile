@@ -20,7 +20,7 @@ endef
         verify verify-backend verify-frontend verify-ci clean \
         docker-build-backend docker-test-backend docker-scan-backend \
         docker-build-frontend docker-test-frontend docker-scan-frontend \
-        docker-test-gateway helm-test kind-test-helm
+        docker-test-gateway helm-test kind-test-helm keycloak-test
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-18s %s\n", $$1, $$2}'
@@ -114,6 +114,7 @@ verify-ci: ## Test and run the CI gates (approval labels, no --dev-mode in deplo
 	.github/scripts/no-dev-mode-in-deploy.sh
 	deploy/apisix/lint.test.sh
 	deploy/apisix/lint.sh
+	node --test deploy/auth0/post-login-action.test.cjs
 	.github/scripts/traceability-check.test.sh
 	.github/scripts/traceability-check.sh docs/requirements docs/requirements/features
 
@@ -168,6 +169,13 @@ kind-test-helm: ## Install, upgrade and roll back the chart in a kind cluster (d
 	$(call need,kubectl,Install kubectl: https://kubernetes.io/docs/tasks/tools/)
 	$(call need,helm,Install Helm: https://helm.sh/docs/intro/install/)
 	deploy/helm/kind-test.sh
+
+keycloak-test: ## Run the Keycloak example against the real backend and gateway (docker, java 21, jq, a built backend, Postgres)
+	$(call need,docker,Install Docker: https://docs.docker.com/get-docker/)
+	$(call need,java,Install Java 21)
+	$(call need,jq,Install jq)
+	cd $(BACKEND) && cargo build -p tracersaurus
+	$(BACKEND)/scripts/with-postgres.sh deploy/keycloak/test/run.sh
 
 clean: ## Remove build outputs
 	cd $(BACKEND) && cargo clean

@@ -21,6 +21,7 @@ images:
 # Required. The identity provider that signs the tokens.
 oidc:
   issuer: ""           # https://idp.example.org/realms/acme
+  discoveryUrl: ""     # default: <issuer without a trailing slash>/.well-known/openid-configuration
   audience: ""         # also the gateway's client id
   uiClientId: ""       # public client of the UI (authorization code with PKCE)
   # Secret holding the gateway pre-check's client secret.
