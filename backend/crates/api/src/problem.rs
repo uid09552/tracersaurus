@@ -132,6 +132,12 @@ impl ApiError {
         Self::new(StatusCode::CONFLICT, "conflict", "Conflict").with_detail(detail)
     }
 
+    /// `PUT` on an archived version: a pipeline tells it from other conflicts by its type.
+    pub fn version_archived() -> Self {
+        Self::new(StatusCode::CONFLICT, "version-archived", "Version archived")
+            .with_detail("the version is archived; restore it with PATCH before changing it")
+    }
+
     pub fn precondition_failed() -> Self {
         Self::new(
             StatusCode::PRECONDITION_FAILED,

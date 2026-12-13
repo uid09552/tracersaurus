@@ -105,7 +105,7 @@ pub(crate) struct ServiceView {
     #[schema(nullable = false, schema_with = a_string)]
     purl: Option<String>,
     tags: BTreeMap<String, String>,
-    /// The newest version that is not archived. Absent until service versions exist (T4.1).
+    /// The newest version that is not archived. Absent without versions.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false, schema_with = a_string)]
     latest_version: Option<String>,
@@ -115,7 +115,7 @@ pub(crate) struct ServiceView {
 
 /// A string wrapped in `allOf`, as the contract writes `purl` and `latestVersion`
 /// (a named schema plus a description).
-fn a_string() -> utoipa::openapi::schema::Schema {
+pub(crate) fn a_string() -> utoipa::openapi::schema::Schema {
     use utoipa::openapi::schema::{AllOfBuilder, ObjectBuilder, Type};
     AllOfBuilder::new()
         .item(ObjectBuilder::new().schema_type(Type::String).build())
@@ -130,7 +130,7 @@ fn view(service: &ServiceItem) -> ServiceView {
         name: service.name.clone(),
         description: service.description.clone(),
         purl: service.purl.clone(),
-        latest_version: None,
+        latest_version: service.latest_version.clone(),
         tags: service.tags.clone(),
         archived: service.archived,
         audit: audit_of(service.created_at, &service.created_by, service.updated_at),

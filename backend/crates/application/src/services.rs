@@ -40,6 +40,8 @@ pub struct ServiceItem {
     pub created_at: SystemTime,
     pub created_by: Actor,
     pub updated_at: Option<SystemTime>,
+    /// The newest version that is not archived (REQ-VER-003); `None` without versions.
+    pub latest_version: Option<String>,
 }
 
 impl ServiceItem {

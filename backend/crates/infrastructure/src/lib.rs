@@ -14,6 +14,7 @@ mod stage_rules;
 mod stages;
 mod tenants;
 mod users;
+mod versions;
 
 pub use audit::TracingAuditLog;
 pub use clock::SystemClock;
@@ -23,3 +24,4 @@ pub use stage_rules::PgStageRuleRepository;
 pub use stages::PgStageRepository;
 pub use tenants::PgTenantRepository;
 pub use users::PgUserDirectory;
+pub use versions::PgVersionRepository;

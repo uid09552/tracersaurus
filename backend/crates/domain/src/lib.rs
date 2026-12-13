@@ -11,6 +11,7 @@ mod service_tests;
 mod tenant;
 mod time;
 mod version;
+mod version_order;
 
 pub use project::{FieldProblem, check_description, check_labels, check_name, stage_names};
 pub use role::Role;
@@ -21,3 +22,6 @@ pub use tenant::{
 };
 pub use time::{rfc3339, truncate_to_micros, unix_micros};
 pub use version::{VersionString, VersionStringError};
+pub use version_order::{
+    SortKey, compare_order, compare_total, latest_version, sort_key, sort_versions,
+};
