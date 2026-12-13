@@ -4,6 +4,10 @@
 BACKEND  := backend
 FRONTEND := frontend
 BIND     ?= 127.0.0.1:8080
+# Local Postgres for `make dev` (dev mode needs a database). Fixed example password, loopback only.
+DEV_DB_NAME  ?= tracersaurus-dev-db
+DEV_DB_PORT  ?= 55432
+DEV_DB_URL   ?= postgres://tracersaurus:dev-only@127.0.0.1:$(DEV_DB_PORT)/tracersaurus
 BACKEND_IMAGE ?= tracersaurus:local
 FRONTEND_IMAGE ?= tracersaurus-ui:local
 # Image scanner, pinned by digest (a tag can be moved). Update tag and digest together.
@@ -16,7 +20,7 @@ endef
 
 .DEFAULT_GOAL := help
 .PHONY: help check-tools check-backend-tools check-frontend-tools check-verify-tools install build build-backend build-frontend release release-backend release-frontend \
-        run run-backend run-frontend dev dev-backend dev-frontend debug debug-backend debug-frontend \
+        run run-backend run-frontend dev dev-db dev-db-stop dev-backend dev-frontend debug debug-backend debug-frontend \
         verify verify-backend verify-frontend verify-ci clean \
         docker-build-backend docker-test-backend docker-scan-backend \
         docker-build-frontend docker-test-frontend docker-scan-frontend \
@@ -86,10 +90,22 @@ run-frontend: check-frontend-tools ## Run the frontend dev server (proxies /api 
 # ---- local development ------------------------------------------------------
 
 dev: ## Backend and frontend together, with auto-reload for the UI. Stop with Ctrl-C.
-	@$(MAKE) -j2 --output-sync=target dev-backend dev-frontend
+	@$(MAKE) -j2 --output-sync=line dev-backend dev-frontend
 
-dev-backend: check-backend-tools
-	cd $(BACKEND) && RUST_LOG=info cargo run -- serve --bind $(BIND)
+dev-db: ## Start the local dev Postgres (docker; data kept in a volume)
+	$(call need,docker,Install Docker: https://docs.docker.com/get-docker/)
+	@if docker inspect $(DEV_DB_NAME) >/dev/null 2>&1; then docker start $(DEV_DB_NAME) >/dev/null; \
+	else docker run -d --name $(DEV_DB_NAME) -p 127.0.0.1:$(DEV_DB_PORT):5432 \
+	  -e POSTGRES_USER=tracersaurus -e POSTGRES_PASSWORD=dev-only -e POSTGRES_DB=tracersaurus \
+	  -v $(DEV_DB_NAME):/var/lib/postgresql/data postgres:17-alpine >/dev/null; fi
+	@until docker exec $(DEV_DB_NAME) pg_isready -q -h 127.0.0.1 -U tracersaurus -d tracersaurus; do sleep 1; done
+	@echo "dev database ready: $(DEV_DB_URL)"
+
+dev-db-stop: ## Stop the local dev Postgres (data is kept)
+	docker stop $(DEV_DB_NAME)
+
+dev-backend: check-backend-tools dev-db
+	cd $(BACKEND) && export TRACERSAURUS_DATABASE_URL="$${TRACERSAURUS_DATABASE_URL:-$(DEV_DB_URL)}" && cargo run -q -- migrate && RUST_LOG=info cargo run -- serve --dev-mode --bind $(BIND)
 
 dev-frontend: check-frontend-tools
 	cd $(FRONTEND) && npm start -- --configuration development
@@ -97,10 +113,10 @@ dev-frontend: check-frontend-tools
 # ---- debug (verbose logs, backtraces, source maps) ---------------------------
 
 debug: ## Like dev, with debug logging and Rust backtraces
-	@$(MAKE) -j2 --output-sync=target debug-backend debug-frontend
+	@$(MAKE) -j2 --output-sync=line debug-backend debug-frontend
 
-debug-backend: check-backend-tools ## Backend with RUST_LOG=debug and full backtraces
-	cd $(BACKEND) && RUST_LOG=debug RUST_BACKTRACE=full cargo run -- serve --bind $(BIND)
+debug-backend: check-backend-tools dev-db ## Backend with RUST_LOG=debug and full backtraces
+	cd $(BACKEND) && export TRACERSAURUS_DATABASE_URL="$${TRACERSAURUS_DATABASE_URL:-$(DEV_DB_URL)}" && cargo run -q -- migrate && RUST_LOG=debug RUST_BACKTRACE=full cargo run -- serve --dev-mode --bind $(BIND)
 
 debug-frontend: check-frontend-tools ## Frontend dev server with source maps (open browser dev tools)
 	cd $(FRONTEND) && npm start -- --configuration development --source-map
