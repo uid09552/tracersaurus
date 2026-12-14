@@ -24,7 +24,6 @@ const SPEC: &str = include_str!("../../../../api/openapi.yaml");
 /// the same change that documents the handler.
 const NOT_DOCUMENTED_YET: &[&str] = &[
     "downloadSbom",
-    "getDependencyGraph",
     "getPackage",
     "getSbom",
     "listPackageDependents",

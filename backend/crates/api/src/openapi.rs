@@ -9,6 +9,7 @@ use crate::{
     api_keys::{ApiKeyCreate, ApiKeyCreated, ApiKeyPage, ApiKeyView},
     auth::{Me, TenantView},
     dependencies::{DependencyCreate, DependencyPage, DependencyView, TargetView},
+    dependency_graph::{DependencyGraphView, GraphEdgeView, GraphNodeView},
     projects::{
         Actor, Audit, LabelPage, LabelUsageView, ProjectCreate, ProjectPage, ProjectUpdate,
         ProjectView,
@@ -72,7 +73,8 @@ use crate::{
         crate::trains::get_timeline,
         crate::dependencies::list_dependencies,
         crate::dependencies::add_dependency,
-        crate::dependencies::remove_dependency
+        crate::dependencies::remove_dependency,
+        crate::dependency_graph::get_dependency_graph
     ),
     components(schemas(
         Me,
@@ -131,7 +133,10 @@ use crate::{
         DependencyView,
         DependencyPage,
         DependencyCreate,
-        TargetView
+        TargetView,
+        DependencyGraphView,
+        GraphNodeView,
+        GraphEdgeView
     ))
 )]
 struct ApiDoc;

@@ -7,6 +7,7 @@
 pub mod api_keys;
 pub mod auth;
 pub mod dependencies;
+pub mod dependency_graph;
 pub mod packages;
 pub mod ports;
 pub mod projects;
