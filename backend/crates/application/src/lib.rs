@@ -4,6 +4,7 @@
 //! infrastructure depend on this crate, never the other way round
 //! (`scripts/check-layers.sh`).
 
+pub mod api_keys;
 pub mod auth;
 pub mod ports;
 pub mod projects;
@@ -16,6 +17,8 @@ pub mod testing;
 pub mod trains;
 pub mod versions;
 
+#[cfg(test)]
+mod api_keys_tests;
 #[cfg(test)]
 mod projects_tests;
 #[cfg(test)]

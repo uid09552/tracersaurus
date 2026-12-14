@@ -21,7 +21,7 @@ use tracersaurus_domain::{
 use crate::{
     auth::{AuthContext, AuthMethod},
     ports::{AuditAction, AuditEvent, AuditLog, Clock},
-    projects::{Actor, ActorKind, is_id},
+    projects::{Actor, is_id},
     stage_rules::Requirement,
 };
 
@@ -475,14 +475,11 @@ impl StageEvents {
             return Err(StageEventError::Invalid(problems));
         }
         let request = normalized(&input);
-        let actor = Actor {
-            kind: ActorKind::User,
-            id: context.user_id.clone(),
-            display_name: context.display_name.clone(),
-        };
-        // A session records `manual`; API keys (T4.3) will record `ci`.
+        let actor = Actor::of(context);
+        // A session records `manual`; an API key records `ci` (REQ-EVT-008).
         let source = match context.method {
             AuthMethod::Jwt | AuthMethod::Dev => EventSource::Manual,
+            AuthMethod::ApiKey => EventSource::Ci,
         };
         let now = truncate_to_micros(self.clock.now());
         let stage_id = input.stage_id.clone();

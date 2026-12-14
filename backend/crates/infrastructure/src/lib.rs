@@ -3,6 +3,7 @@
 //! adapters never depend on it, only composition roots do
 //! (`scripts/check-layers.sh`).
 
+mod api_keys;
 mod audit;
 mod clock;
 pub mod db;
@@ -18,6 +19,7 @@ mod trains;
 mod users;
 mod versions;
 
+pub use api_keys::{OsKeyGenerator, PgApiKeyRepository};
 pub use audit::TracingAuditLog;
 pub use clock::SystemClock;
 pub use projects::PgProjectRepository;

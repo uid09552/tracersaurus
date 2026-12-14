@@ -97,6 +97,7 @@ fn dev_app(role: Role) -> Result<Router, Box<dyn std::error::Error>> {
         subject: "dev".to_owned(),
         display_name: "Dev".to_owned(),
         role,
+        api_key_id: None,
     }))))
 }
 

@@ -24,7 +24,7 @@ use tracersaurus_domain::{
 use crate::{
     auth::AuthContext,
     ports::{AuditAction, AuditEvent, AuditLog, Clock},
-    projects::{Actor, ActorKind, is_id, well_formed},
+    projects::{Actor, is_id, well_formed},
     services::{TAG_FILTERS_MAX, TagFilter},
 };
 
@@ -245,11 +245,7 @@ impl Versions {
     }
 
     fn actor(context: &AuthContext) -> Actor {
-        Actor {
-            kind: ActorKind::User,
-            id: context.user_id.clone(),
-            display_name: context.display_name.clone(),
-        }
+        Actor::of(context)
     }
 
     /// The ETag is the update time, so it must move on every change.

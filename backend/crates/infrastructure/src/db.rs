@@ -303,7 +303,7 @@ where
 }
 
 /// Tables that have no `tenant_id` by design.
-const GLOBAL_TABLES: [&str; 2] = ["tenants", "__diesel_schema_migrations"];
+const GLOBAL_TABLES: [&str; 3] = ["tenants", "api_key_index", "__diesel_schema_migrations"];
 
 #[derive(diesel::QueryableByName)]
 struct TableRow {

@@ -6,8 +6,10 @@
 //! limits, applied once in [`router_with`]. The probes are `/healthz`
 //! (liveness) and `/readyz` (readiness).
 
+mod api_keys;
 mod auth;
 mod dev;
+mod failed_keys;
 mod json;
 mod metrics;
 pub mod openapi;
@@ -37,6 +39,7 @@ use tower_http::{
 };
 use tracersaurus_application::ports::Readiness;
 
+pub use api_keys::routes as api_key_routes;
 pub use auth::{Authentication, Operation, Secured, builtin_operations, v1};
 pub use json::ValidJson;
 pub use metrics::{Metrics, metrics_router};

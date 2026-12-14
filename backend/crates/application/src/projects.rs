@@ -34,6 +34,25 @@ pub struct Actor {
     pub display_name: String,
 }
 
+impl Actor {
+    /// Who a write is recorded for: the person, or the API key they used
+    /// (the key's ID, with the owner's name so the record stays readable).
+    pub fn of(context: &AuthContext) -> Self {
+        match &context.api_key_id {
+            Some(key) => Self {
+                kind: ActorKind::ApiKey,
+                id: key.clone(),
+                display_name: format!("{} (API key {key})", context.display_name),
+            },
+            None => Self {
+                kind: ActorKind::User,
+                id: context.user_id.clone(),
+                display_name: context.display_name.clone(),
+            },
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ActorKind {
     User,
@@ -292,11 +311,7 @@ impl Projects {
     }
 
     fn actor(context: &AuthContext) -> Actor {
-        Actor {
-            kind: ActorKind::User,
-            id: context.user_id.clone(),
-            display_name: context.display_name.clone(),
-        }
+        Actor::of(context)
     }
 
     fn audited(&self, context: &AuthContext, project_id: &str) {

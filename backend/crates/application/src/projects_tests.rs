@@ -35,6 +35,7 @@ fn context(tenant: &str, name: &str) -> AuthContext {
         subject: "sub".to_owned(),
         display_name: "Release Manager".to_owned(),
         role: Role::User,
+        api_key_id: None,
     }
 }
 

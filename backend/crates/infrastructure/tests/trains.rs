@@ -66,6 +66,7 @@ fn context(tenant: TenantId, name: &str) -> Result<AuthContext, Box<dyn std::err
         subject: "sub".to_owned(),
         display_name: "Release Manager".to_owned(),
         role: Role::User,
+        api_key_id: None,
     })
 }
 

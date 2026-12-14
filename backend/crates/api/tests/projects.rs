@@ -63,6 +63,7 @@ fn caller(tenant: &str, role: Role) -> Result<AuthContext, Box<dyn std::error::E
         subject: "sub".to_owned(),
         display_name: "Release Manager".to_owned(),
         role,
+        api_key_id: None,
     })
 }
 

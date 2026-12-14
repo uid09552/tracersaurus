@@ -12,7 +12,7 @@ use tracersaurus_domain::{FieldProblem, TenantId, check_name, truncate_to_micros
 use crate::{
     auth::AuthContext,
     ports::{AuditAction, AuditEvent, AuditLog, Clock},
-    projects::{Actor, ActorKind},
+    projects::Actor,
 };
 
 type Fut<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
@@ -259,11 +259,7 @@ impl Stages {
         if let Some(found) = check_name("/name", name) {
             return Err(StageError::Invalid(vec![found]));
         }
-        let actor = Actor {
-            kind: ActorKind::User,
-            id: context.user_id.clone(),
-            display_name: context.display_name.clone(),
-        };
+        let actor = Actor::of(context);
         let stage = self
             .repository
             .create(&context.tenant_id, project_id, name, actor, self.now())

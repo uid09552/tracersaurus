@@ -5,11 +5,15 @@
 //! default is deny. Authentication runs first (401, 403, 503), then the role
 //! of the route (403).
 
-use std::sync::Arc;
+use std::{
+    net::{IpAddr, Ipv4Addr, SocketAddr},
+    sync::Arc,
+    time::Instant,
+};
 
 use axum::{
     Extension, Json, Router,
-    extract::{Request, State},
+    extract::{ConnectInfo, Request, State},
     handler::Handler,
     http::{StatusCode, header},
     middleware::{Next, from_fn_with_state},
@@ -17,11 +21,14 @@ use axum::{
     routing::{MethodFilter, on},
 };
 use serde::Serialize;
-use tracersaurus_application::auth::{AuthContext, AuthError, AuthMethod, Authenticator};
-use tracersaurus_domain::Role;
+use tracersaurus_application::{
+    api_keys::KeyAuthenticator,
+    auth::{AuthContext, AuthError, AuthMethod, Authenticator},
+};
+use tracersaurus_domain::{Role, parse_api_key};
 use utoipa::ToSchema;
 
-use crate::{ApiError, Identity};
+use crate::{ApiError, Identity, failed_keys::FailedKeys};
 
 /// Routes that need a caller. Add them with [`Secured::route`].
 #[derive(Default)]
@@ -117,16 +124,26 @@ async fn require_roles(
     }
 }
 
-/// The bearer token of a request, or the problem to answer with.
-fn bearer(request: &Request) -> Result<&str, ApiError> {
+/// What a request presents to prove who it is.
+enum Credential {
+    Bearer(String),
+    Key(String),
+}
+
+/// The credential of a request, or the problem to answer with.
+fn credential(request: &Request) -> Result<Credential, ApiError> {
     let headers = request.headers();
     let authorization = headers.get(header::AUTHORIZATION);
-    if authorization.is_some() && headers.contains_key("x-api-key") {
+    let key = headers.get("x-api-key");
+    if authorization.is_some() && key.is_some() {
         return Err(ApiError::bad_request(
             "send either X-API-Key or Authorization, not both",
         ));
     }
-    // API keys are not accepted yet: no key is valid.
+    if let Some(key) = key {
+        let key = key.to_str().map_err(|_| ApiError::unauthorized())?;
+        return Ok(Credential::Key(key.to_owned()));
+    }
     let value = authorization
         .and_then(|v| v.to_str().ok())
         .ok_or_else(ApiError::unauthorized)?;
@@ -134,17 +151,72 @@ fn bearer(request: &Request) -> Result<&str, ApiError> {
     if !scheme.eq_ignore_ascii_case("bearer") || token.is_empty() || token.contains(' ') {
         return Err(ApiError::unauthorized());
     }
-    Ok(token)
+    Ok(Credential::Bearer(token.to_owned()))
 }
 
 /// Who is let in.
 #[derive(Clone)]
 pub enum Authentication {
-    /// Bearer tokens of the configured identity provider.
+    /// Bearer tokens of the configured identity provider. An `X-API-Key` is
+    /// never valid here.
     Tokens(Arc<Authenticator>),
+    /// Bearer tokens, and API keys in `X-API-Key` (task T4.3).
+    TokensAndKeys {
+        tokens: Arc<Authenticator>,
+        keys: Arc<KeyAuthenticator>,
+        failed: Arc<FailedKeys>,
+    },
     /// Dev mode: every request is this caller. Nothing in the request, not a
     /// token and not an API key, is looked at.
     Dev(Box<AuthContext>),
+}
+
+impl Authentication {
+    /// Tokens and API keys.
+    pub fn with_keys(tokens: Arc<Authenticator>, keys: Arc<KeyAuthenticator>) -> Self {
+        Self::TokensAndKeys {
+            tokens,
+            keys,
+            failed: Arc::new(FailedKeys::default()),
+        }
+    }
+}
+
+fn source_of(request: &Request) -> IpAddr {
+    request
+        .extensions()
+        .get::<ConnectInfo<SocketAddr>>()
+        .map_or(IpAddr::V4(Ipv4Addr::UNSPECIFIED), |info| info.0.ip())
+}
+
+fn auth_problem(error: AuthError) -> Response {
+    match error {
+        AuthError::Unauthorized => ApiError::unauthorized().into_response(),
+        AuthError::Forbidden => ApiError::forbidden().into_response(),
+        AuthError::Unavailable => {
+            ApiError::from_status(StatusCode::SERVICE_UNAVAILABLE).into_response()
+        }
+    }
+}
+
+/// An API key: limited per source first, then checked. Every failure is the
+/// same 401; only the public id is ever counted, never the secret.
+async fn key_context(
+    keys: &KeyAuthenticator,
+    failed: &FailedKeys,
+    source: IpAddr,
+    text: &str,
+) -> Result<AuthContext, Response> {
+    let id = parse_api_key(text).map(|(id, _)| id);
+    if let Some(seconds) = failed.retry_after(source, id, Instant::now()) {
+        return Err(ApiError::too_many_requests(seconds).into_response());
+    }
+    keys.authenticate(text).await.map_err(|error| {
+        if error == AuthError::Unauthorized {
+            failed.record(source, id, Instant::now());
+        }
+        auth_problem(error)
+    })
 }
 
 async fn authenticate(
@@ -154,16 +226,36 @@ async fn authenticate(
 ) -> Response {
     let context = match authentication {
         Authentication::Dev(context) => *context,
-        Authentication::Tokens(authenticator) => {
+        Authentication::Tokens(tokens) => {
             // Taken out first: a request is not `Sync`, so it cannot be held
             // across an await.
-            let token = match bearer(&request) {
-                Ok(token) => token.to_owned(),
+            match credential(&request) {
+                Ok(Credential::Bearer(token)) => match token_context(&tokens, &token).await {
+                    Ok(context) => context,
+                    Err(response) => return response,
+                },
+                Ok(Credential::Key(_)) => return ApiError::unauthorized().into_response(),
                 Err(error) => return error.into_response(),
-            };
-            match token_context(&authenticator, &token).await {
-                Ok(context) => context,
-                Err(response) => return response,
+            }
+        }
+        Authentication::TokensAndKeys {
+            tokens,
+            keys,
+            failed,
+        } => {
+            let source = source_of(&request);
+            match credential(&request) {
+                Ok(Credential::Bearer(token)) => match token_context(&tokens, &token).await {
+                    Ok(context) => context,
+                    Err(response) => return response,
+                },
+                Ok(Credential::Key(text)) => {
+                    match key_context(&keys, &failed, source, &text).await {
+                        Ok(context) => context,
+                        Err(response) => return response,
+                    }
+                }
+                Err(error) => return error.into_response(),
             }
         }
     };
@@ -173,7 +265,7 @@ async fn authenticate(
     };
     request.extensions_mut().insert(context);
     let mut response = next.run(request).await;
-    // For the request log: who, never the token.
+    // For the request log: who, never the token or the key.
     response.extensions_mut().insert(identity);
     response
 }
@@ -186,13 +278,7 @@ async fn token_context(
     authenticator
         .authenticate(token)
         .await
-        .map_err(|error| match error {
-            AuthError::Unauthorized => ApiError::unauthorized().into_response(),
-            AuthError::Forbidden => ApiError::forbidden().into_response(),
-            AuthError::Unavailable => {
-                ApiError::from_status(StatusCode::SERVICE_UNAVAILABLE).into_response()
-            }
-        })
+        .map_err(auth_problem)
 }
 
 #[derive(Serialize, ToSchema)]
