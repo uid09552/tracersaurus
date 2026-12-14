@@ -1,0 +1,62 @@
+import { InjectionToken, Provider } from '@angular/core';
+import { RUNTIME_CONFIG, RuntimeConfig } from '../runtime-config';
+import { AuthService } from '../auth/auth.service';
+import { makeClient, toError } from './api';
+import type { SchedulePage } from './generated/types.gen';
+
+export type ScheduleResult = SchedulePage;
+export type ScheduleEntryInfo = SchedulePage['items'][number];
+
+/** What the schedule table sends: the filters of the page, mapped one to one to API parameters. */
+export interface ScheduleQuery {
+  from: string;
+  to: string;
+  q?: string;
+  state?: string;
+  late?: boolean;
+  includeArchived: boolean;
+  sort: string;
+  cursor?: string;
+}
+
+export interface ScheduleApi {
+  search(query: ScheduleQuery): Promise<ScheduleResult>;
+}
+export const SCHEDULE_API = new InjectionToken<ScheduleApi>('SCHEDULE_API');
+
+/** Uses the generated client directly, like the other lazy pages (no `sdk.gen` in a lazy page). */
+export function createScheduleApi(
+  config: RuntimeConfig,
+  token: () => string | undefined,
+): ScheduleApi {
+  const client = makeClient(config, token);
+  return {
+    async search(query) {
+      const result = await client.get<{ 200: ScheduleResult }>({
+        url: '/schedule',
+        query: {
+          from: query.from,
+          to: query.to,
+          q: query.q || undefined,
+          state: query.state || undefined,
+          late: query.late,
+          includeArchived: query.includeArchived || undefined,
+          sort: query.sort,
+          cursor: query.cursor,
+          limit: 50,
+        },
+      });
+      if (result.data === undefined) throw toError(result.error, result.response);
+      return result.data;
+    },
+  };
+}
+
+export function provideScheduleApi(): Provider {
+  return {
+    provide: SCHEDULE_API,
+    useFactory: (config: RuntimeConfig, auth: AuthService) =>
+      createScheduleApi(config, () => auth.accessToken()),
+    deps: [RUNTIME_CONFIG, AuthService],
+  };
+}
