@@ -399,3 +399,120 @@ async fn list_validates_its_query_and_pages_with_a_cursor() -> TestResult {
     assert_eq!(unknown["status"], 404);
     Ok(())
 }
+
+mod graph {
+    //! HTTP behavior of `getDependencyGraph` (task T6.3).
+    use std::sync::Arc;
+
+    use axum::http::StatusCode;
+    use serde_json::json;
+    use tracersaurus_api::dependency_graph_routes;
+    use tracersaurus_application::dependency_graph::{
+        DependencyGraphs, Graph, GraphError, GraphNode, GraphRepository, node_id_of_version,
+    };
+
+    use super::*;
+
+    struct One;
+
+    impl GraphRepository for One {
+        fn below<'a>(
+            &'a self,
+            _: &'a TenantId,
+            root: &'a str,
+            depth: u32,
+            max_nodes: u32,
+        ) -> Fut<'a, Result<Graph, GraphError>> {
+            Box::pin(async move {
+                if root != V1 {
+                    return Err(GraphError::NotFound);
+                }
+                Ok(Graph {
+                    root_id: node_id_of_version(V1),
+                    depth,
+                    truncated: max_nodes == 1,
+                    nodes: vec![GraphNode::ServiceVersion {
+                        id: V1.to_owned(),
+                        service_name: "shop".to_owned(),
+                        version: "1.0.0".to_owned(),
+                    }],
+                    edges: vec![],
+                })
+            })
+        }
+    }
+
+    fn graph_app(role: Role) -> Router {
+        let context = AuthContext {
+            method: AuthMethod::Dev,
+            tenant_id: TenantId::new(ACME).unwrap_or_else(|e| unreachable!("{e}")),
+            tenant: TenantName::new("acme").unwrap_or_else(|e| unreachable!("{e}")),
+            user_id: "user-1".to_owned(),
+            subject: "sub".to_owned(),
+            display_name: "Release Manager".to_owned(),
+            role,
+            api_key_id: None,
+        };
+        router_observed(
+            Limits::default(),
+            Arc::new(Ready),
+            v1(
+                Authentication::Dev(Box::new(context)),
+                dependency_graph_routes(Arc::new(DependencyGraphs::new(Arc::new(One)))),
+            ),
+            Arc::new(Metrics::new()),
+        )
+    }
+
+    fn path(query: &str) -> String {
+        format!("/service-versions/{V1}/dependency-graph{query}")
+    }
+
+    #[tokio::test]
+    async fn the_graph_has_the_contract_shape_and_defaults() -> TestResult {
+        let (status, body) = send(graph_app(Role::Viewer), "GET", &path(""), None).await?;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["rootId"], format!("sv:{V1}"));
+        assert_eq!(body["depth"], 3);
+        assert_eq!(body["truncated"], false);
+        assert_eq!(body["nodes"][0]["kind"], "serviceVersion");
+        assert_eq!(body["nodes"][0]["serviceVersionId"], V1);
+        assert_eq!(body["edges"], json!([]));
+        let (_, capped) = send(
+            graph_app(Role::User),
+            "GET",
+            &path("?maxNodes=1&depth=10"),
+            None,
+        )
+        .await?;
+        assert_eq!(
+            (capped["truncated"].clone(), capped["depth"].clone()),
+            (json!(true), json!(10))
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn out_of_range_parameters_are_400_and_unknown_versions_404() -> TestResult {
+        for bad in [
+            "?depth=0",
+            "?depth=11",
+            "?depth=x",
+            "?maxNodes=0",
+            "?maxNodes=5001",
+            "?other=1",
+        ] {
+            let (status, _) = send(graph_app(Role::User), "GET", &path(bad), None).await?;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{bad}");
+        }
+        let (status, _) = send(
+            graph_app(Role::User),
+            "GET",
+            "/service-versions/99999999-9999-4999-8999-999999999999/dependency-graph",
+            None,
+        )
+        .await?;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        Ok(())
+    }
+}
