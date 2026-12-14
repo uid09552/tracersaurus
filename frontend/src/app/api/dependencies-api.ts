@@ -1,0 +1,52 @@
+import { InjectionToken, Provider } from '@angular/core';
+import { RUNTIME_CONFIG, RuntimeConfig } from '../runtime-config';
+import { AuthService } from '../auth/auth.service';
+import { makeClient, toError } from './api';
+import type { Dependency, DependencyPage } from './generated/types.gen';
+
+export type DependencyInfo = Dependency;
+
+/** The direct dependencies of a service version, for the dashboard's tree (REQ-DSH-009, REQ-DSH-010). */
+export interface DependenciesApi {
+  /** Without `parentPackageId`: the dependencies of the version. With it: the children of that package node. */
+  list(versionId: string, parentPackageId?: string): Promise<DependencyInfo[]>;
+}
+export const DEPENDENCIES_API = new InjectionToken<DependenciesApi>('DEPENDENCIES_API');
+
+const PAGE = 100;
+const MAX_PAGES = 10;
+
+/** Uses the generated client directly, like the other lazy pages (no `sdk.gen` in a lazy page). */
+export function createDependenciesApi(
+  config: RuntimeConfig,
+  token: () => string | undefined,
+): DependenciesApi {
+  const client = makeClient(config, token);
+  return {
+    async list(versionId, parentPackageId) {
+      const items: DependencyInfo[] = [];
+      let cursor: string | undefined;
+      for (let page = 0; page < MAX_PAGES; page++) {
+        const result = await client.get<{ 200: DependencyPage }>({
+          url: '/service-versions/{serviceVersionId}/dependencies',
+          path: { serviceVersionId: versionId },
+          query: { parentPackageId, cursor, limit: PAGE },
+        });
+        if (result.data === undefined) throw toError(result.error, result.response);
+        items.push(...result.data.items);
+        cursor = result.data.nextCursor;
+        if (!cursor) break;
+      }
+      return items;
+    },
+  };
+}
+
+export function provideDependenciesApi(): Provider {
+  return {
+    provide: DEPENDENCIES_API,
+    useFactory: (config: RuntimeConfig, auth: AuthService) =>
+      createDependenciesApi(config, () => auth.accessToken()),
+    deps: [RUNTIME_CONFIG, AuthService],
+  };
+}

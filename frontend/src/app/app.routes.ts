@@ -6,7 +6,12 @@ import { Page } from './pages/page';
  * `pages/pages.routes.ts`, one lazy group, to keep the first bundle small.
  */
 export const routes: Routes = [
-  { path: '', pathMatch: 'full', component: Page, title: 'Dashboard' },
+  {
+    path: '',
+    pathMatch: 'full',
+    loadComponent: () => import('./pages/dashboard/dashboard').then((m) => m.Dashboard),
+    title: 'Dashboard',
+  },
   { path: 'services', component: Page, title: 'Services' },
   { path: 'profile', component: Page, title: 'User Profile' },
   { path: 'auth/callback', component: Page, title: 'Signing in' },
