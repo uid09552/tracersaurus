@@ -16,6 +16,7 @@ use crate::{
         Actor, Audit, LabelPage, LabelUsageView, ProjectCreate, ProjectPage, ProjectUpdate,
         ProjectView,
     },
+    sboms::{SbomPage, SbomProblem, SbomView},
     schedule::{ScheduleEntryView, SchedulePageView},
     services::{ServiceCreate, ServicePage, ServiceUpdate, ServiceView},
     stage_events::{StageEventCreate, StageEventPage, StageEventView},
@@ -80,7 +81,11 @@ use crate::{
         crate::packages::search_packages,
         crate::packages::get_package,
         crate::packages::list_tag_keys,
-        crate::package_tags::update_package_tags
+        crate::package_tags::update_package_tags,
+        crate::sboms::list_sboms,
+        crate::sboms::upload_sbom,
+        crate::sboms::get_sbom,
+        crate::sboms::download_sbom
     ),
     components(schemas(
         Me,
@@ -147,7 +152,10 @@ use crate::{
         PackagePage,
         TagKeyPage,
         TagKeyUsageResponse,
-        PackageTagsBody
+        PackageTagsBody,
+        SbomView,
+        SbomPage,
+        SbomProblem
     ))
 )]
 struct ApiDoc;

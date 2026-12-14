@@ -299,9 +299,14 @@ async fn list_filters_by_source_and_text_and_pages_by_id() -> TestResult {
     }
     let mut owner = f.db.owner().await?;
     sql_query(format!(
-        "INSERT INTO dependencies (tenant_id, service_version_id, target_service_version_id, source, sbom_id, created_by_kind, created_by_id, created_by_name) \
-         SELECT tenant_id, id, '{}', 'sbom', gen_random_uuid(), 'user', 'u', 'u' FROM service_versions WHERE id = '{}'",
-        f.billing1, f.shop1
+        "WITH f AS (INSERT INTO sbom_files (tenant_id, content, media_type) \
+           SELECT tenant_id, 'x'::bytea, 'application/spdx+json' FROM service_versions WHERE id = '{shop}' RETURNING tenant_id, sha256), \
+         s AS (INSERT INTO sboms (tenant_id, service_version_id, file_sha256, format, uploaded_by_kind, uploaded_by_id, uploaded_by_name) \
+           SELECT tenant_id, '{shop}', sha256, 'spdx', 'user', 'u', 'u' FROM f RETURNING id, tenant_id) \
+         INSERT INTO dependencies (tenant_id, service_version_id, target_service_version_id, source, sbom_id, created_by_kind, created_by_id, created_by_name) \
+         SELECT tenant_id, '{shop}', '{billing}', 'sbom', id, 'user', 'u', 'u' FROM s",
+        shop = f.shop1,
+        billing = f.billing1
     ))
     .execute(&mut owner)
     .await?;
@@ -384,9 +389,14 @@ async fn a_manual_and_an_sbom_link_to_one_target_coexist_and_only_the_manual_one
     let (manual, _) = add(&f, &f.shop1, service(&f.billing1)).await?;
     let mut owner = f.db.owner().await?;
     sql_query(format!(
-        "INSERT INTO dependencies (tenant_id, service_version_id, target_service_version_id, source, sbom_id, created_by_kind, created_by_id, created_by_name) \
-         SELECT tenant_id, id, '{}', 'sbom', gen_random_uuid(), 'user', 'u', 'u' FROM service_versions WHERE id = '{}'",
-        f.billing1, f.shop1
+        "WITH f AS (INSERT INTO sbom_files (tenant_id, content, media_type) \
+           SELECT tenant_id, 'x'::bytea, 'application/spdx+json' FROM service_versions WHERE id = '{shop}' RETURNING tenant_id, sha256), \
+         s AS (INSERT INTO sboms (tenant_id, service_version_id, file_sha256, format, uploaded_by_kind, uploaded_by_id, uploaded_by_name) \
+           SELECT tenant_id, '{shop}', sha256, 'spdx', 'user', 'u', 'u' FROM f RETURNING id, tenant_id) \
+         INSERT INTO dependencies (tenant_id, service_version_id, target_service_version_id, source, sbom_id, created_by_kind, created_by_id, created_by_name) \
+         SELECT tenant_id, '{shop}', '{billing}', 'sbom', id, 'user', 'u', 'u' FROM s",
+        shop = f.shop1,
+        billing = f.billing1
     ))
     .execute(&mut owner)
     .await?;

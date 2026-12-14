@@ -120,6 +120,42 @@ pub async fn limit_concurrency(
     }
 }
 
+/// Whether the request is an SBOM upload, the one operation with a larger
+/// body limit.
+fn is_upload(request: &Request) -> bool {
+    let path = request.uri().path().trim_end_matches('/');
+    let mut segments = path.rsplit('/');
+    request.method() == axum::http::Method::POST
+        && segments.next() == Some("sboms")
+        && segments.next().is_some()
+        && segments.next() == Some("service-versions")
+}
+
+/// Holds every request except an SBOM upload to `limit` bytes. An upload's
+/// body is left unread here: its handler reads it after authentication, within
+/// its own limit.
+pub async fn limit_body(State(limit): State<usize>, request: Request, next: Next) -> Response {
+    if is_upload(&request) {
+        return next.run(request).await;
+    }
+    let declared = request
+        .headers()
+        .get(axum::http::header::CONTENT_LENGTH)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.parse::<usize>().ok());
+    if declared.is_some_and(|length| length > limit) {
+        return ApiError::payload_too_large().into_response();
+    }
+    let (parts, body) = request.into_parts();
+    match axum::body::to_bytes(body, limit).await {
+        Ok(bytes) => {
+            next.run(Request::from_parts(parts, axum::body::Body::from(bytes)))
+                .await
+        }
+        Err(_) => ApiError::payload_too_large().into_response(),
+    }
+}
+
 /// A token bucket per source address: `per_minute` tokens, refilled evenly.
 pub struct RateLimiter {
     per_minute: f64,
