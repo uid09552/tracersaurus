@@ -1,7 +1,7 @@
 # Requirements: release trains, milestones and timeline (TRN)
 
-* Status: Proposed
-* Approver: — (record name and date here on approval)
+* Status: Approved in the session
+* Approver: max rgbg, in the session ("Implement it", "Ja")
 * Task: T4.8 (issue to be created after approval)
 * Scenarios: [features/trains.feature](features/trains.feature)
 * Sources: [ADR 0018](../decisions/0018-release-trains-and-milestones.md), [glossary](00-glossary.md) (Schedule, Late, Release time), [schedule.md](schedule.md)
@@ -18,7 +18,7 @@ A **release train** (train) is a named, dated group of service versions in one p
 | REQ-TRN-006 | Listing a train's members returns each service version with service name, version, its derived stage status and release time. This answers "what was in train X". |
 | REQ-TRN-007 | A service version lists the trains it is in. This answers "which trains contain this version". |
 | REQ-TRN-008 | A `user` creates or updates a milestone of a train by name with `PUT` (idempotent): name 1 to 120 characters, unique in the train, `kind` a free label up to 40 characters, `plannedDate` a date. It may lie outside the train's dates; it does not move them. |
-| REQ-TRN-009 | A `user` records `reachedAt` on a milestone (RFC 3339, defaults to server time). Recording it again with a different time needs `If-Match` and a `reason`, and the earlier value stays in the audit log. Reaching a milestone blocks nothing. |
+| REQ-TRN-009 | A `user` records `reachedAt` on a milestone (RFC 3339, defaults to server time). Recording it again with a different time needs a `reason` (422 without); there is no `If-Match`, the conditional write is done by the server. The audit event names the action, not the values. Reaching a milestone blocks nothing. |
 | REQ-TRN-010 | Milestone state is derived: `reached` when `reachedAt` is set, else `open`. A milestone is `late` when it is open and `plannedDate` is before today (UTC), or it was reached on a later UTC date than planned. |
 | REQ-TRN-011 | The timeline for a date range returns each train that overlaps it (bar `startDate` to `endDate`), its milestones in the range or all of them, and per stage a stage window: the earliest planned date or actual time to the latest, over the train's members; a stage without any date has no window. Filters: project, train, service. |
 | REQ-TRN-012 | The timeline range follows REQ-SCH-004: `to` before `from`, or longer than 400 days, gets 422. The result is capped at 200 trains per request, with a `truncated` flag beyond that. |

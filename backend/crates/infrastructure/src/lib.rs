@@ -14,6 +14,7 @@ mod stage_events;
 mod stage_rules;
 mod stages;
 mod tenants;
+mod trains;
 mod users;
 mod versions;
 
@@ -25,5 +26,6 @@ pub use stage_events::PgStageEventRepository;
 pub use stage_rules::PgStageRuleRepository;
 pub use stages::PgStageRepository;
 pub use tenants::PgTenantRepository;
+pub use trains::PgTrainRepository;
 pub use users::PgUserDirectory;
 pub use versions::PgVersionRepository;

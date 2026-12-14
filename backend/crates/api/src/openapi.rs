@@ -15,6 +15,11 @@ use crate::{
     stage_events::{StageEventCreate, StageEventPage, StageEventView},
     stage_rules::{StageRuleItem, StageRulesBody},
     stages::{StageCreate, StageList, StageOrder, StageUpdate, StageView},
+    trains::{
+        MilestoneList, MilestonePutBody, MilestoneReachedBody, MilestoneView, StageWindowView,
+        TimelineTrainView, TimelineView, TrainList, TrainMembers, TrainPage, TrainPutBody,
+        TrainUpdateBody, TrainView,
+    },
     versions::{StageStatusView, VersionPage, VersionPutBody, VersionUpdateBody, VersionView},
 };
 
@@ -42,7 +47,20 @@ use crate::{
         crate::stage_rules::get_stage_rules,
         crate::stage_rules::set_stage_rules,
         crate::stage_events::record_event,
-        crate::stage_events::list_events
+        crate::stage_events::list_events,
+        crate::trains::list_trains,
+        crate::trains::put_train,
+        crate::trains::get_train,
+        crate::trains::update_train,
+        crate::trains::list_train_members,
+        crate::trains::add_train_member,
+        crate::trains::remove_train_member,
+        crate::trains::list_version_trains,
+        crate::trains::list_milestones,
+        crate::trains::put_milestone,
+        crate::trains::delete_milestone,
+        crate::trains::record_milestone_reached,
+        crate::trains::get_timeline
     ),
     components(schemas(
         Me,
@@ -73,7 +91,20 @@ use crate::{
         StageStatusView,
         StageEventView,
         StageEventCreate,
-        StageEventPage
+        StageEventPage,
+        TrainView,
+        TrainPutBody,
+        TrainUpdateBody,
+        TrainPage,
+        TrainList,
+        TrainMembers,
+        MilestoneView,
+        MilestonePutBody,
+        MilestoneReachedBody,
+        MilestoneList,
+        StageWindowView,
+        TimelineTrainView,
+        TimelineView
     ))
 )]
 struct ApiDoc;

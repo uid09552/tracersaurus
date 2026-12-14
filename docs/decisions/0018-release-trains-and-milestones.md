@@ -1,8 +1,8 @@
 # ADR 0018: Release trains and milestones
 
-* Status: Proposed
+* Status: Accepted
 * Date: 2026-12-13
-* Approver: — (record name and date here on approval)
+* Approver: max rgbg, in the session ("Implement it", "Ja"), with the defaults of the proposal: a train belongs to one project; an API key with role `user` may record `reachedAt`
 
 ## Context
 

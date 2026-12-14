@@ -94,6 +94,22 @@ pub fn parse_rfc3339(text: &str) -> Option<SystemTime> {
     Some(UNIX_EPOCH + Duration::from_micros(u64::try_from(total).ok()?))
 }
 
+/// Days from the date `from` to the date `to` (both `YYYY-MM-DD`); `None` if either is not a date.
+pub fn days_between(from: &str, to: &str) -> Option<i64> {
+    let days = |text: &str| -> Option<i64> {
+        if !crate::stage_state::is_date(text) {
+            return None;
+        }
+        let (y, m, d) = (
+            text[0..4].parse().ok()?,
+            text[5..7].parse().ok()?,
+            text[8..10].parse().ok()?,
+        );
+        Some(days_from_civil(y, m, d))
+    };
+    Some(days(to)? - days(from)?)
+}
+
 /// Calendar date to days since 1970-01-01 (the inverse of `civil_from_days`).
 fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
     let y = if month <= 2 { year - 1 } else { year };
@@ -121,6 +137,18 @@ fn civil_from_days(days: i64) -> (i64, i64, i64) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn days_between_counts_calendar_days() {
+        use super::days_between;
+        assert_eq!(days_between("2027-01-01", "2027-01-01"), Some(0));
+        assert_eq!(days_between("2027-01-01", "2027-01-31"), Some(30));
+        assert_eq!(days_between("2027-01-01", "2028-01-01"), Some(365));
+        assert_eq!(days_between("2028-01-01", "2029-01-01"), Some(366));
+        assert_eq!(days_between("2027-03-01", "2027-02-01"), Some(-28));
+        assert_eq!(days_between("2027-02-30", "2027-03-01"), None);
+        assert_eq!(days_between("soon", "2027-03-01"), None);
+    }
+
     use super::*;
 
     fn at(secs: u64, micros: u32) -> SystemTime {
