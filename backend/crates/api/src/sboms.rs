@@ -109,8 +109,26 @@ pub(crate) struct SbomProblem {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     detail: Option<String>,
+    /// Not set for a failed parse.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    instance: Option<String>,
     /// The trace of the request that reads the SBOM.
     trace_id: String,
+    /// Not set for a failed parse.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    errors: Option<Vec<ProblemField>>,
+    /// Not set for a failed parse.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    allowed: Option<Vec<String>>,
+}
+
+#[derive(Serialize, ToSchema)]
+pub(crate) struct ProblemField {
+    pointer: String,
+    message: String,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -159,7 +177,10 @@ fn view(item: &SbomItem, trace: &TraceId) -> SbomView {
             title: failure.title.clone(),
             status: 422,
             detail: Some(failure.detail.clone()).filter(|d| !d.is_empty()),
+            instance: None,
             trace_id: trace.0.clone(),
+            errors: None,
+            allowed: None,
         }),
         current: item.current,
         uploaded_at: time(item.uploaded_at),

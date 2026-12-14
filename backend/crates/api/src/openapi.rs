@@ -16,7 +16,7 @@ use crate::{
         Actor, Audit, LabelPage, LabelUsageView, ProjectCreate, ProjectPage, ProjectUpdate,
         ProjectView,
     },
-    sboms::{SbomPage, SbomProblem, SbomView},
+    sboms::{ProblemField, SbomPage, SbomProblem, SbomView},
     schedule::{ScheduleEntryView, SchedulePageView},
     services::{ServiceCreate, ServicePage, ServiceUpdate, ServiceView},
     stage_events::{StageEventCreate, StageEventPage, StageEventView},
@@ -155,7 +155,8 @@ use crate::{
         PackageTagsBody,
         SbomView,
         SbomPage,
-        SbomProblem
+        SbomProblem,
+        ProblemField
     ))
 )]
 struct ApiDoc;
