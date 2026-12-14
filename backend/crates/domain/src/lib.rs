@@ -5,6 +5,9 @@
 
 mod api_key;
 mod project;
+mod purl;
+#[cfg(test)]
+mod purl_tests;
 mod role;
 mod schedule;
 mod service;
@@ -20,6 +23,7 @@ pub use api_key::{
     ID_LEN, KEY_PREFIX, SECRET_LEN, base32, format_api_key, key_prefix, parse_api_key,
 };
 pub use project::{FieldProblem, check_description, check_labels, check_name, stage_names};
+pub use purl::{PackageIdentity, Purl, PurlError, fallback_key, package_identity};
 pub use role::Role;
 pub use schedule::{is_late, planned_date, utc_date};
 pub use service::{check_purl, check_tags};

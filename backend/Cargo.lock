@@ -1196,6 +1196,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "packageurl"
+version = "0.7.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e7719f5f3fc6fbf28f1b6b3d1cddd43958116db8f2e6c97e520757fbb490fcbf"
+dependencies = [
+ "percent-encoding",
+ "thiserror",
+]
+
+[[package]]
 name = "parking_lot"
 version = "0.12.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2094,6 +2104,9 @@ dependencies = [
 [[package]]
 name = "tracersaurus-domain"
 version = "0.0.1"
+dependencies = [
+ "packageurl",
+]
 
 [[package]]
 name = "tracersaurus-infrastructure"
