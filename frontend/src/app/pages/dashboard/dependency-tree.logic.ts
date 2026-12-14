@@ -87,12 +87,13 @@ interface Row {
 /** The service version a dependency points to, or undefined for a package. */
 export function serviceRefOf(
   dep: DependencyInfo,
-): { id: string; name: string; version: string } | undefined {
+): { id: string; name: string; version: string; serviceId?: string } | undefined {
   const target = dep.target as Record<string, unknown>;
   if (!('serviceVersionId' in target)) return undefined;
   return {
     id: String(target['serviceVersionId']),
     name: String(target['serviceName']),
     version: String(target['version']),
+    serviceId: target['serviceId'] === undefined ? undefined : String(target['serviceId']),
   };
 }

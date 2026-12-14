@@ -11,6 +11,7 @@ import {
   V_IAM,
   V_ORDERS,
   V_PAYMENTS,
+  MEMBERS,
   mockDashboard,
   packageDep,
   serviceDep,
@@ -178,7 +179,7 @@ test.describe('empty dashboard', () => {
     await byId(page, 'empty-state').getByRole('button', { name: 'New project' }).click();
 
     await expect(page).toHaveURL(/\/projects\?new=1/);
-    await expect(byId(page, 'project-dialog')).toBeVisible();
+    await expect(page.locator('[data-testid="project-name"] input')).toBeVisible();
   });
 
   test('REQ-DSH-014: a user without trains can create one from the dashboard', async ({ page }) => {
@@ -513,5 +514,107 @@ test.describe('dependency tree', () => {
 
     await row(page, 'orders').locator('[data-testid="row-select"]').click();
     await expect(byId(page, 'tree-error-trace-id')).toContainText('abc123');
+  });
+});
+
+const SBOM_ID = '00000000-0000-4000-8000-000000007001';
+const menu = (page: Page) => page.locator('[data-testid="context-menu"]');
+const menuItems = (page: Page) => menu(page).getByRole('menuitem');
+
+test.describe('details: SBOM summary (REQ-DSH-028)', () => {
+  test('REQ-DSH-028: the details panel summarises the current SBOM', async ({ page }) => {
+    await open(page, user, dashboard(TRAIN), {
+      members: {
+        [TRAIN]: (MEMBERS[TRAIN] ?? []).map((m) =>
+          (m as { id: string }).id === V_ORDERS ? { ...(m as object), currentSbomId: SBOM_ID } : m,
+        ),
+      },
+      sboms: {
+        [SBOM_ID]: {
+          id: SBOM_ID,
+          serviceVersionId: V_ORDERS,
+          format: 'cyclonedx',
+          sha256: 'a'.repeat(64),
+          sizeBytes: 100,
+          status: 'parsed',
+          componentCount: 42,
+          current: true,
+          uploadedAt: '2026-12-01T10:00:00Z',
+          uploadedBy: { kind: 'user', id: 'u', displayName: 'Release Manager' },
+        },
+      },
+    });
+    await row(page, 'orders').locator('[data-testid="row-select"]').click();
+
+    const summary = byId(page, 'sbom-summary');
+    await expect(summary).toContainText('42');
+    await expect(summary.getByRole('link')).toHaveAttribute(
+      'href',
+      `/projects/${PROJECT_ID}/versions/${V_ORDERS}`,
+    );
+
+    await row(page, 'cart').locator('[data-testid="row-select"]').click();
+    await expect(byId(page, 'details')).toContainText('cart');
+    await expect(byId(page, 'sbom-summary')).toHaveCount(0);
+  });
+});
+
+test.describe('context menus (REQ-DSH-029 to 031)', () => {
+  test('REQ-DSH-029: a user opens a menu on a row, by mouse and by key', async ({ page }) => {
+    await open(page, user, dashboard(TRAIN));
+    await row(page, 'orders').click({ button: 'right' });
+
+    await expect(menuItems(page)).toHaveText([
+      'Open version',
+      'Edit service',
+      'Manage release train members',
+    ]);
+    await menuItems(page).getByText('Edit service').click();
+    await expect(page).toHaveURL(new RegExp(`/projects/${PROJECT_ID}/services/svc-orders$`));
+
+    await page.goBack();
+    await row(page, 'cart').locator('[data-testid="row-select"]').focus();
+    await page.keyboard.press('ContextMenu');
+    await expect(menu(page)).toBeVisible();
+    await expect(menuItems(page).first()).toBeFocused();
+    await page.keyboard.press('ArrowDown');
+    await expect(menuItems(page).nth(1)).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(menu(page)).toHaveCount(0);
+    await expect(row(page, 'cart').locator('[data-testid="row-select"]')).toBeFocused();
+  });
+
+  test('REQ-DSH-029: a viewer gets read-only actions', async ({ page }) => {
+    await open(page, viewer, dashboard(TRAIN));
+    await row(page, 'orders').click({ button: 'right' });
+
+    await expect(menuItems(page)).toHaveText(['Open version', 'Open service']);
+  });
+
+  test('REQ-DSH-030: the empty area offers to create things', async ({ page }) => {
+    await open(page, user, dashboard(TRAIN));
+    await byId(page, 'dashboard-page').click({ button: 'right', position: { x: 4, y: 4 } });
+
+    await expect(menuItems(page)).toHaveText(['New release train', 'New release', 'New project']);
+    await menuItems(page).getByText('New release train').click();
+    await expect(page.locator('[data-testid="train-name"] input')).toBeVisible();
+  });
+
+  test('REQ-DSH-030: a viewer gets no custom menu on the empty area', async ({ page }) => {
+    await open(page, viewer, dashboard(TRAIN));
+    await byId(page, 'dashboard-page').click({ button: 'right', position: { x: 4, y: 4 } });
+
+    await expect(menu(page)).toHaveCount(0);
+  });
+
+  test('REQ-DSH-031: a related release has its own menu', async ({ page }) => {
+    await open(page, user, dashboard(TRAIN));
+    await page
+      .locator('[data-testid="related-train"]', { hasText: 'RTrain-2026.11' })
+      .click({ button: 'right' });
+
+    await expect(menuItems(page)).toHaveText(['Open release train', 'Edit release train']);
+    await menuItems(page).getByText('Edit release train').click();
+    await expect(page).toHaveURL(new RegExp(`/projects/${PROJECT_ID}/trains/${TRAIN_NOV}$`));
   });
 });

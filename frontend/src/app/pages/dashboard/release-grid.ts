@@ -93,6 +93,7 @@ interface BandSegment {
               [attr.data-service]="v.row.service"
               [attr.data-depth]="v.row.depth"
               [class.selected]="v.row.id === versionId()"
+              (contextmenu)="menuAt($event, v.row)"
             >
               <td class="name" [style.--depth]="v.row.depth">
                 @if (v.row.expandable) {
@@ -115,6 +116,7 @@ interface BandSegment {
                   data-testid="row-select"
                   [attr.aria-pressed]="v.row.id === versionId()"
                   (click)="choose.emit(v.row.id)"
+                  (keydown)="menuKey($event, v.row)"
                 >
                   {{ v.row.service }}
                 </button>
@@ -309,6 +311,22 @@ export class ReleaseGrid implements OnChanges {
   readonly trainEnd = input.required<string>();
   readonly versionId = input<string>();
   readonly choose = output<string>();
+  /** A context menu was asked for on a row, at a screen position (REQ-DSH-029). */
+  readonly menu = output<{ row: GridRow; x: number; y: number }>();
+
+  protected menuAt(event: MouseEvent, row: GridRow): void {
+    event.preventDefault();
+    event.stopPropagation();
+    this.menu.emit({ row, x: event.clientX, y: event.clientY });
+  }
+
+  /** The context-menu key and Shift+F10 open the menu of the focused row. */
+  protected menuKey(event: KeyboardEvent, row: GridRow): void {
+    if (event.key !== 'ContextMenu' && !(event.key === 'F10' && event.shiftKey)) return;
+    event.preventDefault();
+    const box = (event.currentTarget as HTMLElement).getBoundingClientRect();
+    this.menu.emit({ row, x: box.left, y: box.bottom });
+  }
 
   private readonly rows = signal<GridRow[]>([]);
   private readonly serviceDeps = new Map<string, DependencyInfo[]>();

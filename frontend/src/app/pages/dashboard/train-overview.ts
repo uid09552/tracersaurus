@@ -18,7 +18,13 @@ import type { StageProgress } from './overview.logic';
         }
       } @else {
         @if (trainName(); as name) {
-          <p class="ix-text-h3" data-testid="overview-train">{{ name }}</p>
+          <p
+            class="ix-text-h3"
+            data-testid="overview-train"
+            (contextmenu)="menuAt($event, trainId())"
+          >
+            {{ name }}
+          </p>
         }
         <ix-workflow-steps vertical data-testid="overview-steps">
           @for (p of progress(); track p.stage) {
@@ -36,7 +42,7 @@ import type { StageProgress } from './overview.logic';
         <h3 class="ix-text-h3">Related releases</h3>
         <ul class="related">
           @for (t of related(); track t.id) {
-            <li data-testid="related-train">
+            <li data-testid="related-train" (contextmenu)="menuAt($event, t.id)">
               <button type="button" data-testid="related-choose" (click)="choose.emit(t.id)">
                 {{ t.name }}
               </button>
@@ -80,7 +86,17 @@ export class TrainOverview {
   readonly progress = input<StageProgress[]>([]);
   readonly related = input<TrainInfo[]>([]);
   readonly error = input<{ title: string; traceId?: string } | null>(null);
+  readonly trainId = input<string>();
   readonly choose = output<string>();
+  /** A context menu was asked for on a train (REQ-DSH-031). */
+  readonly menu = output<{ trainId: string; x: number; y: number }>();
+
+  protected menuAt(event: MouseEvent, id: string | undefined): void {
+    if (!id) return;
+    event.preventDefault();
+    event.stopPropagation();
+    this.menu.emit({ trainId: id, x: event.clientX, y: event.clientY });
+  }
 
   protected text(p: StageProgress): string {
     if (p.state === 'done') return 'Done';

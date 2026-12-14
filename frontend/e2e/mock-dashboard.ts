@@ -193,6 +193,8 @@ export interface DashboardOptions {
   failingDependencies?: { versionId: string; status: number; traceId: string };
   /** Service versions by ID, for `GET /service-versions/{id}` (dependency rows and details). */
   versions?: Record<string, unknown>;
+  /** SBOMs by ID, for `GET /sboms/{id}` (the summary of the details panel). */
+  sboms?: Record<string, unknown>;
   /** Members per train ID. Default: `MEMBERS`. */
   members?: Record<string, unknown[]>;
   /** The project's trains. Default: `TRAINS`. */
@@ -233,6 +235,11 @@ export async function mockDashboard(
       return fail(failing.status, failing.traceId, route);
     }
     return route.fulfill({ json: { items: options.dependencies?.[versionId] ?? [] } });
+  });
+  await page.route(/\/api\/v1\/sboms\/([^/?]+)$/, (route) => {
+    const id = /\/sboms\/([^/?]+)/.exec(route.request().url())?.[1] ?? '';
+    const found = options.sboms?.[id];
+    return found ? route.fulfill({ json: found }) : fail(404, 'trace-mock', route);
   });
   await page.route(/\/api\/v1\/service-versions\/([^/]+)(\?.*)?$/, (route) => {
     const versionId = /\/service-versions\/([^/?]+)/.exec(route.request().url())?.[1] ?? '';

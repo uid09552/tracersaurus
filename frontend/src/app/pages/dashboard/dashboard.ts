@@ -7,11 +7,17 @@ import {
   computed,
   inject,
   signal,
+  viewChild,
 } from '@angular/core';
 import type { Subscription } from 'rxjs';
 import { ActivatedRoute, Params, Router } from '@angular/router';
 import { ApiError, FieldProblem } from '../../api/api';
-import { DEPENDENCIES_API, VersionInfo, provideDependenciesApi } from '../../api/dependencies-api';
+import {
+  DEPENDENCIES_API,
+  SbomInfo,
+  VersionInfo,
+  provideDependenciesApi,
+} from '../../api/dependencies-api';
 import {
   MemberInfo,
   NewTrain,
@@ -25,6 +31,8 @@ import { ProjectsService } from '../../shell/projects.service';
 import { fieldErrors } from '../projects/projects.logic';
 import { checkTrain } from '../trains/trains.logic';
 import { pickId, selectedStages, stagesParam } from './dashboard.logic';
+import { ContextMenu, type MenuItem } from './context-menu';
+import type { GridRow } from './release-grid.logic';
 import { DependencyGraph } from './dependency-graph';
 import { DependencyTree } from './dependency-tree';
 import { progressOf, relatedTrains } from './overview.logic';
@@ -49,151 +57,176 @@ type Failure = { title: string; traceId?: string };
   selector: 'app-dashboard',
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   providers: [provideTrainsApi(), provideDependenciesApi()],
-  imports: [DependencyGraph, DependencyTree, ErrorState, ReleaseGrid, TrainOverview],
+  imports: [ContextMenu, DependencyGraph, DependencyTree, ErrorState, ReleaseGrid, TrainOverview],
   template: `
-    <h1 class="ix-text-h1" data-testid="page-title">Dashboard</h1>
+    <div class="page" data-testid="dashboard-page" (contextmenu)="areaMenu($event)">
+      <h1 class="ix-text-h1" data-testid="page-title">Dashboard</h1>
 
-    @if (failure(); as f) {
-      <app-error-state [title]="f.title" [traceId]="f.traceId" />
-    } @else {
-      <div class="toolbar">
-        @if (trains().length > 0) {
-          <ix-select
-            data-testid="train-select"
-            label="Release train"
-            [value]="trainId() ?? ''"
-            (valueChange)="chooseTrain($event.detail)"
-          >
-            @for (t of trains(); track t.id) {
-              <ix-select-item [value]="t.id">{{ t.name }}</ix-select-item>
-            }
-          </ix-select>
-        }
-        @if (stageNames().length > 0) {
-          <fieldset class="stages">
-            <legend>Stages</legend>
-            @for (name of stageNames(); track name) {
-              <ix-checkbox
-                [attr.data-testid]="'stage-filter-' + name"
-                [label]="name"
-                [checked]="selected().includes(name)"
-                (checkedChange)="toggleStage(name, $event.detail)"
-              ></ix-checkbox>
-            }
-          </fieldset>
-        }
-        @if (session.canWrite() && projectId()) {
-          <ix-button variant="secondary" data-testid="new-train" (click)="openCreate()"
-            >New release train</ix-button
-          >
-        }
-        @if (session.canWrite() && trainId()) {
-          <ix-button data-testid="new-release" (click)="newRelease()">New release</ix-button>
-        }
-      </div>
-
-      @if (projectsLoaded() && projects.projects().length === 0) {
-        <ix-empty-state
-          data-testid="empty-state"
-          header="No projects yet"
-          [description]="session.canWrite() ? undefined : askAUser"
-          [action]="session.canWrite() ? 'New project' : undefined"
-          (actionClick)="newProject()"
-        ></ix-empty-state>
-      } @else if (trainsLoaded() && !trainsError() && trains().length === 0 && !trainId()) {
-        <ix-empty-state
-          data-testid="empty-state"
-          header="No release trains yet"
-          [description]="session.canWrite() ? undefined : askAUser"
-          [action]="session.canWrite() ? 'New release train' : undefined"
-          (actionClick)="openCreate()"
-        ></ix-empty-state>
+      @if (failure(); as f) {
+        <app-error-state [title]="f.title" [traceId]="f.traceId" />
       } @else {
-        @if (membersLoaded() && members().length === 0) {
+        <div class="toolbar">
+          @if (trains().length > 0) {
+            <ix-select
+              data-testid="train-select"
+              label="Release train"
+              [value]="trainId() ?? ''"
+              (valueChange)="chooseTrain($event.detail)"
+            >
+              @for (t of trains(); track t.id) {
+                <ix-select-item [label]="t.name" [value]="t.id" />
+              }
+            </ix-select>
+          }
+          @if (stageNames().length > 0) {
+            <fieldset class="stages">
+              <legend>Stages</legend>
+              @for (name of stageNames(); track name) {
+                <ix-checkbox
+                  [attr.data-testid]="'stage-filter-' + name"
+                  [label]="name"
+                  [checked]="selected().includes(name)"
+                  (checkedChange)="toggleStage(name, $event.detail)"
+                ></ix-checkbox>
+              }
+            </fieldset>
+          }
+          @if (session.canWrite() && projectId()) {
+            <ix-button variant="secondary" data-testid="new-train" (click)="openCreate()"
+              >New release train</ix-button
+            >
+          }
+          @if (session.canWrite() && trainId()) {
+            <ix-button data-testid="new-release" (click)="newRelease()">New release</ix-button>
+          }
+        </div>
+
+        @if (projectsLoaded() && projects.projects().length === 0) {
           <ix-empty-state
             data-testid="empty-state"
-            header="No services in this release train yet"
-            [action]="session.canWrite() ? 'Add service versions' : undefined"
-            (actionClick)="newRelease()"
+            header="No projects yet"
+            [description]="session.canWrite() ? undefined : askAUser"
+            [action]="session.canWrite() ? 'New project' : undefined"
+            (actionClick)="newProject()"
           ></ix-empty-state>
-        }
+        } @else if (trainsLoaded() && !trainsError() && trains().length === 0 && !trainId()) {
+          <ix-empty-state
+            data-testid="empty-state"
+            header="No release trains yet"
+            [description]="session.canWrite() ? undefined : askAUser"
+            [action]="session.canWrite() ? 'New release train' : undefined"
+            (actionClick)="openCreate()"
+          ></ix-empty-state>
+        } @else {
+          @if (membersLoaded() && members().length === 0) {
+            <ix-empty-state
+              data-testid="empty-state"
+              header="No services in this release train yet"
+              [action]="session.canWrite() ? 'Add service versions' : undefined"
+              (actionClick)="newRelease()"
+            ></ix-empty-state>
+          }
 
-        @if (members().length > 0) {
-          <div class="row">
-            <div class="wide">
-              <app-release-grid
-                [members]="members()"
-                [stageNames]="stageNames()"
-                [selected]="selected()"
-                [trainStart]="window().start"
-                [trainEnd]="window().end"
-                [versionId]="versionId()"
-                (choose)="selectVersion($event)"
-              />
-            </div>
-            @if (detail(); as d) {
-              <aside class="card side" data-testid="details" aria-label="Selected service version">
-                <h2 class="ix-text-h2">
-                  {{ d.serviceName }} – {{ d.version }}
-                  @if (d.releasedAt) {
-                    <span class="pill" data-testid="details-released">Released</span>
-                  }
-                </h2>
-                @if (tagList(d).length > 0) {
-                  <p class="pills">
-                    @for (tag of tagList(d); track tag) {
-                      <span class="pill">{{ tag }}</span>
-                    }
-                  </p>
-                }
-                <h3 class="ix-text-h3">General information</h3>
-                <dl>
-                  <dt>Version</dt>
-                  <dd>{{ d.version }}</dd>
-                  <dt>Release train</dt>
-                  <dd>{{ trainName() ?? '—' }}</dd>
-                  <dt>Stages</dt>
-                  <dd>
-                    @for (s of d.stages; track s.stageId) {
-                      <span class="stage">{{ s.stageName }}{{ s.actualAt ? ' ✓' : '' }}</span>
-                    }
-                  </dd>
-                  <dt>Released on</dt>
-                  <dd [attr.title]="d.releasedAt ?? null">{{ when(d.releasedAt) }}</dd>
-                </dl>
-                <a
-                  data-testid="details-version-link"
-                  [href]="'/projects/' + d.projectId + '/versions/' + d.id"
-                  (click)="openVersion($event, d)"
-                  >View version{{ d.currentSbomId ? ' and SBOM' : '' }}</a
-                >
-              </aside>
-            }
-          </div>
-        }
-
-        @if (projectId() && (members().length > 0 || trainsError() || trains().length > 0)) {
-          <div class="row">
-            @if (members().length > 0) {
+          @if (members().length > 0) {
+            <div class="row">
               <div class="wide">
-                <app-dependency-graph [root]="treeRoot()" />
-                <app-dependency-tree [root]="treeRoot()" />
+                <app-release-grid
+                  [members]="members()"
+                  [stageNames]="stageNames()"
+                  [selected]="selected()"
+                  [trainStart]="window().start"
+                  [trainEnd]="window().end"
+                  [versionId]="versionId()"
+                  (choose)="selectVersion($event)"
+                  (menu)="rowMenu($event)"
+                />
               </div>
-            }
-            <div class="side">
-              <app-train-overview
-                [trainName]="trainName()"
-                [progress]="progress()"
-                [related]="related()"
-                [error]="trainsError()"
-                (choose)="chooseTrain($event)"
-              />
+              @if (detail(); as d) {
+                <aside
+                  class="card side"
+                  data-testid="details"
+                  aria-label="Selected service version"
+                >
+                  <h2 class="ix-text-h2">
+                    {{ d.serviceName }} – {{ d.version }}
+                    @if (d.releasedAt) {
+                      <span class="pill" data-testid="details-released">Released</span>
+                    }
+                  </h2>
+                  @if (tagList(d).length > 0) {
+                    <p class="pills">
+                      @for (tag of tagList(d); track tag) {
+                        <span class="pill">{{ tag }}</span>
+                      }
+                    </p>
+                  }
+                  <h3 class="ix-text-h3">General information</h3>
+                  <dl>
+                    <dt>Version</dt>
+                    <dd>{{ d.version }}</dd>
+                    <dt>Release train</dt>
+                    <dd>{{ trainName() ?? '—' }}</dd>
+                    <dt>Stages</dt>
+                    <dd>
+                      @for (s of d.stages; track s.stageId) {
+                        <span class="stage">{{ s.stageName }}{{ s.actualAt ? ' ✓' : '' }}</span>
+                      }
+                    </dd>
+                    <dt>Released on</dt>
+                    <dd [attr.title]="d.releasedAt ?? null">{{ when(d.releasedAt) }}</dd>
+                  </dl>
+                  @if (sbom(); as b) {
+                    <section data-testid="sbom-summary" aria-label="SBOM summary">
+                      <h3 class="ix-text-h3">SBOM summary</h3>
+                      <dl>
+                        <dt>Components</dt>
+                        <dd>{{ b.componentCount ?? '—' }}</dd>
+                        <dt>Status</dt>
+                        <dd>{{ b.status }}</dd>
+                      </dl>
+                      <a
+                        [href]="'/projects/' + d.projectId + '/versions/' + d.id"
+                        (click)="openVersion($event, d)"
+                        >View full SBOM</a
+                      >
+                    </section>
+                  }
+                  <a
+                    data-testid="details-version-link"
+                    [href]="'/projects/' + d.projectId + '/versions/' + d.id"
+                    (click)="openVersion($event, d)"
+                    >View version{{ d.currentSbomId ? ' and SBOM' : '' }}</a
+                  >
+                </aside>
+              }
             </div>
-          </div>
+          }
+
+          @if (projectId() && (members().length > 0 || trainsError() || trains().length > 0)) {
+            <div class="row">
+              @if (members().length > 0) {
+                <div class="wide">
+                  <app-dependency-graph [root]="treeRoot()" />
+                  <app-dependency-tree [root]="treeRoot()" />
+                </div>
+              }
+              <div class="side">
+                <app-train-overview
+                  [trainName]="trainName()"
+                  [progress]="progress()"
+                  [related]="related()"
+                  [error]="trainsError()"
+                  [trainId]="trainId()"
+                  (choose)="chooseTrain($event)"
+                  (menu)="trainMenu($event)"
+                />
+              </div>
+            </div>
+          }
         }
       }
-    }
-
+    </div>
+    <app-context-menu />
     <ix-modal data-testid="train-dialog">
       <ix-modal-header>New release train</ix-modal-header>
       <ix-modal-content>
@@ -327,6 +360,9 @@ export class Dashboard implements OnInit, OnDestroy {
   protected readonly failure = signal<Failure | null>(null);
   protected readonly detail = signal<VersionInfo | undefined>(undefined);
   protected readonly errors = signal<Record<string, string>>({});
+  /** The current SBOM of the selected version, when it has one (REQ-DSH-028). */
+  protected readonly sbom = signal<SbomInfo | undefined>(undefined);
+  private readonly contextMenu = viewChild.required(ContextMenu);
 
   protected name = '';
   protected startDate = '';
@@ -538,16 +574,82 @@ export class Dashboard implements OnInit, OnDestroy {
 
   /** The selected version: a member, or a dependency that is fetched. */
   private async loadDetail(version: string | undefined): Promise<void> {
+    this.sbom.set(undefined);
     if (!version) {
       this.detail.set(undefined);
       return;
     }
     const member = this.members().find((m) => m.id === version);
-    if (member) {
-      this.detail.set(member);
-      return;
+    const found = member ?? (await this.depsApi.version(version).catch(() => undefined));
+    this.detail.set(found);
+    const sbomId = found?.currentSbomId;
+    if (sbomId) {
+      const sbom = await this.depsApi.sbom(sbomId).catch(() => undefined);
+      if (this.detail()?.id === found.id) this.sbom.set(sbom);
     }
-    this.detail.set(await this.depsApi.version(version).catch(() => undefined));
+  }
+
+  /** What a context menu action does, set when the menu opens. */
+  private openMenu(event: { x: number; y: number }, items: MenuItem[], go: (id: string) => void) {
+    this.contextMenu().open(event.x, event.y, items, go);
+  }
+
+  /** A row of the release table (REQ-DSH-029). */
+  protected rowMenu(event: { row: GridRow; x: number; y: number }): void {
+    const project = this.projectId();
+    const train = this.trainId();
+    if (!project) return;
+    const row = event.row;
+    const write = this.session.canWrite();
+    const items: MenuItem[] = [{ id: 'version', label: 'Open version' }];
+    if (row.serviceId) {
+      items.push(
+        write ? { id: 'service', label: 'Edit service' } : { id: 'service', label: 'Open service' },
+      );
+    }
+    if (write && train) items.push({ id: 'members', label: 'Manage release train members' });
+    this.openMenu(event, items, (id) => {
+      const target: Record<string, string[] | undefined> = {
+        version: ['/projects', project, 'versions', row.id],
+        service: row.serviceId ? ['/projects', project, 'services', row.serviceId] : undefined,
+        members: train ? ['/projects', project, 'trains', train] : undefined,
+      };
+      const path = target[id];
+      if (path) void this.router.navigate(path);
+    });
+  }
+
+  /** The empty area of the page: create things (REQ-DSH-030). Other elements keep the browser's menu. */
+  protected areaMenu(event: MouseEvent): void {
+    if (event.defaultPrevented || !this.session.canWrite()) return;
+    const target = event.target as HTMLElement;
+    if (
+      target.closest(
+        'a, button, input, textarea, select, table, canvas, ix-select, ix-checkbox, ix-input, ix-textarea, ix-modal, app-dependency-graph, app-dependency-tree, app-train-overview, aside',
+      )
+    )
+      return;
+    const items: MenuItem[] = [];
+    if (this.projectId()) items.push({ id: 'train', label: 'New release train' });
+    if (this.trainId()) items.push({ id: 'release', label: 'New release' });
+    items.push({ id: 'project', label: 'New project' });
+    event.preventDefault();
+    this.openMenu({ x: event.clientX, y: event.clientY }, items, (id) => {
+      if (id === 'train') this.openCreate();
+      else if (id === 'release') this.newRelease();
+      else this.newProject();
+    });
+  }
+
+  /** A train of the overview (REQ-DSH-031). */
+  protected trainMenu(event: { trainId: string; x: number; y: number }): void {
+    const project = this.projectId();
+    if (!project) return;
+    const items: MenuItem[] = [{ id: 'open', label: 'Open release train' }];
+    if (this.session.canWrite()) items.push({ id: 'edit', label: 'Edit release train' });
+    this.openMenu(event, items, () => {
+      void this.router.navigate(['/projects', project, 'trains', event.trainId]);
+    });
   }
 }
 

@@ -1,7 +1,7 @@
 # Requirements: main dashboard (DSH)
 
 * Status: Approved in the session
-* Approver: max rgbg, in the session ("Approve the scenarios and build it"; REQ-DSH-009 to 012: "Approve the tree scenarios and build it")
+* Approver: max rgbg, in the session ("Approve the scenarios and build it"; REQ-DSH-009 to 012: "Approve the tree scenarios and build it"; REQ-DSH-013 to 027 and the use of Cytoscape: approved by the repo owner in the design session, as recorded in issue #161)
 * Scenarios: [features/dashboard.feature](features/dashboard.feature)
 * Sources: [DESIGN.md](../../DESIGN.md) (Dates, Roles, URL state, Empty states), [trains.md](trains.md) (REQ-TRN-006 members and stage status)
 
@@ -21,3 +21,22 @@ The main dashboard is the first page after login. It shows the service versions 
 | REQ-DSH-010 | A node with `hasChildren` expands one level at a time: a service version node by listing the dependencies of that version, a package node by listing them with `parentPackageId` of the root version. A node without dependencies has no expand control. |
 | REQ-DSH-011 | A cycle ends the tree: a service version already on the path to the root is shown marked "already shown" and has no expand control. |
 | REQ-DSH-012 | The tree area has its own states: no selection ("Select a service to see its dependencies"), no dependencies ("No dependencies"), and a failed load with the `traceId`. |
+| REQ-DSH-013 | With no projects, the dashboard shows the empty state "No projects yet". A `user` gets the action "New project", which opens the project dialog of the Projects page. |
+| REQ-DSH-014 | With no release trains in the project, the dashboard shows the empty state "No release trains yet". A `user` gets the action "New release train", a dialog for name, dates and description. The created train becomes the selected one and is in the URL. |
+| REQ-DSH-015 | A train without services offers the action "Add service versions" to a `user`, which opens the train page. |
+| REQ-DSH-016 | A `viewer` sees the empty states without actions, and the text "Ask a user of your tenant to create one". |
+| REQ-DSH-017 | The release table is a tree. The rows are the train's service versions. A row with service version dependencies has an expand control; expanding shows the dependency service versions below it, indented, with their versions. Packages are not rows of the table. |
+| REQ-DSH-018 | A dependency row shows its own stage bars, from its service version's stage status. |
+| REQ-DSH-019 | Selecting a dependency row shows its details and puts its version in the URL, like any row. |
+| REQ-DSH-020 | A service version already on the path to the root is shown marked "already shown" and does not expand again. |
+| REQ-DSH-021 | The timeline has one column per ISO week from the week of the train's start to the week of its end, with week labels, stage bands above the weeks for the selected stages, one bar per stage date in the week of that date (actual solid, planned outlined), and a marker for today. The table of stage dates stays available as the text alternative. |
+| REQ-DSH-022 | The overview shows the train name and, per stage, whether it is done (every member that has the stage has an actual date) or expected on the latest planned date. |
+| REQ-DSH-023 | Related releases list the project's other release trains with their dates. Choosing one selects it. |
+| REQ-DSH-024 | A failed load of the train list shows the error state with the `traceId` in the overview, and the release table stays when the train is named in the URL. |
+| REQ-DSH-025 | The dependency graph (Service view) shows the selected service version and the service versions it depends on, transitively, as nodes with directed edges; the selected one is marked. It is drawn with Cytoscape. |
+| REQ-DSH-026 | The Component view adds package dependencies as nodes. The Service view has none. |
+| REQ-DSH-027 | The graph code loads on demand, only once a service version is selected. The dependency tree is the text alternative of the graph. |
+| REQ-DSH-028 | **Proposed, not yet approved.** The details panel shows an SBOM summary when the selected version has a current SBOM: its component count and a link to the version page. Without a current SBOM the summary is not shown. |
+| REQ-DSH-029 | **Proposed, not yet approved.** A context menu opens on a row of the release table by right click, or by the context-menu key or Shift+F10 on a focused row. A `user` gets "Open version", "Edit service" and "Manage release train members"; a `viewer` gets "Open version" and "Open service". Each action opens the page that already holds the form (version, service or release train page). Escape closes the menu; the arrow keys move in it. |
+| REQ-DSH-030 | **Proposed, not yet approved.** A context menu opens on the empty area of the dashboard. A `user` gets "New release train", "New release" (when a train is selected) and "New project"; a `viewer` gets no custom menu. |
+| REQ-DSH-031 | **Proposed, not yet approved.** A context menu opens on the train name and on each related release of the overview: "Open release train" for everyone, and "Edit release train" for a `user`. |
