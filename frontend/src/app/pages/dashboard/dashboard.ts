@@ -370,6 +370,29 @@ type Failure = { title: string; traceId?: string };
       gap: 1rem;
       margin-block: 1.25rem;
     }
+    ix-button {
+      --ix-button--background--primary: #1f6fe0;
+      --ix-button--background--primary--hover: #1a5fc4;
+      --ix-button--background--primary--active: #164fa5;
+      --ix-button--border-color--secondary: #1f6fe0;
+      --ix-button--color--secondary: #1f6fe0;
+    }
+    .chip.tone-0 ix-checkbox {
+      --ix-checkbox--background--checked: #3f8cf0;
+      --ix-checkbox--border-color--checked: #3f8cf0;
+    }
+    .chip.tone-1 ix-checkbox {
+      --ix-checkbox--background--checked: #f7a53a;
+      --ix-checkbox--border-color--checked: #f7a53a;
+    }
+    .chip.tone-2 ix-checkbox {
+      --ix-checkbox--background--checked: #55c27e;
+      --ix-checkbox--border-color--checked: #55c27e;
+    }
+    .chip.tone-3 ix-checkbox {
+      --ix-checkbox--background--checked: #8a63d2;
+      --ix-checkbox--border-color--checked: #8a63d2;
+    }
     .toolbar > * {
       background: #fff;
       border-radius: 0.7rem;
