@@ -22,7 +22,12 @@ export const routes: Routes = [
   { path: 'releases', component: Page, title: 'Releases' },
   { path: 'services', component: Page, title: 'Services' },
   { path: 'profile', component: Page, title: 'User Profile' },
-  { path: 'settings', component: Page, title: 'Settings' },
+  {
+    path: 'settings',
+    loadComponent: () =>
+      import('./pages/settings/personal-settings').then((m) => m.PersonalSettings),
+    title: 'Settings',
+  },
   { path: 'auth/callback', component: Page, title: 'Signing in' },
   { path: 'signed-out', component: Page, title: 'Signed out' },
 ];
