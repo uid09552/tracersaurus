@@ -8,6 +8,7 @@ pub mod api_keys;
 pub mod auth;
 pub mod ports;
 pub mod projects;
+pub mod schedule;
 pub mod services;
 pub mod stage_events;
 pub mod stage_rules;
@@ -29,6 +30,8 @@ mod stage_rules_tests;
 #[cfg(test)]
 mod trains_tests;
 
+#[cfg(test)]
+mod schedule_tests;
 #[cfg(test)]
 mod services_tests;
 #[cfg(test)]

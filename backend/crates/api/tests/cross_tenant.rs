@@ -22,14 +22,15 @@ use serde_json::{Value, json};
 use tower::ServiceExt;
 use tracersaurus_api::{
     Authentication, Limits, Metrics, TrainApi, api_key_routes, builtin_operations, project_routes,
-    router_observed, service_routes, stage_event_routes, stage_routes, stage_rule_routes,
-    staging_routes, train_routes, v1, version_routes,
+    router_observed, schedule_routes, service_routes, stage_event_routes, stage_routes,
+    stage_rule_routes, staging_routes, train_routes, v1, version_routes,
 };
 use tracersaurus_application::{
     api_keys::ApiKeys,
     auth::{AuthError, Authenticator, ClaimSettings, Principal, UserDirectory},
     ports::{AuditEvent, AuditLog, FixedClock, Readiness, TokenVerifier},
     projects::Projects,
+    schedule::Schedule,
     services::Services,
     stage_events::StageEvents,
     stage_rules::StageRules,
@@ -57,8 +58,8 @@ enum Fixture {
     /// A project operation: seeded in tenant A, called as tenant B, it answers
     /// 404 (or, for creating, makes B's own project and leaves A's alone).
     Project,
-    /// A key of the caller's own: another user, of this or another tenant,
-    /// never lists, reads or revokes it (see `keys_of_another_tenant_...`).
+    /// Data of the caller's own: another tenant never lists, reads or changes it
+    /// (a dedicated test: `keys_of_another_tenant_...`, `the_schedule_never_...`).
     Own,
     /// Not built yet (the task that builds it); the route must not exist.
     Pending(&'static str),
@@ -108,7 +109,7 @@ fn fixtures() -> Vec<(&'static str, Fixture)> {
         ("removeDependency", Pending("T6.2")),
         ("listDependencies", Pending("T6.2")),
         ("getDependencyGraph", Pending("T6.3")),
-        ("getSchedule", Pending("T5.1")),
+        ("getSchedule", Own),
         ("createApiKey", Own),
         ("listApiKeys", Own),
         ("revokeApiKey", Own),
@@ -198,6 +199,12 @@ fn pending_means_no_route_and_a_checked_operation_has_one() -> TestResult {
         .chain(stage_event_routes(events()).operations().iter().cloned())
         .chain(train_routes(train_api()).operations().iter().cloned())
         .chain(api_key_routes(keys()).operations().iter().cloned())
+        .chain(
+            schedule_routes(schedule_over(Arc::new(InMemoryProjects::default())))
+                .operations()
+                .iter()
+                .cloned(),
+        )
         .chain(
             staging_routes(board_over(Arc::new(InMemoryProjects::default())))
                 .operations()
@@ -352,6 +359,10 @@ fn train_api() -> TrainApi {
         versions: versions(),
         events: events(),
     }
+}
+
+fn schedule_over(store: Arc<InMemoryProjects>) -> Arc<Schedule> {
+    Arc::new(Schedule::new(store, key_clock()))
 }
 
 fn board_over(store: Arc<InMemoryProjects>) -> Arc<StagingBoard> {
@@ -1258,5 +1269,90 @@ async fn the_staging_board_never_reaches_another_tenants_project() -> TestResult
     let (status, _, own) = send(&app, "acme", "GET", &path, None, None).await?;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(own["rows"][0]["serviceName"], "Secret-Service");
+    Ok(())
+}
+
+/// The schedule of another tenant's projects: empty, never the owner's entries.
+#[tokio::test]
+async fn the_schedule_never_shows_another_tenants_entries() -> TestResult {
+    let store = Arc::new(InMemoryProjects::default());
+    let projects = Arc::new(Projects::new(store.clone(), clock(), Arc::new(Quiet)));
+    let services = Arc::new(Services::new(store.clone(), clock(), Arc::new(Quiet)));
+    let versions = Arc::new(Versions::new(store.clone(), clock(), Arc::new(Quiet)));
+    let events = Arc::new(StageEvents::new(store.clone(), clock(), Arc::new(Quiet)));
+    let app = app_with_routes(
+        project_routes(projects)
+            .merge(service_routes(services))
+            .merge(stage_routes(Arc::new(Stages::new(
+                store.clone(),
+                clock(),
+                Arc::new(Quiet),
+            ))))
+            .merge(version_routes(versions, events.clone()))
+            .merge(stage_event_routes(events))
+            .merge(schedule_routes(schedule_over(store.clone()))),
+    );
+    let (_, _, made) = send(
+        &app,
+        "acme",
+        "POST",
+        "/projects",
+        None,
+        Some(r#"{"name":"P"}"#),
+    )
+    .await?;
+    let project = made["id"].as_str().ok_or("id")?.to_owned();
+    let (_, _, service) = send(
+        &app,
+        "acme",
+        "POST",
+        &format!("/projects/{project}/services"),
+        None,
+        Some(r#"{"name":"Secret-Service"}"#),
+    )
+    .await?;
+    let service = service["id"].as_str().ok_or("id")?.to_owned();
+    let (_, _, version) = send(
+        &app,
+        "acme",
+        "PUT",
+        &format!("/services/{service}/versions/1.0.0"),
+        None,
+        Some("{}"),
+    )
+    .await?;
+    let version = version["id"].as_str().ok_or("id")?.to_owned();
+    let (_, _, stages) = send(
+        &app,
+        "acme",
+        "GET",
+        &format!("/projects/{project}/stages"),
+        None,
+        None,
+    )
+    .await?;
+    let stage = stages["items"][0]["id"].as_str().ok_or("stage")?.to_owned();
+    let (status, _, body) = send(
+        &app,
+        "acme",
+        "POST",
+        &format!("/service-versions/{version}/stage-events"),
+        None,
+        Some(&format!(
+            r#"{{"stageId":"{stage}","kind":"planned","plannedDate":"2002-01-10"}}"#
+        )),
+    )
+    .await?;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let path = "/schedule?from=2002-01-01&to=2002-01-31";
+    let (status, _, own) = send(&app, "acme", "GET", path, None, None).await?;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(own["items"][0]["serviceName"], "Secret-Service", "{own}");
+    let (status, _, theirs) = send(&app, "other", "GET", path, None, None).await?;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(theirs["items"], json!([]), "{theirs}");
+    let filtered = format!("{path}&projectId={project}&serviceId={service}");
+    let (_, _, theirs) = send(&app, "other", "GET", &filtered, None, None).await?;
+    assert_eq!(theirs["items"], json!([]), "{theirs}");
     Ok(())
 }
