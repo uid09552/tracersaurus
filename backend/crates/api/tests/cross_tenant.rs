@@ -21,8 +21,9 @@ use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use tower::ServiceExt;
 use tracersaurus_api::{
-    Authentication, Limits, Metrics, builtin_operations, project_routes, router_observed,
-    service_routes, stage_event_routes, stage_routes, stage_rule_routes, v1, version_routes,
+    Authentication, Limits, Metrics, TrainApi, builtin_operations, project_routes, router_observed,
+    service_routes, stage_event_routes, stage_routes, stage_rule_routes, train_routes, v1,
+    version_routes,
 };
 use tracersaurus_application::{
     auth::{AuthError, Authenticator, ClaimSettings, Principal, UserDirectory},
@@ -33,6 +34,7 @@ use tracersaurus_application::{
     stage_rules::StageRules,
     stages::Stages,
     testing::InMemoryProjects,
+    trains::Trains,
     versions::Versions,
 };
 use tracersaurus_domain::{TenantId, TenantName};
@@ -72,6 +74,19 @@ fn fixtures() -> Vec<(&'static str, Fixture)> {
         ("updateStage", Project),
         ("reorderStages", Project),
         ("getStagingBoard", Pending("T4.4")),
+        ("listTrains", Project),
+        ("putTrain", Project),
+        ("getTrain", Project),
+        ("updateTrain", Project),
+        ("listTrainMembers", Project),
+        ("addTrainMember", Project),
+        ("removeTrainMember", Project),
+        ("listVersionTrains", Project),
+        ("listMilestones", Project),
+        ("putMilestone", Project),
+        ("deleteMilestone", Project),
+        ("recordMilestoneReached", Project),
+        ("getTimeline", Project),
         ("listServices", Project),
         ("createService", Project),
         ("getService", Project),
@@ -176,6 +191,7 @@ fn pending_means_no_route_and_a_checked_operation_has_one() -> TestResult {
                 .cloned(),
         )
         .chain(stage_event_routes(events()).operations().iter().cloned())
+        .chain(train_routes(train_api()).operations().iter().cloned())
         .map(|o| (o.method.to_owned(), o.path))
         .collect();
     let operations = spec_operations()?;
@@ -312,6 +328,22 @@ fn events() -> Arc<StageEvents> {
     ))
 }
 
+fn trains_over(store: Arc<InMemoryProjects>) -> Arc<Trains> {
+    Arc::new(Trains::new(store.clone(), store, clock(), Arc::new(Quiet)))
+}
+
+fn train_api() -> TrainApi {
+    TrainApi {
+        trains: trains_over(Arc::new(InMemoryProjects::default())),
+        versions: versions(),
+        events: events(),
+    }
+}
+
+fn trains() -> Arc<Trains> {
+    trains_over(Arc::new(InMemoryProjects::default()))
+}
+
 fn stages() -> Arc<Stages> {
     Arc::new(Stages::new(
         Arc::new(InMemoryProjects::default()),
@@ -333,6 +365,7 @@ fn app_with(projects: Arc<Projects>) -> Router {
         rules(),
         versions(),
         events(),
+        trains_over(Arc::new(InMemoryProjects::default())),
     )
 }
 
@@ -343,6 +376,7 @@ fn app_over(
     rules: Arc<StageRules>,
     versions: Arc<Versions>,
     events: Arc<StageEvents>,
+    trains: Arc<Trains>,
 ) -> Router {
     let authentication = Authentication::Tokens(Arc::new(Authenticator::new(
         Arc::new(Verifier),
@@ -358,6 +392,11 @@ fn app_over(
                 .merge(stage_routes(stages))
                 .merge(service_routes(services))
                 .merge(stage_rule_routes(rules))
+                .merge(train_routes(TrainApi {
+                    trains,
+                    versions: versions.clone(),
+                    events: events.clone(),
+                }))
                 .merge(version_routes(versions, events.clone()))
                 .merge(stage_event_routes(events)),
         ),
@@ -577,7 +616,15 @@ async fn stage_operations_never_reach_another_tenants_project() -> TestResult {
     let store = Arc::new(InMemoryProjects::default());
     let projects = Arc::new(Projects::new(store.clone(), clock(), Arc::new(Quiet)));
     let stages = Arc::new(Stages::new(store, clock(), Arc::new(Quiet)));
-    let app = app_over(projects, stages, services(), rules(), versions(), events());
+    let app = app_over(
+        projects,
+        stages,
+        services(),
+        rules(),
+        versions(),
+        events(),
+        trains(),
+    );
     let (status, _, made) = send(
         &app,
         "acme",
@@ -646,7 +693,15 @@ async fn service_operations_never_reach_another_tenants_services() -> TestResult
         clock(),
         Arc::new(Quiet),
     ));
-    let app = app_over(projects, stages, services, rules(), versions(), events());
+    let app = app_over(
+        projects,
+        stages,
+        services,
+        rules(),
+        versions(),
+        events(),
+        trains(),
+    );
     let (status, _, made) = send(
         &app,
         "acme",
@@ -705,7 +760,15 @@ async fn stage_rule_operations_never_reach_another_tenants_service() -> TestResu
     let services = Arc::new(Services::new(store.clone(), clock(), Arc::new(Quiet)));
     let rules = Arc::new(StageRules::new(store.clone(), Arc::new(Quiet)));
     let stages = Arc::new(Stages::new(store, clock(), Arc::new(Quiet)));
-    let app = app_over(projects, stages, services, rules, versions(), events());
+    let app = app_over(
+        projects,
+        stages,
+        services,
+        rules,
+        versions(),
+        events(),
+        trains(),
+    );
     let (_, _, made) = send(
         &app,
         "acme",
@@ -759,7 +822,15 @@ async fn version_operations_never_reach_another_tenants_versions() -> TestResult
     let services = Arc::new(Services::new(store.clone(), clock(), Arc::new(Quiet)));
     let versions = Arc::new(Versions::new(store.clone(), clock(), Arc::new(Quiet)));
     let events = Arc::new(StageEvents::new(store, clock(), Arc::new(Quiet)));
-    let app = app_over(projects, stages(), services, rules(), versions, events);
+    let app = app_over(
+        projects,
+        stages(),
+        services,
+        rules(),
+        versions,
+        events,
+        trains(),
+    );
     let (_, _, made) = send(
         &app,
         "acme",
@@ -838,7 +909,15 @@ async fn stage_event_operations_never_reach_another_tenants_versions() -> TestRe
     let versions = Arc::new(Versions::new(store.clone(), clock(), Arc::new(Quiet)));
     let stages = Arc::new(Stages::new(store.clone(), clock(), Arc::new(Quiet)));
     let events = Arc::new(StageEvents::new(store, clock(), Arc::new(Quiet)));
-    let app = app_over(projects, stages, services, rules(), versions, events);
+    let app = app_over(
+        projects,
+        stages,
+        services,
+        rules(),
+        versions,
+        events,
+        trains(),
+    );
     let (_, _, made) = send(
         &app,
         "acme",
@@ -910,5 +989,144 @@ async fn stage_event_operations_never_reach_another_tenants_versions() -> TestRe
     )
     .await?;
     assert_eq!(seen["status"], json!(404));
+    Ok(())
+}
+
+/// Trains, members, milestones and the timeline of another tenant: 404 or empty,
+/// and nothing of the train leaks.
+#[tokio::test]
+async fn train_operations_never_reach_another_tenants_trains() -> TestResult {
+    let store = Arc::new(InMemoryProjects::default());
+    let projects = Arc::new(Projects::new(store.clone(), clock(), Arc::new(Quiet)));
+    let services = Arc::new(Services::new(store.clone(), clock(), Arc::new(Quiet)));
+    let versions = Arc::new(Versions::new(store.clone(), clock(), Arc::new(Quiet)));
+    let stages = Arc::new(Stages::new(store.clone(), clock(), Arc::new(Quiet)));
+    let events = Arc::new(StageEvents::new(store.clone(), clock(), Arc::new(Quiet)));
+    let app = app_over(
+        projects,
+        stages,
+        services,
+        rules(),
+        versions,
+        events,
+        trains_over(store),
+    );
+    let (_, _, made) = send(
+        &app,
+        "acme",
+        "POST",
+        "/projects",
+        None,
+        Some(r#"{"name":"P"}"#),
+    )
+    .await?;
+    let project = made["id"].as_str().ok_or("id")?.to_owned();
+    let (_, _, service) = send(
+        &app,
+        "acme",
+        "POST",
+        &format!("/projects/{project}/services"),
+        None,
+        Some(r#"{"name":"S"}"#),
+    )
+    .await?;
+    let service = service["id"].as_str().ok_or("service id")?.to_owned();
+    let (_, _, version) = send(
+        &app,
+        "acme",
+        "PUT",
+        &format!("/services/{service}/versions/1.0.0"),
+        None,
+        Some("{}"),
+    )
+    .await?;
+    let version = version["id"].as_str().ok_or("version id")?.to_owned();
+    let (status, _, train) = send(
+        &app,
+        "acme",
+        "PUT",
+        &format!("/projects/{project}/trains/Secret-Train"),
+        None,
+        Some(r#"{"startDate":"2027-01-01","endDate":"2027-03-31"}"#),
+    )
+    .await?;
+    assert_eq!(status, StatusCode::CREATED);
+    let id = train["id"].as_str().ok_or("train id")?.to_owned();
+    let member = format!("/trains/{id}/members/{version}");
+    let (status, _, _) = send(&app, "acme", "PUT", &member, None, None).await?;
+    assert_eq!(status, StatusCode::CREATED);
+    let (status, _, _) = send(
+        &app,
+        "acme",
+        "PUT",
+        &format!("/trains/{id}/milestones/Freeze"),
+        None,
+        Some(r#"{"plannedDate":"2027-02-01"}"#),
+    )
+    .await?;
+    assert_eq!(status, StatusCode::CREATED);
+
+    let trains = format!("/trains/{id}");
+    let milestone = format!("/trains/{id}/milestones/Freeze");
+    let reached = format!("{milestone}/reached");
+    let requests: Vec<(&str, String, Option<&str>)> = vec![
+        ("GET", trains.clone(), None),
+        ("PATCH", trains.clone(), Some(r#"{"archived":true}"#)),
+        ("GET", format!("{trains}/members"), None),
+        ("PUT", member.clone(), None),
+        ("DELETE", member.clone(), None),
+        ("GET", format!("{trains}/milestones"), None),
+        (
+            "PUT",
+            milestone.clone(),
+            Some(r#"{"plannedDate":"2027-02-02"}"#),
+        ),
+        ("DELETE", milestone, None),
+        (
+            "POST",
+            reached,
+            Some(r#"{"reachedAt":"2027-02-01T00:00:00Z"}"#),
+        ),
+        ("GET", format!("/projects/{project}/trains"), None),
+        (
+            "PUT",
+            format!("/projects/{project}/trains/Mine"),
+            Some(r#"{"startDate":"2027-01-01","endDate":"2027-01-31"}"#),
+        ),
+    ];
+    for (method, path, body) in requests {
+        let (status, _, answer) = send(&app, "other", method, &path, None, body).await?;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{method} {path}");
+        assert!(
+            !answer.to_string().contains("Secret-Train"),
+            "{method} {path}: {answer}"
+        );
+    }
+    let (status, _, answer) = send(
+        &app,
+        "other",
+        "GET",
+        &format!("/service-versions/{version}/trains"),
+        None,
+        None,
+    )
+    .await?;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert!(!answer.to_string().contains("Secret-Train"), "{answer}");
+    let (status, _, answer) = send(
+        &app,
+        "other",
+        "GET",
+        "/timeline?from=2027-01-01&to=2027-06-30",
+        None,
+        None,
+    )
+    .await?;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(answer["items"], json!([]));
+    // acme's train is untouched
+    let (status, _, again) = send(&app, "acme", "GET", &trains, None, None).await?;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(again["archived"], json!(false));
     Ok(())
 }

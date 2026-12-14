@@ -12,18 +12,19 @@ use anyhow::Context;
 use axum::{Router, extract::connect_info::IntoMakeServiceWithConnectInfo};
 use tokio::{net::TcpListener, signal, sync::oneshot};
 use tracersaurus_api::{
-    Limits, Metrics, Secured, metrics_router, project_routes, router_dev_mode, router_observed,
-    service_routes, stage_event_routes, stage_routes, stage_rule_routes, v1, version_routes,
+    Limits, Metrics, Secured, TrainApi, metrics_router, project_routes, router_dev_mode,
+    router_observed, service_routes, stage_event_routes, stage_routes, stage_rule_routes,
+    train_routes, v1, version_routes,
 };
 
 use tracersaurus_application::{
     projects::Projects, services::Services, stage_events::StageEvents, stage_rules::StageRules,
-    stages::Stages, versions::Versions,
+    stages::Stages, trains::Trains, versions::Versions,
 };
 use tracersaurus_domain::Role;
 use tracersaurus_infrastructure::{
     PgProjectRepository, PgServiceRepository, PgStageEventRepository, PgStageRepository,
-    PgStageRuleRepository, PgVersionRepository, SystemClock, TracingAuditLog,
+    PgStageRuleRepository, PgTrainRepository, PgVersionRepository, SystemClock, TracingAuditLog,
 };
 
 use crate::{auth, config::Config, database, devmode};
@@ -79,6 +80,17 @@ pub async fn serve(config: Config, dev: Option<Role>) -> anyhow::Result<()> {
                 Arc::new(SystemClock),
                 Arc::new(TracingAuditLog),
             ));
+            let versions = Arc::new(Versions::new(
+                Arc::new(PgVersionRepository::new(pool.clone())),
+                Arc::new(SystemClock),
+                Arc::new(TracingAuditLog),
+            ));
+            let trains = Arc::new(Trains::new(
+                Arc::new(PgTrainRepository::new(pool.clone())),
+                Arc::new(PgStageEventRepository::new(pool.clone())),
+                Arc::new(SystemClock),
+                Arc::new(TracingAuditLog),
+            ));
             project_routes(Arc::new(Projects::new(
                 Arc::new(PgProjectRepository::new(pool.clone())),
                 Arc::new(SystemClock),
@@ -94,14 +106,12 @@ pub async fn serve(config: Config, dev: Option<Role>) -> anyhow::Result<()> {
                 Arc::new(SystemClock),
                 Arc::new(TracingAuditLog),
             ))))
-            .merge(version_routes(
-                Arc::new(Versions::new(
-                    Arc::new(PgVersionRepository::new(pool.clone())),
-                    Arc::new(SystemClock),
-                    Arc::new(TracingAuditLog),
-                )),
-                events.clone(),
-            ))
+            .merge(version_routes(versions.clone(), events.clone()))
+            .merge(train_routes(TrainApi {
+                trains,
+                versions,
+                events: events.clone(),
+            }))
             .merge(stage_event_routes(events))
             .merge(stage_rule_routes(Arc::new(StageRules::new(
                 Arc::new(PgStageRuleRepository::new(pool.clone())),

@@ -141,7 +141,7 @@ pub(crate) struct VersionView {
 }
 
 /// The version with its derived status per stage and its release time.
-async fn view(
+pub(crate) async fn view(
     events: &StageEvents,
     context: &AuthContext,
     version: &VersionItem,

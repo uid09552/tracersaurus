@@ -39,6 +39,6 @@ An ADR records one decision: context, options, the decision, and consequences. I
 | [0015](0015-tenant-provisioning.md) | Tenant provisioning | T0.10 | Proposed |
 | [0016](0016-ui-library-siemens-ix.md) | UI library: Siemens iX instead of Angular Material | UI shell | Proposed |
 | [0017](0017-https-for-identity-provider-keys.md) | HTTPS for the identity provider key set | T1.5 | Accepted |
-| [0018](0018-release-trains-and-milestones.md) | Release trains and milestones | T4.8 | Proposed |
+| [0018](0018-release-trains-and-milestones.md) | Release trains and milestones | T4.8 | Accepted |
 
 Thirteen topics (a) to (m) need numbers 0002 to 0014; the earlier plan's range 0002 to 0013 was one short.

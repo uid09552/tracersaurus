@@ -133,3 +133,29 @@ Feature: Release trains, milestones and timeline
     When I get the train "2027.03" of "acme"
     Then the response status is 404
     And the timeline for tenant "globex" has no trains
+
+  @REQ-TRN-013 @ui
+  Scenario: The timeline is a Gantt-like view with a table alternative
+    Given the train "2027.03" in "shop" from "2027-02-01" to "2027-03-31"
+    And the milestone "Code freeze" planned "2027-02-10" and not reached
+    When I open the timeline for February and March 2027 filtered to the project "shop"
+    Then I see the bar of "2027.03" from 1 February to 31 March
+    And I see the marker "Code freeze" on 10 February marked late
+    And I see the stage windows of its members and a line for today
+    And the URL records the range and the filter
+    When I switch to the table alternative
+    Then the same trains and milestones are listed as rows
+
+  @REQ-TRN-014 @ui
+  Scenario: The train page shows members and milestones and offers the actions to a user
+    Given the train "2027.03" in "shop" with member "orders 3.4.0" and the milestone "Code freeze"
+    When I open the train page as a "user"
+    Then I see the dates, "orders 3.4.0" with its stage status and "Code freeze" with its state
+    And I can add and remove members and record the milestone as reached
+    When I open the train page as a "viewer"
+    Then I see the same data and none of the actions
+
+  @REQ-TRN-016
+  Scenario: The contract has no gates, deployments or cross-project trains
+    When I read api/openapi.yaml
+    Then no train operation blocks a promotion, deploys, orders milestones by dependency or accepts members of another project
