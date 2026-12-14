@@ -123,7 +123,7 @@ pub(crate) struct TagKeyPage {
     next_cursor: Option<String>,
 }
 
-fn view(package: &PackageView) -> PackageResponse {
+pub(crate) fn view(package: &PackageView) -> PackageResponse {
     PackageResponse {
         id: package.id.clone(),
         key: package.key.clone(),

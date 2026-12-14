@@ -14,6 +14,7 @@ use tracersaurus_application::package_search::{
     PackageQuery, PackageSearchRepository, PackageSort, PackageView, PurlMatch, SearchError,
     TagKeyQuery, TagKeyUsage, TagScope,
 };
+use tracersaurus_application::package_tags::{PackageTagError, PackageTagRepository};
 use tracersaurus_domain::TenantId;
 
 use crate::db::{self, DbError, Pool, TenantWork};
@@ -297,4 +298,47 @@ impl PackageSearchRepository for PgPackageSearchRepository {
                 .collect())
         })
     }
+}
+
+impl PackageTagRepository for PgPackageSearchRepository {
+    fn set_tags<'a>(
+        &'a self,
+        tenant: &'a TenantId,
+        id: &'a str,
+        expected_rev: i64,
+        tags: &'a BTreeMap<String, String>,
+    ) -> Fut<'a, Result<PackageView, PackageTagError>> {
+        Box::pin(async move {
+            let json = serde_json::to_string(tags).unwrap_or_else(|_| "{}".to_owned());
+            let mut statement = Statement::new(
+                "UPDATE packages SET tags = $1::jsonb, rev = rev + 1 WHERE id = $2::uuid AND rev = $3 RETURNING id::text AS id",
+            );
+            statement.values.push(Value::Text(json));
+            statement.values.push(Value::Text(id.to_owned()));
+            statement.values.push(Value::Number(expected_rev));
+            let changed = db::with_tenant(&self.pool, tenant, move |conn| {
+                async move { statement.run().load::<Changed>(conn).await }.boxed()
+            })
+            .await
+            .map_err(|_| PackageTagError::Unavailable)?;
+            if !changed.iter().any(|row| !row.id.is_empty()) {
+                // Either the counter moved or the package is gone.
+                return Err(match self.get(tenant, id).await {
+                    Ok(Some(_)) => PackageTagError::PreconditionFailed,
+                    Ok(None) => PackageTagError::NotFound,
+                    Err(_) => PackageTagError::Unavailable,
+                });
+            }
+            self.get(tenant, id)
+                .await
+                .map_err(|_| PackageTagError::Unavailable)?
+                .ok_or(PackageTagError::NotFound)
+        })
+    }
+}
+
+#[derive(QueryableByName)]
+struct Changed {
+    #[diesel(sql_type = Text)]
+    id: String,
 }
