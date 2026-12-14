@@ -21,6 +21,7 @@ mod pagination;
 mod problem;
 mod projects;
 mod query;
+mod sboms;
 mod schedule;
 mod services;
 mod stack;
@@ -57,6 +58,7 @@ pub use pagination::{Cursor, MAX_CURSOR_LEN, Page};
 pub use problem::{ApiError, FieldError};
 pub use projects::routes as project_routes;
 pub use query::{ListQuery, QuerySpec, Sort};
+pub use sboms::routes as sbom_routes;
 pub use schedule::routes as schedule_routes;
 pub use services::routes as service_routes;
 pub use stack::{Identity, TraceId};
@@ -74,6 +76,8 @@ use stack::{ConcurrencyLimit, RateLimiter};
 pub struct Limits {
     /// Maximum request body size in bytes.
     pub max_body_bytes: usize,
+    /// Maximum body size of an SBOM upload (`POST /service-versions/{id}/sboms`).
+    pub max_upload_bytes: usize,
     /// Maximum time to produce a response.
     pub request_timeout: Duration,
     /// Requests handled at once; more get a 503.
@@ -86,6 +90,7 @@ impl Default for Limits {
     fn default() -> Self {
         Self {
             max_body_bytes: 1024 * 1024,
+            max_upload_bytes: 10 * 1024 * 1024,
             request_timeout: Duration::from_secs(30),
             max_concurrent_requests: 512,
             rate_limit_per_minute: 600,
@@ -155,7 +160,13 @@ fn build(
             StatusCode::REQUEST_TIMEOUT,
             limits.request_timeout,
         ))
-        .layer(RequestBodyLimitLayer::new(limits.max_body_bytes))
+        // The outer layer refuses anything above the largest limit, by
+        // `Content-Length` and while reading; the inner one holds every other
+        // operation to the normal limit.
+        .layer(from_fn_with_state(limits.max_body_bytes, stack::limit_body))
+        .layer(RequestBodyLimitLayer::new(
+            limits.max_body_bytes.max(limits.max_upload_bytes),
+        ))
         .layer(CatchPanicLayer::custom(stack::panic_response))
         .layer(from_fn_with_state(metrics, stack::observe));
     // Inside `finalize`, so a refusal is rendered as a normal problem body,

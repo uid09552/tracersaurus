@@ -22,14 +22,7 @@ const SPEC: &str = include_str!("../../../../api/openapi.yaml");
 
 /// Operations of the contract that no handler documents yet. Remove an entry in
 /// the same change that documents the handler.
-const NOT_DOCUMENTED_YET: &[&str] = &[
-    "downloadSbom",
-    "getSbom",
-    "listPackageDependents",
-    "listSboms",
-    "listServiceVersionDependents",
-    "uploadSbom",
-];
+const NOT_DOCUMENTED_YET: &[&str] = &["listPackageDependents", "listServiceVersionDependents"];
 
 const METHODS: [&str; 5] = ["get", "put", "post", "patch", "delete"];
 
