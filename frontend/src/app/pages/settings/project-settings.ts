@@ -42,6 +42,14 @@ interface Modal {
             <h1 id="stages-heading" class="ix-text-h1" data-testid="settings-title">
               Release Stages
             </h1>
+            <p>
+              <a
+                data-testid="staging-link"
+                [href]="'/projects/' + projectId + '/staging'"
+                (click)="openBoard($event)"
+                >Staging board</a
+              >
+            </p>
             @if (session.canWrite()) {
               <p class="sub">Drag a stage to reorder it, or use the Up and Down buttons.</p>
             }
@@ -364,7 +372,7 @@ export class ProjectSettings implements OnInit {
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   protected readonly session = inject(SessionService);
 
-  private projectId = '';
+  protected projectId = '';
   protected readonly stages = signal<StageInfo[]>([]);
   protected readonly services = signal<ServiceInfo[]>([]);
   protected readonly error = signal<ApiError | null>(null);
@@ -410,6 +418,11 @@ export class ProjectSettings implements OnInit {
   protected back(event: Event): void {
     event.preventDefault();
     void this.router.navigate(['/projects']);
+  }
+
+  protected openBoard(event: Event): void {
+    event.preventDefault();
+    void this.router.navigate(['/projects', this.projectId, 'staging']);
   }
 
   protected clear(): void {

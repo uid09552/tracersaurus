@@ -28,6 +28,14 @@ import { checkTag, suggestKeys, tagKeysOf } from './settings.logic';
   template: `
     <a [href]="'/projects/' + projectId" class="back" (click)="back($event)">Back to the project</a>
     <h1 class="ix-text-h1" data-testid="service-title">{{ service()?.name ?? 'Service' }}</h1>
+    <p>
+      <a
+        data-testid="versions-link"
+        [href]="'/projects/' + projectId + '/services/' + serviceId + '/versions'"
+        (click)="openVersions($event)"
+        >Versions</a
+      >
+    </p>
 
     @if (error(); as e) {
       <app-error-state [title]="e.title" [traceId]="e.traceId" />
@@ -186,7 +194,7 @@ export class ServiceDetail implements OnInit {
   protected readonly session = inject(SessionService);
 
   protected projectId = '';
-  private serviceId = '';
+  protected serviceId = '';
   private etag = '';
   private rulesEtag = '';
 
@@ -209,6 +217,17 @@ export class ServiceDetail implements OnInit {
   protected back(event: Event): void {
     event.preventDefault();
     void this.router.navigate(['/projects', this.projectId]);
+  }
+
+  protected openVersions(event: Event): void {
+    event.preventDefault();
+    void this.router.navigate([
+      '/projects',
+      this.projectId,
+      'services',
+      this.serviceId,
+      'versions',
+    ]);
   }
 
   protected tagEntries(): [string, string][] {
