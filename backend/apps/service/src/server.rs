@@ -49,6 +49,7 @@ pub async fn serve(config: Config, dev: Option<Role>) -> anyhow::Result<()> {
     };
     let limits = Limits {
         max_body_bytes: config.max_body_bytes,
+        max_upload_bytes: Limits::default().max_upload_bytes,
         request_timeout: Duration::from_secs(config.request_timeout_secs),
         max_concurrent_requests: config.max_concurrent_requests,
         rate_limit_per_minute: config.rate_limit_per_minute,
