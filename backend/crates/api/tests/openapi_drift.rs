@@ -28,7 +28,6 @@ const NOT_DOCUMENTED_YET: &[&str] = &[
     "listPackageDependents",
     "listSboms",
     "listServiceVersionDependents",
-    "updatePackageTags",
     "uploadSbom",
 ];
 

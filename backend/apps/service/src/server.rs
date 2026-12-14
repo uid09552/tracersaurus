@@ -13,16 +13,17 @@ use axum::{Router, extract::connect_info::IntoMakeServiceWithConnectInfo};
 use tokio::{net::TcpListener, signal, sync::oneshot};
 use tracersaurus_api::{
     Limits, Metrics, Secured, TrainApi, api_key_routes, dependency_graph_routes, dependency_routes,
-    metrics_router, package_routes, project_routes, router_dev_mode, router_observed,
-    schedule_routes, service_routes, stage_event_routes, stage_routes, stage_rule_routes,
-    staging_routes, train_routes, v1, version_routes,
+    metrics_router, package_routes, package_tag_routes, project_routes, router_dev_mode,
+    router_observed, schedule_routes, service_routes, stage_event_routes, stage_routes,
+    stage_rule_routes, staging_routes, train_routes, v1, version_routes,
 };
 
 use tracersaurus_application::{
     api_keys::ApiKeys, dependencies::Dependencies, dependency_graph::DependencyGraphs,
-    package_search::PackageSearch, packages::Packages, projects::Projects, schedule::Schedule,
-    services::Services, stage_events::StageEvents, stage_rules::StageRules, stages::Stages,
-    staging_board::StagingBoard, trains::Trains, versions::Versions,
+    package_search::PackageSearch, package_tags::PackageTags, packages::Packages,
+    projects::Projects, schedule::Schedule, services::Services, stage_events::StageEvents,
+    stage_rules::StageRules, stages::Stages, staging_board::StagingBoard, trains::Trains,
+    versions::Versions,
 };
 use tracersaurus_domain::Role;
 use tracersaurus_infrastructure::{
@@ -139,6 +140,10 @@ pub async fn serve(config: Config, dev: Option<Role>) -> anyhow::Result<()> {
             .merge(package_routes(Arc::new(PackageSearch::new(Arc::new(
                 PgPackageSearchRepository::new(pool.clone()),
             )))))
+            .merge(package_tag_routes(Arc::new(PackageTags::new(
+                Arc::new(PgPackageSearchRepository::new(pool.clone())),
+                Arc::new(TracingAuditLog),
+            ))))
             .merge(dependency_graph_routes(Arc::new(DependencyGraphs::new(
                 Arc::new(PgGraphRepository::new(pool.clone())),
             ))))

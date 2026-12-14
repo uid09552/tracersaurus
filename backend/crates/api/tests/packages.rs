@@ -11,14 +11,17 @@ use axum::{
 use http_body_util::BodyExt;
 use serde_json::Value;
 use tower::ServiceExt;
-use tracersaurus_api::{Authentication, Limits, Metrics, package_routes, router_observed, v1};
+use tracersaurus_api::{
+    Authentication, Limits, Metrics, package_routes, package_tag_routes, router_observed, v1,
+};
 use tracersaurus_application::{
     auth::{AuthContext, AuthMethod},
     package_search::{
         PackageQuery, PackageSearch, PackageSearchRepository, PackageView, SearchError,
         TagKeyQuery, TagKeyUsage,
     },
-    ports::Readiness,
+    package_tags::{PackageTagError, PackageTagRepository, PackageTags},
+    ports::{AuditEvent, AuditLog, Readiness},
 };
 use tracersaurus_domain::{Role, TenantId, TenantName};
 
@@ -54,6 +57,33 @@ fn package(id: &str, name: &str) -> PackageView {
 
 /// Three packages, always returned whole: the use case and the handler do the rest.
 struct Canned;
+
+struct Quiet;
+
+impl AuditLog for Quiet {
+    fn record(&self, _: &AuditEvent) {}
+}
+
+impl PackageTagRepository for Canned {
+    fn set_tags<'a>(
+        &'a self,
+        _: &'a TenantId,
+        id: &'a str,
+        expected_rev: i64,
+        tags: &'a BTreeMap<String, String>,
+    ) -> Fut<'a, Result<PackageView, PackageTagError>> {
+        Box::pin(async move {
+            if expected_rev != 7 {
+                return Err(PackageTagError::PreconditionFailed);
+            }
+            Ok(PackageView {
+                tags: tags.clone(),
+                rev: 8,
+                ..package(id, "a")
+            })
+        })
+    }
+}
 
 impl PackageSearchRepository for Canned {
     fn search<'a>(
@@ -114,7 +144,12 @@ fn app(role: Role) -> Router {
         Arc::new(Ready),
         v1(
             Authentication::Dev(Box::new(context)),
-            package_routes(Arc::new(PackageSearch::new(Arc::new(Canned)))),
+            package_routes(Arc::new(PackageSearch::new(Arc::new(Canned)))).merge(
+                package_tag_routes(Arc::new(PackageTags::new(
+                    Arc::new(Canned),
+                    Arc::new(Quiet),
+                ))),
+            ),
         ),
         Arc::new(Metrics::new()),
     )
@@ -217,5 +252,120 @@ async fn tag_keys_page_with_a_key_cursor() -> TestResult {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(page["items"][0]["key"], "commit");
     assert!(page["nextCursor"].is_string());
+    Ok(())
+}
+
+async fn patch(
+    role: Role,
+    path: &str,
+    if_match: Option<&str>,
+    body: &str,
+) -> Result<(StatusCode, Option<String>, Value), Box<dyn std::error::Error>> {
+    let mut request = Request::builder()
+        .method("PATCH")
+        .uri(format!("/api/v1{path}"))
+        .header("content-type", "application/json");
+    if let Some(tag) = if_match {
+        request = request.header("if-match", tag);
+    }
+    let response = app(role)
+        .oneshot(request.body(Body::from(body.to_owned()))?)
+        .await?;
+    let status = response.status();
+    let etag = response
+        .headers()
+        .get("etag")
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_owned);
+    let bytes = response.into_body().collect().await?.to_bytes();
+    Ok((
+        status,
+        etag,
+        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+    ))
+}
+
+#[tokio::test]
+async fn tagging_replaces_the_tags_and_returns_the_new_etag() -> TestResult {
+    let body = r#"{"tags": {"license-file": "https://example.org/lodash/LICENSE"}}"#;
+    let path = format!("/packages/{P1}");
+    let (status, etag, package) = patch(Role::User, &path, Some("\"7\""), body).await?;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(etag.as_deref(), Some("\"8\""));
+    assert_eq!(
+        package["tags"]["license-file"],
+        "https://example.org/lodash/LICENSE"
+    );
+    assert!(
+        package["tags"].get("license").is_none(),
+        "replaced, not merged"
+    );
+    // GET and PATCH share the path.
+    let (status, _, _) = get(Role::Viewer, &path).await?;
+    assert_eq!(status, StatusCode::OK);
+    Ok(())
+}
+
+#[tokio::test]
+async fn the_checks_come_in_the_documented_order() -> TestResult {
+    let path = format!("/packages/{P1}");
+    let ok = r#"{"tags": {"a": "b"}}"#;
+    let bad_tags = r#"{"tags": {"Bad Key": "b"}}"#;
+    let cases: [(Role, &str, Option<&str>, &str, StatusCode); 8] = [
+        (
+            Role::Viewer,
+            &path,
+            Some("\"7\""),
+            ok,
+            StatusCode::FORBIDDEN,
+        ),
+        (
+            Role::User,
+            "/packages/22222222-2222-4222-8222-222222222222",
+            Some("\"7\""),
+            ok,
+            StatusCode::NOT_FOUND,
+        ),
+        (
+            Role::User,
+            &path,
+            None,
+            ok,
+            StatusCode::PRECONDITION_REQUIRED,
+        ),
+        (Role::User, &path, Some("*"), ok, StatusCode::BAD_REQUEST),
+        (
+            Role::User,
+            &path,
+            Some("\"3\""),
+            ok,
+            StatusCode::PRECONDITION_FAILED,
+        ),
+        (
+            Role::User,
+            &path,
+            Some("\"3\""),
+            bad_tags,
+            StatusCode::PRECONDITION_FAILED,
+        ),
+        (
+            Role::User,
+            &path,
+            Some("\"7\""),
+            bad_tags,
+            StatusCode::UNPROCESSABLE_ENTITY,
+        ),
+        (
+            Role::User,
+            &path,
+            Some("\"7\""),
+            r#"{"tags": {}, "other": 1}"#,
+            StatusCode::UNPROCESSABLE_ENTITY,
+        ),
+    ];
+    for (role, path, tag, body, expected) in cases {
+        let (status, _, _) = patch(role, path, tag, body).await?;
+        assert_eq!(status, expected, "{path} {tag:?} {body}");
+    }
     Ok(())
 }
