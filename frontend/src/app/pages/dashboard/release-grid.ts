@@ -145,7 +145,10 @@ interface BandSegment {
                       [attr.title]="b.text"
                       [attr.class]="'bar ' + b.kind + ' tone-' + tone(b.stage)"
                     >
-                      <span aria-hidden="true">{{ b.stage }}</span>
+                      <span aria-hidden="true" class="stage-name">{{ b.stage }}</span>
+                      <span aria-hidden="true" class="stage-date" data-testid="bar-date">{{
+                        b.date.slice(5)
+                      }}</span>
                       <span class="visually-hidden">{{ b.text }}</span>
                     </span>
                   }
@@ -199,8 +202,10 @@ interface BandSegment {
     .scroll {
       overflow-x: auto;
       background: #fff;
-      border-radius: 0.75rem;
-      box-shadow: 0 1px 3px rgb(20 40 80 / 10%);
+      border-radius: 0.9rem;
+      box-shadow:
+        0 2px 10px rgb(20 40 80 / 8%),
+        0 0 1px rgb(20 40 80 / 12%);
       padding: 0.25rem 0.25rem 0.5rem;
     }
     .grid,
@@ -216,7 +221,7 @@ interface BandSegment {
       color: #1b2a41;
     }
     .grid td {
-      height: 2.5rem;
+      height: 3rem;
     }
     .dates-table th,
     .dates-table td {
@@ -273,6 +278,11 @@ interface BandSegment {
       font-weight: 600;
       font-size: 0.95rem;
       text-transform: capitalize;
+      letter-spacing: 0.01em;
+    }
+    .band-row th:first-child,
+    .band-row td:first-child {
+      border-top-left-radius: 0.5rem;
     }
     .band.tone-0,
     .tone-0 {
@@ -290,14 +300,24 @@ interface BandSegment {
     .bar {
       display: block;
       margin: 0.3rem 0;
-      height: 1.5rem;
-      line-height: 1.5rem;
-      padding-inline: 0.5rem;
+      height: 2.2rem;
+      line-height: 1.05rem;
+      padding: 0.1rem 0.5rem;
       color: #0b2a4a;
       font-size: 0.8rem;
       font-weight: 500;
       text-align: start;
       overflow: hidden;
+      border-radius: 0.4rem;
+      box-shadow: 0 1px 2px rgb(20 40 80 / 18%);
+    }
+    .stage-name,
+    .stage-date {
+      display: block;
+    }
+    .stage-date {
+      font-size: 0.7rem;
+      font-weight: 600;
     }
     .bar.planned {
       background-image: linear-gradient(rgb(255 255 255 / 0.55), rgb(255 255 255 / 0.55));

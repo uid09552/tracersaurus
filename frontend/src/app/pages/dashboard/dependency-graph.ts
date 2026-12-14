@@ -90,8 +90,10 @@ import type { TreeRoot } from './dependency-tree';
   styles: `
     .graph {
       background: #fff;
-      border-radius: 0.75rem;
-      box-shadow: 0 1px 3px rgb(20 40 80 / 10%);
+      border-radius: 0.9rem;
+      box-shadow:
+        0 2px 10px rgb(20 40 80 / 8%),
+        0 0 1px rgb(20 40 80 / 12%);
       padding: 1.25rem;
       color: #1b2a41;
       margin-bottom: 1.25rem;
@@ -266,7 +268,7 @@ export class DependencyGraph implements OnChanges, OnDestroy {
       container: this.canvas().nativeElement,
       elements,
       minZoom: 0.3,
-      maxZoom: 2,
+      maxZoom: 1,
       layout: {
         name: 'breadthfirst',
         directed: true,
@@ -296,6 +298,11 @@ export class DependencyGraph implements OnChanges, OnDestroy {
             'background-color': '#eaf3ff',
             'border-width': 1.5,
             'border-color': '#9cc2f5',
+            'corner-radius': '10',
+            'underlay-color': '#1f3a68',
+            'underlay-opacity': 0.06,
+            'underlay-padding': 3,
+            'underlay-shape': 'round-rectangle',
           },
         },
         {
@@ -309,12 +316,15 @@ export class DependencyGraph implements OnChanges, OnDestroy {
         {
           selector: 'edge',
           style: {
-            width: 1.5,
-            'curve-style': 'bezier',
+            width: 1.25,
+            'curve-style': 'taxi',
+            'taxi-direction': 'horizontal',
+            'taxi-radius': 28,
+            'taxi-turn': '50%',
             'line-color': '#b4c2d8',
             'target-arrow-color': '#b4c2d8',
             'target-arrow-shape': 'triangle',
-            'arrow-scale': 0.8,
+            'arrow-scale': 0.7,
           },
         },
       ],

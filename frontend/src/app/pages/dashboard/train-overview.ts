@@ -89,8 +89,10 @@ const LABEL: Record<TrainStatus, string> = {
   styles: `
     .card {
       background: #fff;
-      border-radius: 0.75rem;
-      box-shadow: 0 1px 3px rgb(20 40 80 / 10%);
+      border-radius: 0.9rem;
+      box-shadow:
+        0 2px 10px rgb(20 40 80 / 8%),
+        0 0 1px rgb(20 40 80 / 12%);
       padding: 1.25rem;
       color: #1b2a41;
     }
@@ -234,6 +236,7 @@ const LABEL: Record<TrainStatus, string> = {
     .related li {
       display: flex;
       align-items: center;
+      flex-wrap: wrap;
       gap: 0.75rem;
       padding: 0.65rem 0;
       border-top: 1px solid #edf0f5;
@@ -242,6 +245,7 @@ const LABEL: Record<TrainStatus, string> = {
       all: unset;
       cursor: pointer;
       font-weight: 500;
+      white-space: nowrap;
     }
     .related button:hover {
       text-decoration: underline;
@@ -249,7 +253,8 @@ const LABEL: Record<TrainStatus, string> = {
     .date {
       margin-inline-start: auto;
       color: #4b5b73;
-      font-size: 0.85rem;
+      font-size: 0.8rem;
+      white-space: nowrap;
     }
     button:focus-visible,
     a:focus-visible {

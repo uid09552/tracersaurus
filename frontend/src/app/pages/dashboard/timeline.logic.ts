@@ -60,6 +60,8 @@ export interface Bar {
   stage: string;
   kind: 'actual' | 'planned';
   week: number;
+  /** The date the bar stands for: the actual one, else the planned one. */
+  date: string;
   /** The text alternative, with the stage named: `qa: planned 2026-12-20, actual 2026-12-22`. */
   text: string;
 }
@@ -82,6 +84,7 @@ export function barsOf(stages: StageLike[], selected: string[], weeks: Week[]): 
       stage: name,
       kind: status.actualAt ? 'actual' : 'planned',
       week,
+      date,
       text: `${name}: ${stageCell(status).lines.join(', ')}`,
     });
   }

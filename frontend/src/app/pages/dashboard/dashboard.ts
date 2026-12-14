@@ -375,8 +375,10 @@ type Failure = { title: string; traceId?: string };
     }
     .toolbar > * {
       background: #fff;
-      border-radius: 0.6rem;
-      box-shadow: 0 1px 3px rgb(20 40 80 / 10%);
+      border-radius: 0.7rem;
+      box-shadow:
+        0 2px 10px rgb(20 40 80 / 8%),
+        0 0 1px rgb(20 40 80 / 12%);
     }
     .toolbar > .grow {
       flex: 1;
@@ -450,8 +452,10 @@ type Failure = { title: string; traceId?: string };
     }
     .card {
       background: #fff;
-      border-radius: 0.75rem;
-      box-shadow: 0 1px 3px rgb(20 40 80 / 10%);
+      border-radius: 0.9rem;
+      box-shadow:
+        0 2px 10px rgb(20 40 80 / 8%),
+        0 0 1px rgb(20 40 80 / 12%);
       padding: 1.25rem;
     }
     .details {

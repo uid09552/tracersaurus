@@ -521,6 +521,16 @@ const SBOM_ID = '00000000-0000-4000-8000-000000007001';
 const menu = (page: Page) => page.locator('[data-testid="context-menu"]');
 const menuItems = (page: Page) => menu(page).getByRole('menuitem');
 
+test.describe('stage bar dates (REQ-DSH-033)', () => {
+  test('REQ-DSH-033: a stage bar shows its date', async ({ page }) => {
+    await open(page, user, dashboard(TRAIN));
+    await expect(bar(page, 'orders', 'dev').locator('[data-testid="bar-date"]')).toHaveText(
+      '12-02',
+    );
+    await expect(bar(page, 'cart', 'prod').locator('[data-testid="bar-date"]')).toHaveText('12-28');
+  });
+});
+
 test.describe('details: SBOM summary (REQ-DSH-028)', () => {
   test('REQ-DSH-028: the details panel summarises the current SBOM', async ({ page }) => {
     await open(page, user, dashboard(TRAIN), {
