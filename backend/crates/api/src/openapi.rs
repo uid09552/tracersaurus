@@ -10,6 +10,7 @@ use crate::{
     auth::{Me, TenantView},
     dependencies::{DependencyCreate, DependencyPage, DependencyView, TargetView},
     dependency_graph::{DependencyGraphView, GraphEdgeView, GraphNodeView},
+    packages::{PackagePage, PackageResponse, TagKeyPage, TagKeyUsageResponse},
     projects::{
         Actor, Audit, LabelPage, LabelUsageView, ProjectCreate, ProjectPage, ProjectUpdate,
         ProjectView,
@@ -74,7 +75,10 @@ use crate::{
         crate::dependencies::list_dependencies,
         crate::dependencies::add_dependency,
         crate::dependencies::remove_dependency,
-        crate::dependency_graph::get_dependency_graph
+        crate::dependency_graph::get_dependency_graph,
+        crate::packages::search_packages,
+        crate::packages::get_package,
+        crate::packages::list_tag_keys
     ),
     components(schemas(
         Me,
@@ -136,7 +140,11 @@ use crate::{
         TargetView,
         DependencyGraphView,
         GraphNodeView,
-        GraphEdgeView
+        GraphEdgeView,
+        PackageResponse,
+        PackagePage,
+        TagKeyPage,
+        TagKeyUsageResponse
     ))
 )]
 struct ApiDoc;

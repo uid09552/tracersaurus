@@ -13,23 +13,23 @@ use axum::{Router, extract::connect_info::IntoMakeServiceWithConnectInfo};
 use tokio::{net::TcpListener, signal, sync::oneshot};
 use tracersaurus_api::{
     Limits, Metrics, Secured, TrainApi, api_key_routes, dependency_graph_routes, dependency_routes,
-    metrics_router, project_routes, router_dev_mode, router_observed, schedule_routes,
-    service_routes, stage_event_routes, stage_routes, stage_rule_routes, staging_routes,
-    train_routes, v1, version_routes,
+    metrics_router, package_routes, project_routes, router_dev_mode, router_observed,
+    schedule_routes, service_routes, stage_event_routes, stage_routes, stage_rule_routes,
+    staging_routes, train_routes, v1, version_routes,
 };
 
 use tracersaurus_application::{
     api_keys::ApiKeys, dependencies::Dependencies, dependency_graph::DependencyGraphs,
-    packages::Packages, projects::Projects, schedule::Schedule, services::Services,
-    stage_events::StageEvents, stage_rules::StageRules, stages::Stages,
+    package_search::PackageSearch, packages::Packages, projects::Projects, schedule::Schedule,
+    services::Services, stage_events::StageEvents, stage_rules::StageRules, stages::Stages,
     staging_board::StagingBoard, trains::Trains, versions::Versions,
 };
 use tracersaurus_domain::Role;
 use tracersaurus_infrastructure::{
     OsKeyGenerator, PgApiKeyRepository, PgDependencyRepository, PgGraphRepository,
-    PgPackageRepository, PgProjectRepository, PgScheduleRepository, PgServiceRepository,
-    PgStageEventRepository, PgStageRepository, PgStageRuleRepository, PgStagingBoardRepository,
-    PgTrainRepository, PgVersionRepository, SystemClock, TracingAuditLog,
+    PgPackageRepository, PgPackageSearchRepository, PgProjectRepository, PgScheduleRepository,
+    PgServiceRepository, PgStageEventRepository, PgStageRepository, PgStageRuleRepository,
+    PgStagingBoardRepository, PgTrainRepository, PgVersionRepository, SystemClock, TracingAuditLog,
 };
 
 use crate::{auth, config::Config, database, devmode};
@@ -136,6 +136,9 @@ pub async fn serve(config: Config, dev: Option<Role>) -> anyhow::Result<()> {
                 Arc::new(PgStageRuleRepository::new(pool.clone())),
                 Arc::new(TracingAuditLog),
             ))))
+            .merge(package_routes(Arc::new(PackageSearch::new(Arc::new(
+                PgPackageSearchRepository::new(pool.clone()),
+            )))))
             .merge(dependency_graph_routes(Arc::new(DependencyGraphs::new(
                 Arc::new(PgGraphRepository::new(pool.clone())),
             ))))
