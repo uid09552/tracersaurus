@@ -8,6 +8,7 @@ pub mod api_keys;
 pub mod auth;
 pub mod dependencies;
 pub mod dependency_graph;
+pub mod package_search;
 pub mod packages;
 pub mod ports;
 pub mod projects;
@@ -26,6 +27,8 @@ pub mod versions;
 mod api_keys_tests;
 #[cfg(test)]
 mod dependencies_tests;
+#[cfg(test)]
+mod package_search_tests;
 #[cfg(test)]
 mod packages_tests;
 #[cfg(test)]
