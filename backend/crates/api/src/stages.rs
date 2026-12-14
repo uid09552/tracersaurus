@@ -103,7 +103,7 @@ pub(crate) struct StageList {
     items: Vec<StageView>,
 }
 
-fn view(stage: &StageItem) -> StageView {
+pub(crate) fn view(stage: &StageItem) -> StageView {
     StageView {
         id: stage.id.clone(),
         project_id: stage.project_id.clone(),

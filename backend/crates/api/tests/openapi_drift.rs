@@ -29,7 +29,6 @@ const NOT_DOCUMENTED_YET: &[&str] = &[
     "getPackage",
     "getSbom",
     "getSchedule",
-    "getStagingBoard",
     "listDependencies",
     "listPackageDependents",
     "listSboms",

@@ -24,6 +24,10 @@ use crate::stages::{
     StageChange, StageError, StageItem, StageRepository, check_create, check_reorder, check_update,
     in_order,
 };
+use crate::staging_board::{
+    BoardData, BoardError, BoardEvent, BoardQuery, BoardService, BoardVersion,
+    StagingBoardRepository,
+};
 use crate::trains::{
     MemberOutcome, MilestoneItem, MilestoneRecord, TimelineQuery, TimelineRow, TrainChange,
     TrainError, TrainItem, TrainLookup, TrainQuery, TrainRecord, TrainRepository, TrainSort,
@@ -1662,5 +1666,75 @@ impl KeyGenerator for SequentialKeys {
             .to_ascii_lowercase();
         let secret = tracersaurus_domain::base32(&[(*counter % 251) as u8 + 1; 32]);
         Ok((id, secret))
+    }
+}
+
+impl StagingBoardRepository for InMemoryProjects {
+    fn page<'a>(
+        &'a self,
+        tenant: &'a TenantId,
+        project_id: &'a str,
+        query: &'a BoardQuery,
+    ) -> Fut<'a, Result<BoardData, BoardError>> {
+        Box::pin(async move {
+            if !self.has_project(tenant, project_id) {
+                return Err(BoardError::NotFound);
+            }
+            let mut services: Vec<ServiceItem> = lock(&self.services)
+                .iter()
+                .filter(|(t, s)| t == tenant.as_str() && s.project_id == project_id && !s.archived)
+                .map(|(_, s)| s.clone())
+                .collect();
+            services.sort_by(|a, b| (&a.name, &a.id).cmp(&(&b.name, &b.id)));
+            let services: Vec<BoardService> = services
+                .into_iter()
+                .filter(|s| {
+                    query
+                        .after
+                        .as_ref()
+                        .is_none_or(|(name, id)| (&s.name, &s.id) > (name, id))
+                })
+                .take(query.limit as usize + 1)
+                .map(|s| BoardService {
+                    rules: lock(&self.rules)
+                        .get(&s.id)
+                        .map(|(_, rules)| rules.clone())
+                        .unwrap_or_default(),
+                    id: s.id,
+                    name: s.name,
+                })
+                .collect();
+            let page: Vec<&str> = services
+                .iter()
+                .take(query.limit as usize)
+                .map(|s| s.id.as_str())
+                .collect();
+            let versions: Vec<VersionItem> = lock(&self.versions)
+                .iter()
+                .filter(|(t, v)| {
+                    t == tenant.as_str()
+                        && page.contains(&v.service_id.as_str())
+                        && (query.include_archived || !v.archived)
+                })
+                .map(|(_, v)| v.clone())
+                .collect();
+            let versions = versions
+                .into_iter()
+                .map(|v| BoardVersion {
+                    events: self
+                        .events_of(tenant.as_str(), &v.id)
+                        .iter()
+                        .map(|e| BoardEvent {
+                            stage_id: e.stage_id.clone(),
+                            facts: e.facts(),
+                        })
+                        .collect(),
+                    id: v.id,
+                    service_id: v.service_id,
+                    version: v.version,
+                })
+                .collect();
+            Ok(BoardData { services, versions })
+        })
     }
 }
