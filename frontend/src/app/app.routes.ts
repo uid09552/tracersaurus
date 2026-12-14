@@ -19,6 +19,10 @@ export const routes: Routes = [
     loadComponent: () => import('./pages/settings/service-detail').then((m) => m.ServiceDetail),
     title: 'Service',
   },
+  {
+    path: 'projects/:projectId',
+    loadChildren: () => import('./pages/versions/versions.routes').then((m) => m.routes),
+  },
   { path: 'releases', component: Page, title: 'Releases' },
   { path: 'services', component: Page, title: 'Services' },
   { path: 'profile', component: Page, title: 'User Profile' },
