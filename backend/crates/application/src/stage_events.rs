@@ -66,7 +66,7 @@ pub struct StageEventItem {
 }
 
 impl StageEventItem {
-    fn facts(&self) -> EventFacts {
+    pub(crate) fn facts(&self) -> EventFacts {
         EventFacts {
             kind: self.kind,
             planned_date: self.planned_date.clone(),

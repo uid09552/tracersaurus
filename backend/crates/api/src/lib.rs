@@ -20,6 +20,7 @@ mod stack;
 mod stage_events;
 mod stage_rules;
 mod stages;
+mod staging;
 mod trains;
 mod versions;
 
@@ -49,6 +50,7 @@ pub use stack::{Identity, TraceId};
 pub use stage_events::routes as stage_event_routes;
 pub use stage_rules::routes as stage_rule_routes;
 pub use stages::routes as stage_routes;
+pub use staging::routes as staging_routes;
 pub use trains::{TrainApi, routes as train_routes};
 pub use versions::routes as version_routes;
 
