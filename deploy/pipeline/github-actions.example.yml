@@ -1,0 +1,27 @@
+# Example: record a release in Tracersaurus after a deployment job.
+# Copy the job into your own workflow. Not a workflow of this repository.
+#
+# Needs two things in your repository settings:
+#   secrets.TRACERSAURUS_API_KEY   an API key of a user (Settings page, role user)
+#   vars.TRACERSAURUS_URL          for example https://tracersaurus.example.com
+name: record-release-example
+on:
+  workflow_dispatch:
+    inputs:
+      version: { description: Version to record, required: true }
+
+jobs:
+  record-release:
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - uses: actions/checkout@v4 # for deploy/pipeline/record-release.sh; or copy the script
+      - name: Record the release
+        env:
+          TRACERSAURUS_URL: ${{ vars.TRACERSAURUS_URL }}
+          TRACERSAURUS_API_KEY: ${{ secrets.TRACERSAURUS_API_KEY }}
+          SERVICE_ID: ${{ vars.TRACERSAURUS_SERVICE_ID }}
+          STAGE_ID: ${{ vars.TRACERSAURUS_STAGE_ID }}
+          VERSION: ${{ inputs.version }}
+          TAGS_JSON: '{"commit":"${{ github.sha }}","pipeline":"${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"}'
+        run: deploy/pipeline/record-release.sh
