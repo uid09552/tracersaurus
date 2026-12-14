@@ -3,98 +3,107 @@ import { expect, test, type Page } from '@playwright/test';
 import { mockBackend, type Scenario } from './mock-backend';
 import {
   PKG_LODASH,
+  PROJECT_ID,
+  TRAIN,
+  TRAIN_EMPTY,
+  TRAIN_NOV,
+  TRAIN_OTHER_TENANT,
   V_IAM,
+  V_ORDERS,
   V_PAYMENTS,
   mockDashboard,
   packageDep,
   serviceDep,
-  TRAIN,
-  TRAIN_EMPTY,
-  TRAIN_OTHER_TENANT,
-  V_ORDERS,
+  stageOf,
+  versionOf,
+  type DashboardOptions,
 } from './mock-dashboard';
 
-/** The dashboards of docs/requirements/dashboard.md (REQ-DSH-001 to 008). */
+/** The dashboards of docs/requirements/dashboard.md (REQ-DSH-001 to 027). */
 
-const PROJECT = '00000000-0000-4000-8000-000000000001';
 const user: Scenario = { roles: ['user'], projects: [{ name: 'shop', labels: [] }] };
 const viewer: Scenario = { roles: ['viewer'], projects: [{ name: 'shop', labels: [] }] };
 
 const dashboard = (train: string, extra = '') =>
-  `/?project=${PROJECT}&train=${train}${extra ? `&${extra}` : ''}`;
+  `/?project=${PROJECT_ID}&train=${train}${extra ? `&${extra}` : ''}`;
 const byId = (page: Page, id: string) => page.locator(`[data-testid="${id}"]`);
 const row = (page: Page, service: string) =>
   page.locator(`[data-testid="dashboard-row"][data-service="${service}"]`);
-const cell = (page: Page, service: string, stage: string) =>
-  row(page, service).locator(`[data-stage="${stage}"]`);
+const bar = (page: Page, service: string, stage: string) =>
+  row(page, service).locator(`[data-testid="stage-bar"][data-stage="${stage}"]`);
+const header = (page: Page, el: string) =>
+  byId(page, el).evaluate((e) => (e as unknown as { header: string }).header);
 
-async function open(page: Page, scenario: Scenario, path: string) {
+async function open(page: Page, scenario: Scenario, path: string, options: DashboardOptions = {}) {
   await mockBackend(page, scenario);
-  await mockDashboard(page);
+  const mock = await mockDashboard(page, options);
   await page.goto(path);
+  return mock;
 }
+
+const payments = { id: V_PAYMENTS, name: 'payments', version: '3.8.1' };
+const iam = { id: V_IAM, name: 'iam', version: '1.0.0' };
+const orders = { id: V_ORDERS, name: 'orders', version: '2.16.0' };
+const lodash = { id: PKG_LODASH, name: 'lodash', version: '4.17.21' };
+
+const versions = {
+  [V_PAYMENTS]: versionOf(V_PAYMENTS, 'payments', '3.8.1', [
+    stageOf('dev', { state: 'released', actualAt: '2026-12-04T09:00:00Z' }),
+  ]),
+  [V_IAM]: versionOf(V_IAM, 'iam', '1.0.0', []),
+};
 
 test.describe('main dashboard', () => {
   test('REQ-DSH-001: each service version is in its stage bars', async ({ page }) => {
     await open(page, user, dashboard(TRAIN));
 
     await expect(row(page, 'orders').locator('[data-testid="row-version"]')).toHaveText('2.16.0');
-    await expect(cell(page, 'orders', 'dev')).toHaveAttribute('data-kind', 'actual');
-    await expect(cell(page, 'orders', 'qa')).toHaveAttribute('data-kind', 'actual');
-    await expect(cell(page, 'cart', 'prod')).toHaveAttribute('data-kind', 'planned');
-    await expect(cell(page, 'cart', 'prod')).toContainText('planned 2026-12-28');
+    await expect(bar(page, 'orders', 'dev')).toHaveAttribute('data-kind', 'actual');
+    await expect(bar(page, 'orders', 'qa')).toHaveAttribute('data-kind', 'actual');
+    await expect(bar(page, 'cart', 'prod')).toHaveAttribute('data-kind', 'planned');
+    await expect(bar(page, 'cart', 'prod')).toContainText('planned 2026-12-28');
   });
 
   test('REQ-DSH-002: only the selected stages are in the timeline', async ({ page }) => {
     await open(page, user, dashboard(TRAIN, 'stages=prod'));
 
-    await expect(page.locator('th[data-stage]')).toHaveCount(1);
-    await expect(page.locator('th[data-stage="prod"]')).toBeVisible();
-    await expect(page.locator('th[data-stage="dev"]')).toHaveCount(0);
+    await expect(byId(page, 'stage-band')).toHaveCount(1);
+    await expect(byId(page, 'stage-band')).toHaveAttribute('data-stage', 'prod');
+    await expect(byId(page, 'stage-bar').first()).toHaveAttribute('data-stage', 'prod');
+    await expect(page.locator('[data-testid="stage-bar"][data-stage="dev"]')).toHaveCount(0);
     await expect(page).toHaveURL(/[?&]stages=prod(&|$)/);
   });
 
   test('REQ-DSH-003: planned and actual dates are shown separately, each with its stage', async ({
     page,
   }) => {
-    await mockBackend(page, user);
-    await mockDashboard(page, {
+    await open(page, user, dashboard(TRAIN), {
       members: {
         [TRAIN]: [
-          {
-            id: V_ORDERS,
-            serviceId: 'svc-orders',
-            serviceName: 'orders',
-            projectId: PROJECT,
-            version: '2.16.0',
-            tags: {},
-            stages: [
-              {
-                stageId: 'qa',
-                stageName: 'qa',
-                requirement: 'optional',
-                state: 'released',
-                plannedDate: '2026-12-20',
-                actualAt: '2026-12-22T10:00:00Z',
-              },
-            ],
-            archived: false,
-            audit: {},
-          },
+          versionOf(V_ORDERS, 'orders', '2.16.0', [
+            stageOf('qa', {
+              state: 'released',
+              plannedDate: '2026-12-20',
+              actualAt: '2026-12-22T10:00:00Z',
+            }),
+          ]),
         ],
       },
     });
-    await page.goto(dashboard(TRAIN));
+    await page.locator('summary').click();
 
-    const qa = cell(page, 'orders', 'qa');
+    const qa = page.locator('[data-testid="dates-row"][data-service="orders"] td[data-stage="qa"]');
     await expect(qa).toContainText('planned 2026-12-20');
     await expect(qa).toContainText('actual 2026-12-22');
     // No date outside a stage column: the name and version cells never show a date.
     await expect(
-      page.locator('[data-testid="dashboard-row"] td:not([data-stage])').filter({
-        hasText: /planned|actual/,
-      }),
+      page
+        .locator('[data-testid="dates-row"] td:not([data-stage])')
+        .filter({ hasText: /planned|actual/ }),
     ).toHaveCount(0);
+    await expect(bar(page, 'orders', 'qa')).toContainText(
+      'qa: planned 2026-12-20, actual 2026-12-22',
+    );
   });
 
   test('REQ-DSH-004: selecting a row opens its details and puts the version in the URL', async ({
@@ -114,6 +123,7 @@ test.describe('main dashboard', () => {
     await open(page, viewer, dashboard(TRAIN));
     await expect(row(page, 'orders')).toBeVisible();
     await expect(byId(page, 'new-release')).toHaveCount(0);
+    await expect(byId(page, 'new-train')).toHaveCount(0);
 
     await open(page, user, dashboard(TRAIN));
     await expect(byId(page, 'new-release')).toHaveCount(1);
@@ -123,142 +133,385 @@ test.describe('main dashboard', () => {
     await open(page, user, dashboard(TRAIN_EMPTY));
 
     await expect(byId(page, 'empty-state')).toBeVisible();
-    // ix-empty-state takes its text as a property, not an attribute.
     await expect
-      .poll(() =>
-        byId(page, 'empty-state').evaluate((el) => (el as unknown as { header: string }).header),
-      )
+      .poll(() => header(page, 'empty-state'))
       .toBe('No services in this release train yet');
   });
 
   test('REQ-DSH-007: a failed load shows the trace ID', async ({ page }) => {
-    await mockBackend(page, user);
-    await mockDashboard(page, { failing: { trainId: TRAIN, status: 500, traceId: 'abc123' } });
-    await page.goto(dashboard(TRAIN));
+    await open(page, user, dashboard(TRAIN), {
+      failing: { trainId: TRAIN, status: 500, traceId: 'abc123' },
+    });
 
     await expect(byId(page, 'error-trace-id')).toContainText('abc123');
-    await expect(byId(page, 'dashboard-table')).toHaveCount(0);
+    await expect(byId(page, 'release-grid')).toHaveCount(0);
   });
 
   test("REQ-DSH-008: another tenant's train shows no release data", async ({ page }) => {
     await open(page, user, dashboard(TRAIN_OTHER_TENANT));
 
     await expect(byId(page, 'error-state')).toBeVisible();
-    await expect(byId(page, 'dashboard-table')).toHaveCount(0);
+    await expect(byId(page, 'release-grid')).toHaveCount(0);
     await expect(page.getByText('orders')).toHaveCount(0);
   });
 
   test('the dashboard passes the WCAG 2.2 AA axe check (DESIGN.md)', async ({ page }) => {
-    await open(page, user, dashboard(TRAIN));
-    await expect(byId(page, 'dashboard-table')).toBeVisible();
+    await open(page, user, dashboard(TRAIN, `version=${V_ORDERS}`), {
+      dependencies: { [V_ORDERS]: [serviceDep(V_ORDERS, payments, 'manual', false)] },
+      versions,
+    });
+    await expect(byId(page, 'release-grid')).toBeVisible();
+    await expect(byId(page, 'graph')).toHaveAttribute('data-nodes', /orders/);
 
     const result = await new AxeBuilder({ page })
       .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
       .analyze();
     expect(result.violations.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
   });
+});
 
-  test.describe('dependency tree', () => {
-    const payments = { id: V_PAYMENTS, name: 'payments', version: '3.8.1' };
-    const iam = { id: V_IAM, name: 'iam', version: '1.0.0' };
-    const orders = { id: V_ORDERS, name: 'orders', version: '2.16.0' };
-    const lodash = { id: PKG_LODASH, name: 'lodash', version: '4.17.21' };
-    const node = (page: Page, label: string) =>
-      page.locator(`[data-testid="tree-node"][data-label="${label}"]`);
+test.describe('empty dashboard', () => {
+  test('REQ-DSH-013: a user without projects can create one', async ({ page }) => {
+    await open(page, { roles: ['user'], projects: [] }, '/');
 
-    async function openTree(page: Page, options: Parameters<typeof mockDashboard>[1]) {
-      await mockBackend(page, user);
-      await mockDashboard(page, options);
-      await page.goto(dashboard(TRAIN));
-      await row(page, 'orders').locator('[data-testid="row-select"]').click();
-    }
+    await expect.poll(() => header(page, 'empty-state')).toBe('No projects yet');
+    await byId(page, 'empty-state').getByRole('button', { name: 'New project' }).click();
 
-    test('REQ-DSH-009: the selected version is the root, its direct dependencies the children', async ({
-      page,
-    }) => {
-      await openTree(page, {
-        dependencies: {
-          [V_ORDERS]: [
-            serviceDep(V_ORDERS, payments, 'manual', true),
-            packageDep(V_ORDERS, lodash, 'sbom', false),
-          ],
-        },
-      });
+    await expect(page).toHaveURL(/\/projects\?new=1/);
+    await expect(byId(page, 'project-dialog')).toBeVisible();
+  });
 
-      await expect(node(page, 'orders 2.16.0')).toHaveAttribute('data-depth', '0');
-      await expect(node(page, 'payments 3.8.1')).toHaveAttribute('data-depth', '1');
-      await expect(node(page, 'lodash 4.17.21')).toHaveAttribute('data-depth', '1');
-      await expect(node(page, 'payments 3.8.1').locator('[data-testid="tree-origin"]')).toHaveText(
-        'manual',
-      );
-      await expect(node(page, 'lodash 4.17.21').locator('[data-testid="tree-origin"]')).toHaveText(
-        'sbom',
-      );
+  test('REQ-DSH-014: a user without trains can create one from the dashboard', async ({ page }) => {
+    const mock = await open(page, user, `/?project=${PROJECT_ID}`, { trains: [] });
+
+    await expect.poll(() => header(page, 'empty-state')).toBe('No release trains yet');
+    await byId(page, 'empty-state').getByRole('button', { name: 'New release train' }).click();
+    await page.locator('[data-testid="train-name"] input').fill('RTrain-2026.12');
+    await page.locator('[data-testid="train-start"] input').fill('2026-12-01');
+    await page.locator('[data-testid="train-end"] input').fill('2027-01-31');
+    await byId(page, 'save-train').click();
+
+    await expect(page).toHaveURL(/[?&]train=00000000-0000-4000-8000-0000000042/);
+    await expect(byId(page, 'overview-train')).toHaveText('RTrain-2026.12');
+    expect(mock.created).toEqual([
+      { name: 'RTrain-2026.12', body: { startDate: '2026-12-01', endDate: '2027-01-31' } },
+    ]);
+  });
+
+  test('REQ-DSH-015: a train without services offers to add some', async ({ page }) => {
+    await open(page, user, dashboard(TRAIN_EMPTY));
+
+    await byId(page, 'empty-state').getByRole('button', { name: 'Add service versions' }).click();
+
+    await expect(page).toHaveURL(new RegExp(`/projects/${PROJECT_ID}/trains/${TRAIN_EMPTY}`));
+  });
+
+  test('REQ-DSH-016: a viewer sees the empty states without actions', async ({ page }) => {
+    await open(page, viewer, `/?project=${PROJECT_ID}`, { trains: [] });
+
+    await expect.poll(() => header(page, 'empty-state')).toBe('No release trains yet');
+    await expect(byId(page, 'empty-state').getByRole('button')).toHaveCount(0);
+    await expect
+      .poll(() =>
+        byId(page, 'empty-state').evaluate(
+          (e) => (e as unknown as { description: string }).description,
+        ),
+      )
+      .toBe('Ask a user of your tenant to create one');
+  });
+});
+
+test.describe('release table tree and timeline', () => {
+  const tree: DashboardOptions = {
+    dependencies: {
+      [V_ORDERS]: [
+        serviceDep(V_ORDERS, payments, 'manual', true),
+        serviceDep(V_ORDERS, iam, 'manual', false),
+        packageDep(V_ORDERS, lodash, 'sbom', false),
+      ],
+    },
+    versions,
+  };
+  const toggle = (page: Page, service: string, depth = 0) =>
+    page
+      .locator(`[data-testid="dashboard-row"][data-service="${service}"][data-depth="${depth}"]`)
+      .locator('[data-testid="row-toggle"]');
+
+  test('REQ-DSH-017: the table is a tree of service versions and their dependencies', async ({
+    page,
+  }) => {
+    await open(page, user, dashboard(TRAIN), tree);
+
+    await expect(toggle(page, 'orders')).toHaveCount(1);
+    await expect(toggle(page, 'cart')).toHaveCount(0);
+    await toggle(page, 'orders').click();
+
+    await expect(row(page, 'payments')).toHaveAttribute('data-depth', '1');
+    await expect(row(page, 'iam')).toHaveAttribute('data-depth', '1');
+    await expect(row(page, 'payments').locator('[data-testid="row-version"]')).toHaveText('3.8.1');
+    await expect(row(page, 'lodash')).toHaveCount(0);
+  });
+
+  test('REQ-DSH-018: a dependency row shows its own stage bars', async ({ page }) => {
+    await open(page, user, dashboard(TRAIN), tree);
+    await toggle(page, 'orders').click();
+
+    await expect(bar(page, 'payments', 'dev')).toHaveAttribute('data-kind', 'actual');
+    await expect(bar(page, 'payments', 'dev')).toContainText('actual 2026-12-04');
+  });
+
+  test('REQ-DSH-019: selecting a dependency row shows its details', async ({ page }) => {
+    await open(page, user, dashboard(TRAIN), tree);
+    await toggle(page, 'orders').click();
+
+    await row(page, 'payments').locator('[data-testid="row-select"]').click();
+
+    await expect(byId(page, 'details')).toContainText('payments');
+    await expect(byId(page, 'details')).toContainText('3.8.1');
+    await expect(page).toHaveURL(new RegExp(`[?&]version=${V_PAYMENTS}(&|$)`));
+  });
+
+  test('REQ-DSH-020: a dependency already on the path is not expanded again', async ({ page }) => {
+    await open(page, user, dashboard(TRAIN), {
+      dependencies: {
+        [V_ORDERS]: [serviceDep(V_ORDERS, payments, 'manual', true)],
+        [V_PAYMENTS]: [serviceDep(V_PAYMENTS, orders, 'manual', true)],
+      },
+      versions,
+    });
+    await toggle(page, 'orders').click();
+    await toggle(page, 'payments', 1).click();
+
+    const again = page.locator(
+      '[data-testid="dashboard-row"][data-service="orders"][data-depth="2"]',
+    );
+    await expect(again).toContainText('already shown');
+    await expect(again.locator('[data-testid="row-toggle"]')).toHaveCount(0);
+  });
+
+  test('REQ-DSH-021: the timeline has a column per week, bands, bars, a today marker', async ({
+    page,
+  }) => {
+    await page.clock.setFixedTime(new Date('2026-12-14T09:00:00Z'));
+    await open(page, user, dashboard(TRAIN));
+
+    const weeks = page.locator('th.week');
+    await expect(weeks).toHaveCount(9);
+    await expect(weeks.first()).toContainText('W49');
+    await expect(weeks.last()).toContainText('W04');
+    await expect(byId(page, 'stage-band').first()).toBeVisible();
+    // 2026-12-28 is in the fifth week column (index 4).
+    await expect(
+      row(page, 'cart').locator('td.week').nth(4).locator('[data-stage="prod"]'),
+    ).toHaveCount(1);
+    await expect(
+      page.locator('th.week[data-week="2"]').locator('[data-testid="today-marker"]'),
+    ).toHaveCount(1);
+    await expect(byId(page, 'dates-table')).toHaveCount(1);
+  });
+});
+
+test.describe('overview', () => {
+  test('REQ-DSH-022: the overview shows how far the train is, stage by stage', async ({ page }) => {
+    await open(page, user, dashboard(TRAIN), {
+      members: {
+        [TRAIN]: [
+          versionOf(V_ORDERS, 'orders', '2.16.0', [
+            stageOf('dev', { state: 'released', actualAt: '2026-12-02T09:00:00Z' }),
+            stageOf('qa', { state: 'released', actualAt: '2026-12-09T09:00:00Z' }),
+            stageOf('prod', { plannedDate: '2026-12-29' }),
+          ]),
+        ],
+      },
     });
 
-    test('REQ-DSH-010: a node expands one level at a time', async ({ page }) => {
-      await openTree(page, {
-        dependencies: {
-          [V_ORDERS]: [
-            serviceDep(V_ORDERS, payments, 'manual', true),
-            packageDep(V_ORDERS, lodash, 'sbom', false),
-          ],
-          [V_PAYMENTS]: [serviceDep(V_PAYMENTS, iam, 'manual', false)],
-        },
-      });
-      await expect(node(page, 'iam 1.0.0')).toHaveCount(0);
-      await expect(node(page, 'lodash 4.17.21').locator('[data-testid="tree-toggle"]')).toHaveCount(
-        0,
-      );
+    await expect(byId(page, 'overview-train')).toHaveText('RTrain-2026.12');
+    const step = (stage: string) =>
+      page.locator(`[data-testid="progress-step"][data-stage="${stage}"]`);
+    await expect(step('dev')).toHaveAttribute('data-state', 'done');
+    await expect(step('qa')).toHaveAttribute('data-state', 'done');
+    await expect(step('prod')).toHaveAttribute('data-state', 'expected');
+    await expect(step('prod')).toContainText('Expected 2026-12-29');
+  });
 
-      await node(page, 'payments 3.8.1').locator('[data-testid="tree-toggle"]').click();
+  test('REQ-DSH-023: related releases list the other trains and select one', async ({ page }) => {
+    await open(page, user, dashboard(TRAIN));
 
-      await expect(node(page, 'iam 1.0.0')).toHaveAttribute('data-depth', '2');
-      // iam is directly below payments, before lodash.
-      const labels = await page
-        .locator('[data-testid="tree-node"]')
-        .evaluateAll((els) => els.map((el) => el.getAttribute('data-label')));
-      expect(labels).toEqual(['orders 2.16.0', 'payments 3.8.1', 'iam 1.0.0', 'lodash 4.17.21']);
-      await expect(node(page, 'iam 1.0.0').locator('[data-testid="tree-toggle"]')).toHaveCount(0);
+    const related = byId(page, 'related-train');
+    await expect(related).toHaveCount(3);
+    await expect(related.filter({ hasText: 'RTrain-2026.11' })).toContainText('2026-11-04');
+    await expect(related.filter({ hasText: 'RTrain-2026.10' })).toBeVisible();
+
+    await related.filter({ hasText: 'RTrain-2026.11' }).getByRole('button').click();
+
+    await expect(page).toHaveURL(new RegExp(`[?&]train=${TRAIN_NOV}(&|$)`));
+    await expect(byId(page, 'overview-train')).toHaveText('RTrain-2026.11');
+  });
+
+  test('REQ-DSH-024: a failed train list shows the trace ID and keeps the table', async ({
+    page,
+  }) => {
+    await open(page, user, dashboard(TRAIN), { failingTrains: { status: 500, traceId: 'abc123' } });
+
+    await expect(byId(page, 'overview-error-trace-id')).toContainText('abc123');
+    await expect(byId(page, 'release-grid')).toBeVisible();
+    await expect(row(page, 'orders')).toBeVisible();
+  });
+});
+
+test.describe('dependency graph', () => {
+  const deps: DashboardOptions = {
+    dependencies: {
+      [V_ORDERS]: [
+        serviceDep(V_ORDERS, payments, 'manual', true),
+        serviceDep(V_ORDERS, iam, 'manual', false),
+        packageDep(V_ORDERS, lodash, 'sbom', false),
+      ],
+      [V_PAYMENTS]: [serviceDep(V_PAYMENTS, iam, 'manual', false)],
+    },
+    versions,
+  };
+
+  test('REQ-DSH-025: the graph shows the selected version and its service dependencies', async ({
+    page,
+  }) => {
+    await open(page, user, dashboard(TRAIN), deps);
+    await row(page, 'orders').locator('[data-testid="row-select"]').click();
+
+    const graph = byId(page, 'graph');
+    await expect(graph).toHaveAttribute('data-nodes', 'iam 1.0.0|orders 2.16.0|payments 3.8.1');
+    await expect(graph).toHaveAttribute(
+      'data-edges',
+      'orders 2.16.0>iam 1.0.0|orders 2.16.0>payments 3.8.1|payments 3.8.1>iam 1.0.0',
+    );
+    await expect(graph).toHaveAttribute('data-selected', 'orders 2.16.0');
+    await expect(graph.locator('canvas').first()).toBeAttached();
+  });
+
+  test('REQ-DSH-026: the component view adds the packages', async ({ page }) => {
+    await open(page, user, dashboard(TRAIN), deps);
+    await row(page, 'orders').locator('[data-testid="row-select"]').click();
+    await expect(byId(page, 'graph')).toHaveAttribute('data-nodes', /orders/);
+    expect(await byId(page, 'graph').getAttribute('data-nodes')).not.toContain('lodash');
+
+    await byId(page, 'view-component').click();
+
+    await expect(byId(page, 'graph')).toHaveAttribute('data-nodes', /lodash 4\.17\.21/);
+  });
+
+  test('REQ-DSH-027: the graph code loads on demand, the tree is the text alternative', async ({
+    page,
+  }) => {
+    const withCytoscape: string[] = [];
+    page.on('response', (response) => {
+      if (response.request().resourceType() !== 'script') return;
+      void response
+        .text()
+        .then((text) => {
+          if (text.includes('node_modules/cytoscape/')) withCytoscape.push(response.url());
+        })
+        .catch(() => undefined);
+    });
+    await open(page, user, dashboard(TRAIN), deps);
+    await expect(row(page, 'orders')).toBeVisible();
+    await expect(byId(page, 'graph-hint')).toBeVisible();
+    expect(withCytoscape).toEqual([]);
+
+    await row(page, 'orders').locator('[data-testid="row-select"]').click();
+
+    await expect.poll(() => withCytoscape.length).toBeGreaterThan(0);
+    await expect(byId(page, 'dependency-tree')).toBeVisible();
+    await expect(byId(page, 'graph')).toHaveAttribute('role', 'img');
+  });
+});
+
+test.describe('dependency tree', () => {
+  const node = (page: Page, label: string) =>
+    page.locator(`[data-testid="tree-node"][data-label="${label}"]`);
+
+  async function openTree(page: Page, options: DashboardOptions) {
+    await open(page, user, dashboard(TRAIN), { versions, ...options });
+    await row(page, 'orders').locator('[data-testid="row-select"]').click();
+  }
+
+  test('REQ-DSH-009: the selected version is the root, its direct dependencies the children', async ({
+    page,
+  }) => {
+    await openTree(page, {
+      dependencies: {
+        [V_ORDERS]: [
+          serviceDep(V_ORDERS, payments, 'manual', true),
+          packageDep(V_ORDERS, lodash, 'sbom', false),
+        ],
+      },
     });
 
-    test('REQ-DSH-011: a cycle ends the tree', async ({ page }) => {
-      await openTree(page, {
-        dependencies: {
-          [V_ORDERS]: [serviceDep(V_ORDERS, payments, 'manual', true)],
-          [V_PAYMENTS]: [serviceDep(V_PAYMENTS, orders, 'manual', true)],
-        },
-      });
+    await expect(node(page, 'orders 2.16.0')).toHaveAttribute('data-depth', '0');
+    await expect(node(page, 'payments 3.8.1')).toHaveAttribute('data-depth', '1');
+    await expect(node(page, 'lodash 4.17.21')).toHaveAttribute('data-depth', '1');
+    await expect(node(page, 'payments 3.8.1').locator('[data-testid="tree-origin"]')).toHaveText(
+      'manual',
+    );
+    await expect(node(page, 'lodash 4.17.21').locator('[data-testid="tree-origin"]')).toHaveText(
+      'sbom',
+    );
+  });
 
-      await node(page, 'payments 3.8.1').locator('[data-testid="tree-toggle"]').click();
+  test('REQ-DSH-010: a node expands one level at a time', async ({ page }) => {
+    await openTree(page, {
+      dependencies: {
+        [V_ORDERS]: [
+          serviceDep(V_ORDERS, payments, 'manual', true),
+          packageDep(V_ORDERS, lodash, 'sbom', false),
+        ],
+        [V_PAYMENTS]: [serviceDep(V_PAYMENTS, iam, 'manual', false)],
+      },
+    });
+    await expect(node(page, 'iam 1.0.0')).toHaveCount(0);
+    await expect(node(page, 'lodash 4.17.21').locator('[data-testid="tree-toggle"]')).toHaveCount(
+      0,
+    );
 
-      const again = page.locator('[data-testid="tree-node"][data-depth="2"]');
-      await expect(again).toHaveAttribute('data-label', 'orders 2.16.0');
-      await expect(again).toHaveAttribute('data-cycle', 'true');
-      await expect(again).toContainText('already shown');
-      await expect(again.locator('[data-testid="tree-toggle"]')).toHaveCount(0);
+    await node(page, 'payments 3.8.1').locator('[data-testid="tree-toggle"]').click();
+
+    await expect(node(page, 'iam 1.0.0')).toHaveAttribute('data-depth', '2');
+    const labels = await page
+      .locator('[data-testid="tree-node"]')
+      .evaluateAll((els) => els.map((el) => el.getAttribute('data-label')));
+    expect(labels).toEqual(['orders 2.16.0', 'payments 3.8.1', 'iam 1.0.0', 'lodash 4.17.21']);
+    await expect(node(page, 'iam 1.0.0').locator('[data-testid="tree-toggle"]')).toHaveCount(0);
+  });
+
+  test('REQ-DSH-011: a cycle ends the tree', async ({ page }) => {
+    await openTree(page, {
+      dependencies: {
+        [V_ORDERS]: [serviceDep(V_ORDERS, payments, 'manual', true)],
+        [V_PAYMENTS]: [serviceDep(V_PAYMENTS, orders, 'manual', true)],
+      },
     });
 
-    test('REQ-DSH-012: no selection, no dependencies and a failure have their own states', async ({
-      page,
-    }) => {
-      await mockBackend(page, user);
-      await mockDashboard(page, {
-        failingDependencies: { versionId: V_ORDERS, status: 500, traceId: 'abc123' },
-      });
-      await page.goto(dashboard(TRAIN));
-      await expect(byId(page, 'tree-hint')).toHaveText('Select a service to see its dependencies');
+    await node(page, 'payments 3.8.1').locator('[data-testid="tree-toggle"]').click();
 
-      await row(page, 'cart').locator('[data-testid="row-select"]').click();
-      await expect(byId(page, 'tree-empty')).toBeVisible();
-      await expect
-        .poll(() =>
-          byId(page, 'tree-empty').evaluate((el) => (el as unknown as { header: string }).header),
-        )
-        .toBe('No dependencies');
+    const again = page.locator('[data-testid="tree-node"][data-depth="2"]');
+    await expect(again).toHaveAttribute('data-label', 'orders 2.16.0');
+    await expect(again).toHaveAttribute('data-cycle', 'true');
+    await expect(again).toContainText('already shown');
+    await expect(again.locator('[data-testid="tree-toggle"]')).toHaveCount(0);
+  });
 
-      await row(page, 'orders').locator('[data-testid="row-select"]').click();
-      await expect(byId(page, 'tree-error-trace-id')).toContainText('abc123');
+  test('REQ-DSH-012: no selection, no dependencies and a failure have their own states', async ({
+    page,
+  }) => {
+    await open(page, user, dashboard(TRAIN), {
+      failingDependencies: { versionId: V_ORDERS, status: 500, traceId: 'abc123' },
     });
+    await expect(byId(page, 'tree-hint')).toHaveText('Select a service to see its dependencies');
+
+    await row(page, 'cart').locator('[data-testid="row-select"]').click();
+    await expect(byId(page, 'tree-empty')).toBeVisible();
+    await expect.poll(() => header(page, 'tree-empty')).toBe('No dependencies');
+
+    await row(page, 'orders').locator('[data-testid="row-select"]').click();
+    await expect(byId(page, 'tree-error-trace-id')).toContainText('abc123');
   });
 });

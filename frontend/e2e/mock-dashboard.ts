@@ -5,6 +5,9 @@ import type { Page } from '@playwright/test';
 export const TRAIN = '00000000-0000-4000-8000-000000004101';
 export const TRAIN_EMPTY = '00000000-0000-4000-8000-000000004102';
 export const TRAIN_OTHER_TENANT = '00000000-0000-4000-8000-000000004999';
+export const TRAIN_NOV = '00000000-0000-4000-8000-000000004103';
+export const TRAIN_OCT = '00000000-0000-4000-8000-000000004104';
+export const PROJECT_ID = '00000000-0000-4000-8000-000000000001';
 export const V_ORDERS = '00000000-0000-4000-8000-000000005001';
 export const V_CART = '00000000-0000-4000-8000-000000005002';
 export const V_PAYMENTS = '00000000-0000-4000-8000-000000005003';
@@ -35,7 +38,56 @@ export const TRAINS = [
     archived: false,
     audit,
   },
+  {
+    id: TRAIN_NOV,
+    projectId: '00000000-0000-4000-8000-000000000001',
+    name: 'RTrain-2026.11',
+    startDate: '2026-11-04',
+    endDate: '2026-12-01',
+    archived: false,
+    audit,
+  },
+  {
+    id: TRAIN_OCT,
+    projectId: '00000000-0000-4000-8000-000000000001',
+    name: 'RTrain-2026.10',
+    startDate: '2026-10-01',
+    endDate: '2026-11-03',
+    archived: false,
+    audit,
+  },
 ];
+
+/** A service version as `/trains/{id}/members` and `/service-versions/{id}` return it. */
+export function versionOf(
+  id: string,
+  serviceName: string,
+  version: string,
+  stages: object[] = [],
+  extra: object = {},
+) {
+  return {
+    id,
+    serviceId: `svc-${serviceName}`,
+    serviceName,
+    projectId: '00000000-0000-4000-8000-000000000001',
+    version,
+    tags: {},
+    stages,
+    archived: false,
+    audit,
+    ...extra,
+  };
+}
+
+/** One stage status of a service version. */
+export const stageOf = (stageName: string, extra: object = {}) => ({
+  stageId: `stage-${stageName}`,
+  stageName,
+  requirement: 'optional',
+  state: 'planned',
+  ...extra,
+});
 
 const stage = (stageName: string, extra: object) => ({
   stageId: `stage-${stageName}`,
@@ -76,6 +128,8 @@ export const MEMBERS: Record<string, unknown[]> = {
     },
   ],
   [TRAIN_EMPTY]: [],
+  [TRAIN_NOV]: [],
+  [TRAIN_OCT]: [],
 };
 
 const problem = (status: number, title: string, traceId: string) => ({
@@ -137,39 +191,89 @@ export interface DashboardOptions {
   dependencies?: Record<string, unknown[]>;
   /** Answer the dependencies of this service version with a problem response. */
   failingDependencies?: { versionId: string; status: number; traceId: string };
+  /** Service versions by ID, for `GET /service-versions/{id}` (dependency rows and details). */
+  versions?: Record<string, unknown>;
   /** Members per train ID. Default: `MEMBERS`. */
   members?: Record<string, unknown[]>;
+  /** The project's trains. Default: `TRAINS`. */
+  trains?: typeof TRAINS;
+  /** Answer the train list with a problem response. */
+  failingTrains?: { status: number; traceId: string };
   /** Answer the members of this train with a problem response. */
   failing?: { trainId: string; status: number; traceId: string };
 }
 
-/** Answers the train list and the members of a train. Unknown trains get 404 (another tenant's train is not found). */
-export async function mockDashboard(page: Page, options: DashboardOptions = {}): Promise<void> {
-  const members = options.members ?? MEMBERS;
+/** What the mock saw: the trains created through the dialog. */
+export interface DashboardMock {
+  created: { name: string; body: unknown }[];
+}
+
+/**
+ * Answers the train list (and creating a train), the members of a train, the
+ * dependencies of a version and a version. Unknown trains get 404 (another
+ * tenant's train is not found).
+ */
+export async function mockDashboard(
+  page: Page,
+  options: DashboardOptions = {},
+): Promise<DashboardMock> {
+  const members = { ...(options.members ?? MEMBERS) };
+  const trains = [...(options.trains ?? TRAINS)];
+  const mock: DashboardMock = { created: [] };
+  const fail = (status: number, traceId: string, route: { fulfill(o: object): Promise<void> }) => {
+    const p = problem(status, 'Request failed', traceId);
+    return route.fulfill({ status: p.status, contentType: p.contentType, json: p.json });
+  };
+
   await page.route(/\/api\/v1\/service-versions\/([^/]+)\/dependencies(\?.*)?$/, (route) => {
     const versionId =
       /\/service-versions\/([^/]+)\/dependencies/.exec(route.request().url())?.[1] ?? '';
     const failing = options.failingDependencies;
     if (failing && failing.versionId === versionId) {
-      const p = problem(failing.status, 'Request failed', failing.traceId);
-      return route.fulfill({ status: p.status, contentType: p.contentType, json: p.json });
+      return fail(failing.status, failing.traceId, route);
     }
     return route.fulfill({ json: { items: options.dependencies?.[versionId] ?? [] } });
   });
-  await page.route(/\/api\/v1\/projects\/[^/]+\/trains(\?.*)?$/, (route) =>
-    route.fulfill({ json: { items: TRAINS } }),
-  );
+  await page.route(/\/api\/v1\/service-versions\/([^/]+)(\?.*)?$/, (route) => {
+    const versionId = /\/service-versions\/([^/?]+)/.exec(route.request().url())?.[1] ?? '';
+    const found =
+      options.versions?.[versionId] ??
+      Object.values(members)
+        .flat()
+        .find((m) => (m as { id: string }).id === versionId);
+    return found ? route.fulfill({ json: found }) : fail(404, 'trace-mock', route);
+  });
+  await page.route(/\/api\/v1\/projects\/[^/]+\/trains(\?.*)?$/, (route) => {
+    if (options.failingTrains) {
+      return fail(options.failingTrains.status, options.failingTrains.traceId, route);
+    }
+    return route.fulfill({ json: { items: trains } });
+  });
+  await page.route(/\/api\/v1\/projects\/[^/]+\/trains\/[^/?]+$/, (route) => {
+    if (route.request().method() !== 'PUT') return route.fallback();
+    const name = decodeURIComponent(/\/trains\/([^/?]+)$/.exec(route.request().url())?.[1] ?? '');
+    const body = route.request().postDataJSON() as { startDate: string; endDate: string };
+    mock.created.push({ name, body });
+    const train = {
+      id: `00000000-0000-4000-8000-00000000${String(4200 + mock.created.length)}`,
+      projectId: PROJECT_ID,
+      name,
+      startDate: body.startDate,
+      endDate: body.endDate,
+      archived: false,
+      audit,
+    };
+    trains.push(train);
+    members[train.id] = [];
+    return route.fulfill({ status: 201, json: train });
+  });
   await page.route(/\/api\/v1\/trains\/([^/]+)\/members(\?.*)?$/, (route) => {
     const trainId = /\/trains\/([^/]+)\/members/.exec(route.request().url())?.[1] ?? '';
     if (options.failing && options.failing.trainId === trainId) {
-      const p = problem(options.failing.status, 'Request failed', options.failing.traceId);
-      return route.fulfill({ status: p.status, contentType: p.contentType, json: p.json });
+      return fail(options.failing.status, options.failing.traceId, route);
     }
     const items = members[trainId];
-    if (!items) {
-      const p = problem(404, 'Not found', 'trace-mock');
-      return route.fulfill({ status: p.status, contentType: p.contentType, json: p.json });
-    }
-    return route.fulfill({ json: { items } });
+    return items ? route.fulfill({ json: { items } }) : fail(404, 'trace-mock', route);
   });
+  return mock;
 }

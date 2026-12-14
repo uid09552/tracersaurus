@@ -1,6 +1,7 @@
 import {
   CUSTOM_ELEMENTS_SCHEMA,
   Component,
+  ElementRef,
   OnDestroy,
   OnInit,
   computed,
@@ -9,37 +10,46 @@ import {
 } from '@angular/core';
 import type { Subscription } from 'rxjs';
 import { ActivatedRoute, Params, Router } from '@angular/router';
-import { ApiError } from '../../api/api';
-import { MemberInfo, TRAINS_API, TrainInfo, provideTrainsApi } from '../../api/trains-api';
+import { ApiError, FieldProblem } from '../../api/api';
+import { DEPENDENCIES_API, VersionInfo, provideDependenciesApi } from '../../api/dependencies-api';
+import {
+  MemberInfo,
+  NewTrain,
+  TRAINS_API,
+  TrainInfo,
+  provideTrainsApi,
+} from '../../api/trains-api';
 import { SessionService } from '../../auth/session.service';
 import { ErrorState } from '../../states/error-state';
 import { ProjectsService } from '../../shell/projects.service';
+import { fieldErrors } from '../projects/projects.logic';
+import { checkTrain } from '../trains/trains.logic';
+import { pickId, selectedStages, stagesParam } from './dashboard.logic';
+import { DependencyGraph } from './dependency-graph';
 import { DependencyTree } from './dependency-tree';
-import { pickId, selectedStages, stageCell, stagesParam } from './dashboard.logic';
+import { progressOf, relatedTrains } from './overview.logic';
+import { ReleaseGrid } from './release-grid';
+import { windowOf } from './timeline.logic';
+import { TrainOverview } from './train-overview';
 
-interface Column {
-  stage: string;
-  kind: 'actual' | 'planned' | 'none';
-  lines: string[];
+interface Modal {
+  showModal(): Promise<void>;
+  dismissModal(): Promise<void>;
 }
 
-interface Row {
-  id: string;
-  service: string;
-  version: string;
-  columns: Column[];
-}
+type Failure = { title: string; traceId?: string };
 
 /**
- * The main dashboard (DSH): the service versions of one release train, each in
- * its stage bars, and the details of the selected version. The project, train,
+ * The main dashboard (DSH): the service versions of one release train and
+ * their dependencies on a week timeline, the details of the selected version,
+ * its dependency tree and graph, and the train's overview. The project, train,
  * stage selection and selected version are in the URL, so links can be shared.
  */
 @Component({
   selector: 'app-dashboard',
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
-  providers: [provideTrainsApi()],
-  imports: [DependencyTree, ErrorState],
+  providers: [provideTrainsApi(), provideDependenciesApi()],
+  imports: [DependencyGraph, DependencyTree, ErrorState, ReleaseGrid, TrainOverview],
   template: `
     <h1 class="ix-text-h1" data-testid="page-title">Dashboard</h1>
 
@@ -58,6 +68,8 @@ interface Row {
               <ix-select-item [value]="t.id">{{ t.name }}</ix-select-item>
             }
           </ix-select>
+        }
+        @if (stageNames().length > 0) {
           <fieldset class="stages">
             <legend>Stages</legend>
             @for (name of stageNames(); track name) {
@@ -70,87 +82,166 @@ interface Row {
             }
           </fieldset>
         }
+        @if (session.canWrite() && projectId()) {
+          <ix-button variant="secondary" data-testid="new-train" (click)="openCreate()"
+            >New release train</ix-button
+          >
+        }
         @if (session.canWrite() && trainId()) {
           <ix-button data-testid="new-release" (click)="newRelease()">New release</ix-button>
         }
       </div>
 
       @if (projectsLoaded() && projects.projects().length === 0) {
-        <ix-empty-state data-testid="empty-state" header="No projects yet"></ix-empty-state>
-      } @else if (trainsLoaded() && trains().length === 0) {
-        <ix-empty-state data-testid="empty-state" header="No release trains yet"></ix-empty-state>
-      } @else if (membersLoaded() && members().length === 0) {
         <ix-empty-state
           data-testid="empty-state"
-          header="No services in this release train yet"
+          header="No projects yet"
+          [description]="session.canWrite() ? undefined : askAUser"
+          [action]="session.canWrite() ? 'New project' : undefined"
+          (actionClick)="newProject()"
         ></ix-empty-state>
-      } @else if (members().length > 0) {
-        <div class="layout">
-          <table class="table" data-testid="dashboard-table">
-            <caption class="visually-hidden">
-              Service versions of the release train by stage
-            </caption>
-            <thead>
-              <tr>
-                <th scope="col">Service</th>
-                <th scope="col">Version</th>
-                @for (name of selected(); track name) {
-                  <th scope="col" [attr.data-stage]="name">{{ name }}</th>
-                }
-              </tr>
-            </thead>
-            <tbody>
-              @for (r of rows(); track r.id) {
-                <tr data-testid="dashboard-row" [attr.data-service]="r.service">
-                  <td>
-                    <button
-                      type="button"
-                      data-testid="row-select"
-                      [attr.aria-pressed]="r.id === versionId()"
-                      (click)="selectVersion(r.id)"
-                    >
-                      {{ r.service }}
-                    </button>
-                  </td>
-                  <td data-testid="row-version">{{ r.version }}</td>
-                  @for (c of r.columns; track c.stage) {
-                    <td [attr.data-stage]="c.stage" [attr.data-kind]="c.kind">
-                      @if (c.kind === 'none') {
-                        <span class="none" aria-label="no date">—</span>
-                      } @else {
-                        <span [attr.class]="'bar ' + c.kind">
-                          @for (line of c.lines; track line) {
-                            <span>{{ line }}</span>
-                          }
-                        </span>
-                      }
-                    </td>
-                  }
-                </tr>
-              }
-            </tbody>
-          </table>
+      } @else if (trainsLoaded() && !trainsError() && trains().length === 0 && !trainId()) {
+        <ix-empty-state
+          data-testid="empty-state"
+          header="No release trains yet"
+          [description]="session.canWrite() ? undefined : askAUser"
+          [action]="session.canWrite() ? 'New release train' : undefined"
+          (actionClick)="openCreate()"
+        ></ix-empty-state>
+      } @else {
+        @if (membersLoaded() && members().length === 0) {
+          <ix-empty-state
+            data-testid="empty-state"
+            header="No services in this release train yet"
+            [action]="session.canWrite() ? 'Add service versions' : undefined"
+            (actionClick)="newRelease()"
+          ></ix-empty-state>
+        }
 
-          @if (details(); as d) {
-            <aside class="details" data-testid="details" aria-label="Selected service version">
-              <h2 class="ix-text-h2">{{ d.serviceName }}</h2>
-              <p>Version {{ d.version }}</p>
-              <ul>
-                @for (s of d.stages; track s.stageId) {
-                  <li>
-                    <strong>{{ s.stageName }}</strong>
-                    @for (line of lines(s); track line) {
-                      <span> · {{ line }}</span>
+        @if (members().length > 0) {
+          <div class="row">
+            <div class="wide">
+              <app-release-grid
+                [members]="members()"
+                [stageNames]="stageNames()"
+                [selected]="selected()"
+                [trainStart]="window().start"
+                [trainEnd]="window().end"
+                [versionId]="versionId()"
+                (choose)="selectVersion($event)"
+              />
+            </div>
+            @if (detail(); as d) {
+              <aside class="card side" data-testid="details" aria-label="Selected service version">
+                <h2 class="ix-text-h2">
+                  {{ d.serviceName }} – {{ d.version }}
+                  @if (d.releasedAt) {
+                    <span class="pill" data-testid="details-released">Released</span>
+                  }
+                </h2>
+                @if (tagList(d).length > 0) {
+                  <p class="pills">
+                    @for (tag of tagList(d); track tag) {
+                      <span class="pill">{{ tag }}</span>
                     }
-                  </li>
+                  </p>
                 }
-              </ul>
-            </aside>
-          }
-        </div>
-        <app-dependency-tree [root]="treeRoot()" />
+                <h3 class="ix-text-h3">General information</h3>
+                <dl>
+                  <dt>Version</dt>
+                  <dd>{{ d.version }}</dd>
+                  <dt>Release train</dt>
+                  <dd>{{ trainName() ?? '—' }}</dd>
+                  <dt>Stages</dt>
+                  <dd>
+                    @for (s of d.stages; track s.stageId) {
+                      <span class="stage">{{ s.stageName }}{{ s.actualAt ? ' ✓' : '' }}</span>
+                    }
+                  </dd>
+                  <dt>Released on</dt>
+                  <dd [attr.title]="d.releasedAt ?? null">{{ when(d.releasedAt) }}</dd>
+                </dl>
+                <a
+                  data-testid="details-version-link"
+                  [href]="'/projects/' + d.projectId + '/versions/' + d.id"
+                  (click)="openVersion($event, d)"
+                  >View version{{ d.currentSbomId ? ' and SBOM' : '' }}</a
+                >
+              </aside>
+            }
+          </div>
+        }
+
+        @if (projectId() && (members().length > 0 || trainsError() || trains().length > 0)) {
+          <div class="row">
+            @if (members().length > 0) {
+              <div class="wide">
+                <app-dependency-graph [root]="treeRoot()" />
+                <app-dependency-tree [root]="treeRoot()" />
+              </div>
+            }
+            <div class="side">
+              <app-train-overview
+                [trainName]="trainName()"
+                [progress]="progress()"
+                [related]="related()"
+                [error]="trainsError()"
+                (choose)="chooseTrain($event)"
+              />
+            </div>
+          </div>
+        }
       }
     }
+
+    <ix-modal data-testid="train-dialog">
+      <ix-modal-header>New release train</ix-modal-header>
+      <ix-modal-content>
+        @if (errors()['form']; as message) {
+          <p role="alert" data-testid="error-form">{{ message }}</p>
+        }
+        <ix-input
+          data-testid="train-name"
+          label="Name"
+          [value]="name"
+          (valueChange)="name = $event.detail"
+          [class.ix-invalid]="!!errors()['name']"
+        ></ix-input>
+        @if (errors()['name']; as message) {
+          <p role="alert" data-testid="error-name">{{ message }}</p>
+        }
+        <ix-input
+          data-testid="train-start"
+          label="Start date"
+          type="date"
+          [value]="startDate"
+          (valueChange)="startDate = $event.detail"
+        ></ix-input>
+        @if (errors()['startDate']; as message) {
+          <p role="alert" data-testid="error-start">{{ message }}</p>
+        }
+        <ix-input
+          data-testid="train-end"
+          label="End date"
+          type="date"
+          [value]="endDate"
+          (valueChange)="endDate = $event.detail"
+        ></ix-input>
+        @if (errors()['endDate']; as message) {
+          <p role="alert" data-testid="error-end">{{ message }}</p>
+        }
+        <ix-textarea
+          data-testid="train-description"
+          label="Description"
+          [value]="description"
+          (valueChange)="description = $event.detail"
+        ></ix-textarea>
+      </ix-modal-content>
+      <ix-modal-footer>
+        <ix-button variant="secondary" (click)="dialog().dismissModal()">Cancel</ix-button>
+        <ix-button data-testid="save-train" (click)="saveTrain()">Create train</ix-button>
+      </ix-modal-footer>
+    </ix-modal>
   `,
   styles: `
     .toolbar {
@@ -169,68 +260,59 @@ interface Row {
     .stages legend {
       font-size: var(--theme-font-size-small, 0.875rem);
     }
-    .layout {
+    .row {
       display: flex;
       flex-wrap: wrap;
       gap: var(--theme-space-4, 1rem);
       align-items: flex-start;
+      margin-block-end: var(--theme-space-4, 1rem);
     }
-    .table {
+    .wide {
       flex: 999 1 560px;
       min-width: 0;
-      border-collapse: collapse;
-      border: 1px solid var(--si-sys-color-border-3);
     }
-    th,
-    td {
-      padding: var(--theme-space-3, 0.75rem) var(--theme-space-4, 1rem);
-      text-align: start;
-      border-bottom: 1px solid var(--si-sys-color-border-3);
-      vertical-align: top;
-    }
-    button {
-      all: unset;
-      cursor: pointer;
-      text-decoration: underline;
-    }
-    button:focus-visible {
-      outline: 2px solid var(--theme-color-primary);
-    }
-    .bar {
-      display: inline-flex;
-      flex-direction: column;
-      padding: var(--theme-space-1, 0.25rem) var(--theme-space-2, 0.5rem);
-      border-radius: var(--theme-border-radius-s, 4px);
-    }
-    .bar.actual {
-      background: var(--theme-color-primary);
-      color: var(--theme-color-primary-contrast, var(--theme-color-default-contrast));
-    }
-    .bar.planned {
-      border: 1px dashed var(--theme-color-primary);
-    }
-    .details {
-      flex: 1 1 240px;
+    .side {
+      flex: 1 1 300px;
       min-width: 0;
+    }
+    .card {
       border: 1px solid var(--si-sys-color-border-3);
       padding: var(--theme-space-4, 1rem);
     }
-    .visually-hidden {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      overflow: hidden;
-      clip-path: inset(50%);
+    .pill {
+      display: inline-block;
+      border: 1px solid var(--si-sys-color-border-3);
+      border-radius: 999px;
+      padding-inline: var(--theme-space-3, 0.75rem);
+      margin-inline-end: var(--theme-space-2, 0.5rem);
+      font-size: var(--theme-font-size-small, 0.875rem);
+    }
+    dl {
+      display: grid;
+      grid-template-columns: max-content 1fr;
+      gap: var(--theme-space-2, 0.5rem) var(--theme-space-4, 1rem);
+    }
+    dt {
+      color: var(--si-sys-color-text-weak);
+    }
+    dd {
+      margin: 0;
+    }
+    .stage {
+      margin-inline-end: var(--theme-space-3, 0.75rem);
     }
   `,
 })
 export class Dashboard implements OnInit, OnDestroy {
-  private readonly api = inject(TRAINS_API);
+  private readonly trainsApi = inject(TRAINS_API);
+  private readonly depsApi = inject(DEPENDENCIES_API);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private sub?: Subscription;
   protected readonly session = inject(SessionService);
   protected readonly projects = inject(ProjectsService);
+  protected readonly askAUser = 'Ask a user of your tenant to create one';
 
   private readonly params = signal(this.route.snapshot.queryParamMap);
   protected readonly versionId = computed(() => this.params().get('version') ?? undefined);
@@ -238,17 +320,28 @@ export class Dashboard implements OnInit, OnDestroy {
   protected readonly projectsLoaded = signal(false);
   protected readonly trains = signal<TrainInfo[]>([]);
   protected readonly trainsLoaded = signal(false);
+  /** A failed train list does not hide the table of a train named in the URL (REQ-DSH-024). */
+  protected readonly trainsError = signal<Failure | null>(null);
   protected readonly members = signal<MemberInfo[]>([]);
   protected readonly membersLoaded = signal(false);
-  protected readonly failure = signal<{ title: string; traceId?: string } | null>(null);
+  protected readonly failure = signal<Failure | null>(null);
+  protected readonly detail = signal<VersionInfo | undefined>(undefined);
+  protected readonly errors = signal<Record<string, string>>({});
 
-  private readonly projectId = computed(() =>
+  protected name = '';
+  protected startDate = '';
+  protected endDate = '';
+  protected description = '';
+
+  protected readonly projectId = computed(() =>
     pickId(this.projects.projects(), this.params().get('project') ?? undefined),
   );
   /** The train in the URL, even when the list does not show it: the API answers 404 then (REQ-DSH-008). */
   protected readonly trainId = computed(() =>
     pickId(this.trains(), this.params().get('train') ?? undefined),
   );
+  private readonly train = computed(() => this.trains().find((t) => t.id === this.trainId()));
+  protected readonly trainName = computed(() => this.train()?.name);
 
   /** Stage names in the project's order, from the members' stage status. */
   protected readonly stageNames = computed(() => {
@@ -261,27 +354,30 @@ export class Dashboard implements OnInit, OnDestroy {
   protected readonly selected = computed(() =>
     selectedStages(this.params().get('stages'), this.stageNames()),
   );
-  protected readonly rows = computed<Row[]>(() =>
-    this.members().map((m) => ({
-      id: m.id,
-      service: m.serviceName ?? '',
-      version: m.version,
-      columns: this.selected().map((stage) => {
-        const status = m.stages.find((s) => s.stageName === stage);
-        return { stage, ...(status ? stageCell(status) : { kind: 'none' as const, lines: [] }) };
-      }),
-    })),
+  protected readonly window = computed(() => {
+    const t = this.train();
+    return t
+      ? { start: t.startDate, end: t.endDate }
+      : windowOf(
+          this.members().map((m) => m.stages),
+          new Date(),
+        );
+  });
+  protected readonly progress = computed(() =>
+    progressOf(
+      this.members().map((m) => m.stages),
+      this.stageNames(),
+    ),
   );
+  protected readonly related = computed(() => relatedTrains(this.trains(), this.trainId()));
   protected readonly treeRoot = computed(() => {
-    const d = this.details();
+    const d = this.detail();
     return d ? { id: d.id, label: `${d.serviceName} ${d.version}` } : undefined;
   });
-  protected readonly details = computed(() =>
-    this.members().find((m) => m.id === this.versionId()),
-  );
 
   private loadedProject: string | undefined;
   private loadedTrain: string | undefined;
+  private loadedVersion: string | undefined;
 
   async ngOnInit(): Promise<void> {
     await this.projects.load();
@@ -297,13 +393,21 @@ export class Dashboard implements OnInit, OnDestroy {
     this.sub?.unsubscribe();
   }
 
-  protected lines(status: MemberInfo['stages'][number]): string[] {
-    return stageCell(status).lines;
+  protected dialog(): Modal {
+    return this.host.nativeElement.querySelector('ix-modal') as unknown as Modal;
+  }
+
+  protected tagList(version: VersionInfo): string[] {
+    return Object.entries(version.tags ?? {}).map(([k, v]) => (v ? `${k}: ${v}` : k));
+  }
+
+  protected when(timestamp: string | undefined): string {
+    return timestamp ? new Date(timestamp).toLocaleString() : '—';
   }
 
   protected chooseTrain(value: string | string[]): void {
     const id = Array.isArray(value) ? value[0] : value;
-    if (id) void this.go({ train: id, version: null });
+    if (id && id !== this.trainId()) void this.go({ train: id, version: null });
   }
 
   protected toggleStage(name: string, on: boolean): void {
@@ -317,13 +421,68 @@ export class Dashboard implements OnInit, OnDestroy {
     void this.go({ version: id });
   }
 
+  protected newProject(): void {
+    void this.router.navigate(['/projects'], { queryParams: { new: 1 } });
+  }
+
+  /** "New release" and "Add service versions": the train page is where versions join a train. */
   protected newRelease(): void {
     const project = this.projectId();
     const train = this.trainId();
     if (project && train) void this.router.navigate(['/projects', project, 'trains', train]);
   }
 
-  /** Loads what the URL names and has not been loaded yet: first the trains of the project, then the members of the train. */
+  protected openVersion(event: Event, version: VersionInfo): void {
+    event.preventDefault();
+    void this.router.navigate(['/projects', version.projectId, 'versions', version.id]);
+  }
+
+  protected openCreate(): void {
+    this.name = '';
+    this.startDate = '';
+    this.endDate = '';
+    this.description = '';
+    this.errors.set({});
+    void this.dialog().showModal();
+  }
+
+  protected async saveTrain(): Promise<void> {
+    const project = this.projectId();
+    if (!project) return;
+    const draft = {
+      name: this.name,
+      startDate: this.startDate,
+      endDate: this.endDate,
+      description: this.description,
+    };
+    const problems = checkTrain(draft);
+    // A train is saved by name, so the same name would silently overwrite its dates.
+    if (!problems['name'] && this.trains().some((t) => t.name === draft.name)) {
+      problems['name'] = 'A train with this name already exists.';
+    }
+    this.errors.set(problems);
+    if (Object.keys(problems).length > 0) return;
+    const body: NewTrain = {
+      name: draft.name,
+      startDate: draft.startDate,
+      endDate: draft.endDate,
+      ...(draft.description ? { description: draft.description } : {}),
+    };
+    try {
+      const train = await this.trainsApi.create(project, body);
+      await this.dialog().dismissModal();
+      await this.loadTrains(project);
+      await this.go({ train: train.id, version: null });
+    } catch (e) {
+      const problem = e instanceof ApiError ? e : new ApiError(0, 'Request failed');
+      const fields: FieldProblem[] = problem.errors.length
+        ? problem.errors
+        : [{ pointer: '', message: problem.detail ?? problem.title }];
+      this.errors.set(fieldErrors(fields));
+    }
+  }
+
+  /** Loads what the URL names and has not been loaded yet: the trains of the project, the members of the train, the selected version. */
   private async refresh(): Promise<void> {
     const project = this.projectId();
     if (project && project !== this.loadedProject) {
@@ -334,6 +493,11 @@ export class Dashboard implements OnInit, OnDestroy {
     if (train && train !== this.loadedTrain) {
       this.loadedTrain = train;
       await this.loadMembers(train);
+    }
+    const version = this.versionId();
+    if (version !== this.loadedVersion || (version && !this.detail())) {
+      this.loadedVersion = version;
+      await this.loadDetail(version);
     }
   }
 
@@ -348,11 +512,12 @@ export class Dashboard implements OnInit, OnDestroy {
   private async loadTrains(project: string): Promise<void> {
     this.trainsLoaded.set(false);
     try {
-      const page = await this.api.trains(project, { includeArchived: false });
+      const page = await this.trainsApi.trains(project, { includeArchived: false });
       this.trains.set(page.items);
-      this.failure.set(null);
+      this.trainsError.set(null);
     } catch (error) {
-      this.failure.set(failureOf(error));
+      this.trains.set([]);
+      this.trainsError.set(failureOf(error));
     } finally {
       this.trainsLoaded.set(true);
     }
@@ -361,7 +526,7 @@ export class Dashboard implements OnInit, OnDestroy {
   private async loadMembers(train: string): Promise<void> {
     this.membersLoaded.set(false);
     try {
-      this.members.set(await this.api.members(train));
+      this.members.set(await this.trainsApi.members(train));
       this.failure.set(null);
     } catch (error) {
       this.members.set([]);
@@ -370,9 +535,23 @@ export class Dashboard implements OnInit, OnDestroy {
       this.membersLoaded.set(true);
     }
   }
+
+  /** The selected version: a member, or a dependency that is fetched. */
+  private async loadDetail(version: string | undefined): Promise<void> {
+    if (!version) {
+      this.detail.set(undefined);
+      return;
+    }
+    const member = this.members().find((m) => m.id === version);
+    if (member) {
+      this.detail.set(member);
+      return;
+    }
+    this.detail.set(await this.depsApi.version(version).catch(() => undefined));
+  }
 }
 
-function failureOf(error: unknown): { title: string; traceId?: string } {
+function failureOf(error: unknown): Failure {
   if (error instanceof ApiError) return { title: error.title, traceId: error.traceId };
   return { title: 'The dashboard could not be loaded.' };
 }

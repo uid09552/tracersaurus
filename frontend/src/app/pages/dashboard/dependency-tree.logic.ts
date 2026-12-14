@@ -56,7 +56,7 @@ export function nodeFrom(
 }
 
 /** Shows `children` right below the node with `key` and marks it expanded. */
-export function insertChildren(nodes: TreeNode[], key: string, children: TreeNode[]): TreeNode[] {
+export function insertChildren<T extends Row>(nodes: T[], key: string, children: T[]): T[] {
   const at = nodes.findIndex((n) => n.key === key);
   if (at < 0) return nodes;
   return [
@@ -68,11 +68,31 @@ export function insertChildren(nodes: TreeNode[], key: string, children: TreeNod
 }
 
 /** Hides everything below the node with `key` and marks it collapsed. */
-export function collapse(nodes: TreeNode[], key: string): TreeNode[] {
+export function collapse<T extends Row>(nodes: T[], key: string): T[] {
   const at = nodes.findIndex((n) => n.key === key);
   if (at < 0) return nodes;
   const depth = nodes[at].depth;
   let end = at + 1;
   while (end < nodes.length && nodes[end].depth > depth) end++;
   return [...nodes.slice(0, at), { ...nodes[at], expanded: false }, ...nodes.slice(end)];
+}
+
+/** What `insertChildren` and `collapse` need of a row: tree and grid rows both have it. */
+interface Row {
+  key: string;
+  depth: number;
+  expanded: boolean;
+}
+
+/** The service version a dependency points to, or undefined for a package. */
+export function serviceRefOf(
+  dep: DependencyInfo,
+): { id: string; name: string; version: string } | undefined {
+  const target = dep.target as Record<string, unknown>;
+  if (!('serviceVersionId' in target)) return undefined;
+  return {
+    id: String(target['serviceVersionId']),
+    name: String(target['serviceName']),
+    version: String(target['version']),
+  };
 }

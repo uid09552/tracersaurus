@@ -93,3 +93,4 @@ Feature: Main dashboard: release train status by stage
     Then the dependency tree area shows the empty state "No dependencies"
     When loading the dependencies fails with status 500 and traceId "abc123"
     Then the dependency tree area shows the error state with traceId "abc123"
+
