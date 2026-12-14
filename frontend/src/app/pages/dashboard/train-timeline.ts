@@ -1,4 +1,4 @@
-import { Component, computed, input, output, signal } from '@angular/core';
+import { CUSTOM_ELEMENTS_SCHEMA, Component, computed, input, output, signal } from '@angular/core';
 import type { TrainInfo } from '../../api/trains-api';
 import { Icon } from './icon';
 import {
@@ -33,6 +33,7 @@ function readHidden(): boolean {
  */
 @Component({
   selector: 'app-train-timeline',
+  schemas: [CUSTOM_ELEMENTS_SCHEMA],
   imports: [Icon],
   template: `
     <section class="card" data-testid="train-timeline" aria-label="Release trains">
@@ -40,9 +41,6 @@ function readHidden(): boolean {
         <h2>
           <app-icon name="train" [size]="20" />
           Release Trains
-          @if (hidden() && selectedName()) {
-            <span class="current" data-testid="train-current">{{ selectedName() }}</span>
-          }
         </h2>
         @if (!hidden()) {
           <div class="range" role="group" aria-label="Date range">
@@ -90,6 +88,18 @@ function readHidden(): boolean {
           <span class="text" data-testid="train-range-text">{{ rangeLabel() }}</span>
         }
         <span class="grow"></span>
+        @if (hidden() && trains().length > 0) {
+          <ix-select
+            data-testid="train-select"
+            aria-label="Release train"
+            [value]="selectedId() ?? ''"
+            (valueChange)="pick($event.detail)"
+          >
+            @for (t of trains(); track t.id) {
+              <ix-select-item [label]="t.name" [value]="t.id" />
+            }
+          </ix-select>
+        }
         <button
           type="button"
           class="toggle"
@@ -207,10 +217,6 @@ function readHidden(): boolean {
       gap: 0.5rem;
       margin: 0;
       font-size: 1.05rem;
-    }
-    .current {
-      font-weight: 500;
-      color: #4b5b73;
     }
     .grow {
       flex: 1;
@@ -396,9 +402,6 @@ export class TrainTimeline {
     const m = this.mode();
     return m === 'custom' ? this.custom() : rangeOf(m, this.today());
   });
-  protected readonly selectedName = computed(
-    () => this.trains().find((t) => t.id === this.selectedId())?.name,
-  );
   protected readonly todayAt = computed(() => dayPosition(this.today(), this.range()));
   /** A label on each Monday of the range. */
   protected readonly marks = computed(() => {
@@ -421,6 +424,11 @@ export class TrainTimeline {
   protected readonly rangeLabel = computed(
     () => `${this.shortDate(this.range().from)} – ${this.shortDate(this.range().to)}`,
   );
+
+  protected pick(value: string | string[]): void {
+    const id = Array.isArray(value) ? value[0] : value;
+    if (id && id !== this.selectedId()) this.choose.emit(id);
+  }
 
   protected toggle(): void {
     const next = !this.hidden();

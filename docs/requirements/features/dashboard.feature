@@ -288,6 +288,22 @@ Feature: Main dashboard: release train status by stage
     Then the row of "RTrain-2026.12" shows the spans "dev", "qa" and "prod" in their stage colors
     And the span "prod" is lighter than "dev"
 
+  @REQ-DSH-038
+  Scenario: The shown train is remembered and preselected
+    Given I chose "RTrain-2026.11" in the project "shop"
+    When I open the dashboard for "shop" without a train in the URL
+    Then the dashboard shows "RTrain-2026.11"
+    When the URL names "RTrain-2026.12"
+    Then the dashboard shows "RTrain-2026.12"
+
+  @REQ-DSH-039
+  Scenario: A hidden train panel offers a drop-down
+    Given the dashboard shows the train panel
+    When I hide the panel
+    Then a drop-down lists the trains with the selected one chosen
+    When I choose "RTrain-2027.01" in the drop-down
+    Then the dashboard shows "RTrain-2027.01"
+
   @REQ-DSH-033
   Scenario: A stage bar shows its date
     Given "orders 2.16.0" was released to "dev" on "2026-12-02" and has a planned date "2026-12-28" at "prod"

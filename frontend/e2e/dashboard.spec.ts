@@ -563,14 +563,42 @@ test.describe('train panel (REQ-DSH-034 to 036)', () => {
     await expect(spans.nth(0)).toContainText('Dec 1–Dec 2');
   });
 
+  test('REQ-DSH-038: the shown train is remembered and preselected', async ({ page }) => {
+    await open(page, user, dashboard(TRAIN));
+    await page.locator(`[data-testid="train-row"][data-train="${TRAIN_NOV}"] button`).click();
+    await expect(page).toHaveURL(new RegExp(`train=${TRAIN_NOV}`));
+    await page.goto(`/?project=${PROJECT_ID}`);
+    await expect(byId(page, 'dashboard-page')).toBeVisible();
+    await expect(page.locator(`[data-testid="train-row"][data-train="${TRAIN_NOV}"]`)).toHaveClass(
+      /selected/,
+    );
+    await page.goto(dashboard(TRAIN));
+    await expect(page.locator(`[data-testid="train-row"][data-train="${TRAIN}"]`)).toHaveClass(
+      /selected/,
+    );
+  });
+
+  test('REQ-DSH-039: a hidden panel offers a drop-down for the train', async ({ page }) => {
+    await open(page, user, dashboard(TRAIN));
+    await expect(byId(page, 'train-select')).toHaveCount(0);
+    await byId(page, 'trains-toggle').click();
+    const select = byId(page, 'train-select');
+    await expect(select).toBeVisible();
+    expect(await select.evaluate((e) => (e as unknown as { value: string }).value)).toBe(TRAIN);
+    await select.evaluate((e, id) => {
+      e.dispatchEvent(new CustomEvent('valueChange', { detail: id }));
+    }, TRAIN_NOV);
+    await expect(page).toHaveURL(new RegExp(`train=${TRAIN_NOV}`));
+  });
+
   test('REQ-DSH-036: the panel can be hidden, and the browser remembers it', async ({ page }) => {
     await open(page, user, dashboard(TRAIN));
     await expect(byId(page, 'train-row').first()).toBeVisible();
     await byId(page, 'trains-toggle').click();
     await expect(byId(page, 'train-row')).toHaveCount(0);
-    await expect(byId(page, 'train-current')).toHaveText('RTrain-2026.12');
+    await expect(byId(page, 'train-select')).toBeVisible();
     await page.reload();
-    await expect(byId(page, 'train-current')).toHaveText('RTrain-2026.12');
+    await expect(byId(page, 'train-select')).toBeVisible();
     await expect(byId(page, 'train-row')).toHaveCount(0);
     await byId(page, 'trains-toggle').click();
     await expect(byId(page, 'train-row').first()).toBeVisible();

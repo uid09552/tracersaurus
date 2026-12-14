@@ -629,8 +629,14 @@ export class Dashboard implements OnInit, OnDestroy {
   );
   /** The train in the URL, even when the list does not show it: the API answers 404 then (REQ-DSH-008). */
   protected readonly trainId = computed(() =>
-    pickId(this.trains(), this.params().get('train') ?? undefined),
+    pickId(this.trains(), this.params().get('train') ?? this.remembered()),
   );
+  /** The train this browser last showed in the project, when the list still has it. */
+  private readonly remembered = computed(() => {
+    const project = this.projectId();
+    const id = project ? readRemembered(project) : undefined;
+    return this.trains().some((t) => t.id === id) ? id : undefined;
+  });
   private readonly train = computed(() => this.trains().find((t) => t.id === this.trainId()));
   protected readonly trainName = computed(() => this.train()?.name);
 
@@ -720,6 +726,7 @@ export class Dashboard implements OnInit, OnDestroy {
   protected chooseTrain(value: string | string[]): void {
     const id = Array.isArray(value) ? value[0] : value;
     if (id && id !== this.trainId()) void this.go({ train: id, version: null });
+    this.remember(id);
   }
 
   protected toggleStage(name: string, on: boolean): void {
@@ -858,7 +865,19 @@ export class Dashboard implements OnInit, OnDestroy {
     );
   }
 
+  /** Keeps the shown train for the project, so the next visit starts with it. */
+  private remember(train: string | undefined): void {
+    const project = this.projectId();
+    if (!project || !train || !this.trains().some((t) => t.id === train)) return;
+    try {
+      localStorage.setItem(TRAIN_KEY + project, train);
+    } catch {
+      // storage unavailable: nothing is remembered
+    }
+  }
+
   private async loadMembers(train: string): Promise<void> {
+    this.remember(train);
     this.membersLoaded.set(false);
     try {
       this.members.set(await this.trainsApi.members(train));
@@ -955,6 +974,17 @@ export class Dashboard implements OnInit, OnDestroy {
     this.openMenu(event, items, () => {
       void this.router.navigate(['/projects', project, 'trains', event.trainId]);
     });
+  }
+}
+
+/** Where the browser keeps the last shown train, per project. */
+const TRAIN_KEY = 'tracersaurus.dashboard.train.';
+
+function readRemembered(project: string): string | undefined {
+  try {
+    return localStorage.getItem(TRAIN_KEY + project) ?? undefined;
+  } catch {
+    return undefined;
   }
 }
 
