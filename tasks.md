@@ -104,7 +104,7 @@ README: list service versions, release notes, release staging workflow, API keys
 | T4.8 (issue to be created) | [x] Specify release trains, milestones and the timeline: ADR 0018, `docs/requirements/trains.md`, `features/trains.feature`, glossary entries, contract and schema proposal | T4.2 | Yes (behavior, ADR) | A person approves ADR 0018 and REQ-TRN-* |
 | T4.9 (issue to be created) | [x] Trains and members: migration, `putTrain`, `getTrain`, `updateTrain`, `listTrains`, member operations, `listVersionTrains`, cross-tenant tests. MCP tools wait for T8b (no MCP crate yet) | T4.8 | Yes (schema, API) | Golden train answers; one version per service enforced under concurrent writers |
 | T4.10 (issue to be created) | [x] Milestones: `putMilestone`, `recordMilestoneReached`, `listMilestones`, `deleteMilestone`, derived state and late flag. MCP tools wait for T8b | T4.9 | Yes (schema, API) | REQ-TRN-008 to REQ-TRN-010 tests |
-| T4.11 (issue to be created) | [ ] UI: train list and train page (members with stage status, milestones, actions) | T4.9, T4.10 | — | Playwright: create train, add member, record milestone |
+| T4.11 ([#149](https://github.com/uid09552/tracersaurus/issues/149)) | [x] UI: train list and train page (members with stage status, milestones, actions) | T4.9, T4.10 | — | Playwright: create train, add member, record milestone |
 
 ## Phase 5 — Calendar and table views
 

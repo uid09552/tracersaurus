@@ -27,6 +27,16 @@ export const routes: Routes = [
     title: 'Version',
   },
   {
+    path: 'projects/:projectId/trains/:trainId',
+    loadComponent: () => import('./trains/train-page').then((m) => m.TrainPage),
+    title: 'Release train',
+  },
+  {
+    path: 'projects/:projectId/trains',
+    loadComponent: () => import('./trains/train-list').then((m) => m.TrainList),
+    title: 'Release trains',
+  },
+  {
     path: 'projects/:projectId/staging',
     loadComponent: () => import('./versions/staging-board').then((m) => m.StagingBoard),
     title: 'Staging board',

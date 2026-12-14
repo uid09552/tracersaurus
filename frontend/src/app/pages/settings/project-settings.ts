@@ -49,6 +49,13 @@ interface Modal {
                 (click)="openBoard($event)"
                 >Staging board</a
               >
+              ·
+              <a
+                data-testid="trains-link"
+                [href]="'/projects/' + projectId + '/trains'"
+                (click)="openTrains($event)"
+                >Release trains</a
+              >
             </p>
             @if (session.canWrite()) {
               <p class="sub">Drag a stage to reorder it, or use the Up and Down buttons.</p>
@@ -418,6 +425,11 @@ export class ProjectSettings implements OnInit {
   protected back(event: Event): void {
     event.preventDefault();
     void this.router.navigate(['/projects']);
+  }
+
+  protected openTrains(event: Event): void {
+    event.preventDefault();
+    void this.router.navigate(['/projects', this.projectId, 'trains']);
   }
 
   protected openBoard(event: Event): void {
