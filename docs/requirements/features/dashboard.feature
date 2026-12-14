@@ -256,3 +256,13 @@ Feature: Main dashboard: release train status by stage
     When I choose "Edit release train"
     Then the release train page of "RTrain-2026.11" opens
 
+  @REQ-DSH-032
+  Scenario: The overview names the status of the train
+    Given "orders 2.16.0" was released to "dev" and "qa", and has a planned date "2026-12-29" at "prod"
+    When I open the dashboard for "RTrain-2026.12" in "shop"
+    Then the overview shows the status "On Track"
+    When the planned date of "prod" is "2026-12-10"
+    Then the overview shows the status "Delayed"
+    When every stage has an actual date
+    Then the overview shows the status "Released"
+

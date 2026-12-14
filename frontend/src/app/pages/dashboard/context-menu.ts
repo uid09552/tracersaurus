@@ -17,6 +17,7 @@ export interface MenuItem {
     @if (items().length > 0) {
       <ul
         role="menu"
+        tabindex="-1"
         class="menu"
         data-testid="context-menu"
         [style.left.px]="x()"
