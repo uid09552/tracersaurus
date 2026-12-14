@@ -38,7 +38,7 @@ import { DependencyGraph } from './dependency-graph';
 import { DependencyTree } from './dependency-tree';
 import { progressOf, relatedTrains, trainStatus } from './overview.logic';
 import { ReleaseGrid } from './release-grid';
-import { windowOf } from './timeline.logic';
+import { windowOf, type StageLike } from './timeline.logic';
 import { TrainOverview } from './train-overview';
 import { TrainTimeline } from './train-timeline';
 
@@ -86,6 +86,7 @@ type Failure = { title: string; traceId?: string };
         @if (projectId()) {
           <app-train-timeline
             [trains]="trains()"
+            [schedules]="schedules()"
             [selectedId]="trainId() ?? undefined"
             (choose)="chooseTrain($event)"
             (menu)="trainRowMenu($event)"
@@ -599,6 +600,8 @@ export class Dashboard implements OnInit, OnDestroy {
 
   protected readonly projectsLoaded = signal(false);
   protected readonly trains = signal<TrainInfo[]>([]);
+  /** The stage dates of the members of each listed train, for the stage spans of the train panel. */
+  protected readonly schedules = signal<Record<string, StageLike[][]>>({});
   protected readonly trainsLoaded = signal(false);
   /** A failed train list does not hide the table of a train named in the URL (REQ-DSH-024). */
   protected readonly trainsError = signal<Failure | null>(null);
@@ -829,12 +832,30 @@ export class Dashboard implements OnInit, OnDestroy {
       const page = await this.trainsApi.trains(project, { includeArchived: false });
       this.trains.set(page.items);
       this.trainsError.set(null);
+      void this.loadSchedules(page.items);
     } catch (error) {
       this.trains.set([]);
       this.trainsError.set(failureOf(error));
     } finally {
       this.trainsLoaded.set(true);
     }
+  }
+
+  /** One members call per listed train (at most 12); a train that fails keeps its plain bar. */
+  private async loadSchedules(trains: TrainInfo[]): Promise<void> {
+    const entries = await Promise.all(
+      trains.slice(0, 12).map(async (t) => {
+        try {
+          const members = await this.trainsApi.members(t.id);
+          return [t.id, members.map((m) => m.stages)] as const;
+        } catch {
+          return undefined;
+        }
+      }),
+    );
+    this.schedules.set(
+      Object.fromEntries(entries.filter((e): e is NonNullable<typeof e> => e !== undefined)),
+    );
   }
 
   private async loadMembers(train: string): Promise<void> {

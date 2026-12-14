@@ -3,11 +3,15 @@ import type { TrainInfo } from '../../api/trains-api';
 import { Icon } from './icon';
 import {
   DateRange,
+  StageDates,
+  StageSpan,
   Preset,
   barOf,
   dayPosition,
   daysIn,
   rangeOf,
+  spanBar,
+  stageSpans,
   trainState,
 } from './train-timeline.logic';
 
@@ -139,17 +143,34 @@ function readHidden(): boolean {
                   @if (todayAt() !== undefined) {
                     <span class="today" [style.left.%]="todayAt()"></span>
                   }
-                  @if (barFor(t); as b) {
-                    <span
-                      class="bar"
-                      data-testid="train-bar"
-                      [attr.data-state]="stateOf(t)"
-                      [style.left.%]="b.left"
-                      [style.width.%]="b.width"
-                      [attr.title]="t.startDate + ' – ' + t.endDate"
-                    >
-                      {{ shortDate(t.startDate) }} – {{ shortDate(t.endDate) }}
-                    </span>
+                  @for (sp of spansFor(t); track sp.stage) {
+                    @if (spanBarOf(sp); as b) {
+                      <span
+                        [class]="'bar span tone-' + (sp.tone % 4)"
+                        [class.planned]="!sp.done"
+                        data-testid="train-stage"
+                        [attr.data-stage]="sp.stage"
+                        [attr.data-done]="sp.done"
+                        [style.left.%]="b.left"
+                        [style.width.%]="b.width"
+                        [attr.title]="sp.stage + ': ' + sp.from + ' – ' + sp.to"
+                      >
+                        {{ sp.stage }} ({{ shortDate(sp.from) }}–{{ shortDate(sp.to) }})
+                      </span>
+                    }
+                  } @empty {
+                    @if (barFor(t); as b) {
+                      <span
+                        class="bar"
+                        data-testid="train-bar"
+                        [attr.data-state]="stateOf(t)"
+                        [style.left.%]="b.left"
+                        [style.width.%]="b.width"
+                        [attr.title]="t.startDate + ' – ' + t.endDate"
+                      >
+                        {{ shortDate(t.startDate) }} – {{ shortDate(t.endDate) }}
+                      </span>
+                    }
                   }
                 </span>
               </div>
@@ -318,6 +339,25 @@ function readHidden(): boolean {
       white-space: nowrap;
       box-shadow: 0 1px 2px rgb(20 40 80 / 18%);
     }
+    .bar.span {
+      border-radius: 0;
+      box-shadow: none;
+    }
+    .bar.tone-0 {
+      background-color: #5ea2f5;
+    }
+    .bar.tone-1 {
+      background-color: #f7a53a;
+    }
+    .bar.tone-2 {
+      background-color: #55c27e;
+    }
+    .bar.tone-3 {
+      background-color: #b79cf0;
+    }
+    .bar.planned {
+      background-image: linear-gradient(rgb(255 255 255 / 0.55), rgb(255 255 255 / 0.55));
+    }
     .bar[data-state='Released'],
     .bar[data-state='Archived'] {
       background: #8fd4a8;
@@ -342,6 +382,8 @@ export class TrainTimeline {
   readonly trains = input<TrainInfo[]>([]);
   readonly selectedId = input<string>();
   readonly today = input<Date>(new Date());
+  /** The stage dates of each member of a train, by train id: the stages are cut from them. */
+  readonly schedules = input<Record<string, StageDates[][]>>({});
   readonly choose = output<string>();
   readonly menu = output<{ event: MouseEvent; id: string }>();
 
@@ -400,6 +442,15 @@ export class TrainTimeline {
     const next = { ...this.custom(), [which]: value };
     if (next.to < next.from) return;
     this.custom.set(next);
+  }
+
+  protected spansFor(t: TrainInfo): StageSpan[] {
+    const members = this.schedules()[t.id];
+    return members ? stageSpans(members, t.startDate) : [];
+  }
+
+  protected spanBarOf(span: StageSpan) {
+    return spanBar(span, this.range());
   }
 
   protected barFor(t: TrainInfo) {

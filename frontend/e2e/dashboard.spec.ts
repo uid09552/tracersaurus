@@ -547,6 +547,22 @@ test.describe('train panel (REQ-DSH-034 to 036)', () => {
     await expect(byId(page, 'train-range-text')).toHaveText('Dec 1 – Dec 31');
   });
 
+  test('REQ-DSH-037: each train is cut into its stages, in color', async ({ page }) => {
+    await open(page, user, dashboard(TRAIN));
+    await byId(page, 'range-custom').click();
+    await byId(page, 'range-from').fill('2026-11-25');
+    await byId(page, 'range-to').fill('2026-12-31');
+    const spans = page.locator(
+      `[data-testid="train-row"][data-train="${TRAIN}"] [data-testid="train-stage"]`,
+    );
+    await expect(spans).toHaveCount(3);
+    await expect(spans.nth(0)).toHaveAttribute('data-stage', 'dev');
+    await expect(spans.nth(0)).toHaveAttribute('data-done', 'true');
+    await expect(spans.nth(2)).toHaveAttribute('data-stage', 'prod');
+    await expect(spans.nth(2)).toHaveAttribute('data-done', 'false');
+    await expect(spans.nth(0)).toContainText('Dec 1–Dec 2');
+  });
+
   test('REQ-DSH-036: the panel can be hidden, and the browser remembers it', async ({ page }) => {
     await open(page, user, dashboard(TRAIN));
     await expect(byId(page, 'train-row').first()).toBeVisible();

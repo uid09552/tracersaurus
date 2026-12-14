@@ -280,6 +280,14 @@ Feature: Main dashboard: release train status by stage
     When I show the panel
     Then the trains are listed again
 
+  @REQ-DSH-037
+  Scenario: The train panel shows the stages of each train in color
+    Given "RTrain-2026.12" has members with "dev" done on "2026-12-02", "qa" done on "2026-12-09" and "prod" planned for "2026-12-28"
+    When I open the dashboard for "RTrain-2026.12" in "shop"
+    And I set the panel range to "2026-11-25" to "2026-12-31"
+    Then the row of "RTrain-2026.12" shows the spans "dev", "qa" and "prod" in their stage colors
+    And the span "prod" is lighter than "dev"
+
   @REQ-DSH-033
   Scenario: A stage bar shows its date
     Given "orders 2.16.0" was released to "dev" on "2026-12-02" and has a planned date "2026-12-28" at "prod"
