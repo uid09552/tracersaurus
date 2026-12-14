@@ -6,12 +6,13 @@ use anyhow::Context;
 use serde_json::Value;
 use tracersaurus_api::Authentication;
 use tracersaurus_application::{
+    api_keys::{KEY_OWNER_MAX_STALENESS, KeyAuthenticator},
     auth::{AuthError, Authenticator, ClaimSettings, Principal, UserDirectory, dev_context},
     ports::TokenVerifier,
 };
 use tracersaurus_domain::{Role, TenantId, TenantName};
 use tracersaurus_infrastructure::{
-    PgUserDirectory, SystemClock,
+    PgApiKeyRepository, PgUserDirectory, SystemClock,
     db::Pool,
     jwt::{JwtSettings, JwtVerifier, KeySource},
 };
@@ -62,7 +63,18 @@ pub async fn authentication(
         })?;
         return Ok(Authentication::Dev(Box::new(context)));
     }
-    Ok(Authentication::Tokens(authenticator(config, pool)?))
+    let tokens = authenticator(config, pool)?;
+    Ok(match pool {
+        Some(pool) => Authentication::with_keys(
+            tokens,
+            Arc::new(KeyAuthenticator::new(
+                Arc::new(PgApiKeyRepository::new(pool.clone())),
+                Arc::new(SystemClock),
+                KEY_OWNER_MAX_STALENESS,
+            )),
+        ),
+        None => Authentication::Tokens(tokens),
+    })
 }
 
 /// The authenticator for the configured identity provider, or one that

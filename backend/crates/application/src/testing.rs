@@ -5,6 +5,9 @@ use std::{collections::HashMap, sync::Mutex, time::SystemTime};
 
 use tracersaurus_domain::TenantId;
 
+use crate::api_keys::{
+    ApiKeyError, ApiKeyItem, ApiKeyRepository, KeyGenerator, KeyOwner, KeyRecord,
+};
 use crate::projects::{
     CreatedProject, LabelUsage, Project, ProjectChange, ProjectError, ProjectQuery, ProjectRecord,
     ProjectRepository, SortField, Stage,
@@ -57,6 +60,8 @@ pub struct InMemoryProjects {
     /// (tenant, train, service version, service)
     members: Mutex<Vec<(String, String, String, String)>>,
     milestones: Mutex<Vec<(String, MilestoneItem)>>,
+    api_keys: Mutex<Vec<StoredKey>>,
+    key_owners: Mutex<Vec<KeyOwner>>,
 }
 
 impl InMemoryProjects {
@@ -1484,6 +1489,183 @@ impl InMemoryProjects {
             .collect();
         found.sort_by(|a, b| (&a.planned_date, &a.id).cmp(&(&b.planned_date, &b.id)));
         found
+    }
+}
+
+/// A key as the in-memory store keeps it: the plain secret stands in for the hash.
+struct StoredKey {
+    tenant: String,
+    user_id: String,
+    secret: String,
+    item: ApiKeyItem,
+}
+
+impl InMemoryProjects {
+    /// Registers the owner of keys, as a login would have recorded them.
+    /// `key_id` and `key_role` are filled in when a key is authenticated.
+    pub fn add_key_owner(&self, owner: KeyOwner) {
+        lock(&self.key_owners).push(owner);
+    }
+
+    /// Changes the role on an owner's record, as a later login would.
+    pub fn set_owner_role(&self, user_id: &str, role: tracersaurus_domain::Role) {
+        for owner in lock(&self.key_owners).iter_mut() {
+            if owner.user_id == user_id {
+                owner.owner_role = role;
+            }
+        }
+    }
+
+    /// When the owner was last seen on a login.
+    pub fn set_owner_seen(&self, user_id: &str, at: SystemTime) {
+        for owner in lock(&self.key_owners).iter_mut() {
+            if owner.user_id == user_id {
+                owner.owner_seen_at = at;
+            }
+        }
+    }
+
+    /// The last use recorded for a key.
+    pub fn key_last_used(&self, id: &str) -> Option<SystemTime> {
+        lock(&self.api_keys)
+            .iter()
+            .find(|k| k.item.id == id)
+            .and_then(|k| k.item.last_used_at)
+    }
+}
+
+impl ApiKeyRepository for InMemoryProjects {
+    fn create<'a>(
+        &'a self,
+        tenant: &'a TenantId,
+        record: KeyRecord,
+    ) -> Fut<'a, Result<ApiKeyItem, ApiKeyError>> {
+        Box::pin(async move {
+            let mut keys = lock(&self.api_keys);
+            let active = keys
+                .iter()
+                .filter(|k| {
+                    k.tenant == tenant.as_str()
+                        && k.user_id == record.user_id
+                        && k.item.revoked_at.is_none()
+                        && k.item.expires_at > record.at
+                })
+                .count();
+            if active >= record.max_active as usize {
+                return Err(ApiKeyError::Invalid(vec![
+                    tracersaurus_domain::FieldProblem {
+                        pointer: "/".to_owned(),
+                        message: format!("at most {} active API keys per user", record.max_active),
+                    },
+                ]));
+            }
+            let item = ApiKeyItem {
+                prefix: tracersaurus_domain::key_prefix(&record.id),
+                id: record.id,
+                name: record.name,
+                role: record.role,
+                created_at: record.at,
+                created_by: record.created_by,
+                expires_at: record.expires_at,
+                last_used_at: None,
+                revoked_at: None,
+            };
+            keys.push(StoredKey {
+                tenant: tenant.as_str().to_owned(),
+                user_id: record.user_id,
+                secret: record.secret,
+                item: item.clone(),
+            });
+            Ok(item)
+        })
+    }
+
+    fn list<'a>(
+        &'a self,
+        tenant: &'a TenantId,
+        user_id: &'a str,
+        after: Option<(String, String)>,
+        limit: u32,
+    ) -> Fut<'a, Result<Vec<ApiKeyItem>, ApiKeyError>> {
+        Box::pin(async move {
+            let mut items: Vec<ApiKeyItem> = lock(&self.api_keys)
+                .iter()
+                .filter(|k| k.tenant == tenant.as_str() && k.user_id == user_id)
+                .map(|k| k.item.clone())
+                .collect();
+            let key =
+                |i: &ApiKeyItem| (tracersaurus_domain::unix_micros(i.created_at), i.id.clone());
+            items.sort_by_key(|i| std::cmp::Reverse(key(i)));
+            let after = after.and_then(|(micros, id)| Some((micros.parse::<u64>().ok()?, id)));
+            Ok(items
+                .into_iter()
+                .filter(|i| after.as_ref().is_none_or(|a| key(i) < *a))
+                .take(limit as usize + 1)
+                .collect())
+        })
+    }
+
+    fn revoke<'a>(
+        &'a self,
+        tenant: &'a TenantId,
+        user_id: &'a str,
+        id: &'a str,
+        at: SystemTime,
+    ) -> Fut<'a, Result<(), ApiKeyError>> {
+        Box::pin(async move {
+            let mut keys = lock(&self.api_keys);
+            let found = keys
+                .iter_mut()
+                .find(|k| k.tenant == tenant.as_str() && k.user_id == user_id && k.item.id == id)
+                .ok_or(ApiKeyError::NotFound)?;
+            found.item.revoked_at.get_or_insert(at);
+            Ok(())
+        })
+    }
+
+    fn authenticate<'a>(
+        &'a self,
+        id: &'a str,
+        secret: &'a str,
+        now: SystemTime,
+    ) -> Fut<'a, Result<Option<KeyOwner>, ApiKeyError>> {
+        Box::pin(async move {
+            let mut keys = lock(&self.api_keys);
+            let Some(key) = keys.iter_mut().find(|k| k.item.id == id) else {
+                return Ok(None);
+            };
+            if key.secret != secret || key.item.revoked_at.is_some() || key.item.expires_at <= now {
+                return Ok(None);
+            }
+            let owners = lock(&self.key_owners);
+            let Some(owner) = owners
+                .iter()
+                .find(|o| o.user_id == key.user_id && o.tenant_id.as_str() == key.tenant)
+            else {
+                return Ok(None);
+            };
+            key.item.last_used_at = Some(now);
+            Ok(Some(KeyOwner {
+                key_id: key.item.id.clone(),
+                key_role: key.item.role,
+                ..owner.clone()
+            }))
+        })
+    }
+}
+
+/// Keys that count up: `aaaaaaaaaaab`-style IDs and a secret of a repeated letter.
+#[derive(Default)]
+pub struct SequentialKeys(Mutex<u64>);
+
+impl KeyGenerator for SequentialKeys {
+    fn generate(&self) -> Result<(String, String), ApiKeyError> {
+        let mut counter = lock(&self.0);
+        *counter += 1;
+        let id = tracersaurus_domain::base32(&counter.to_le_bytes())[..tracersaurus_domain::ID_LEN]
+            .to_ascii_lowercase();
+        let secret = tracersaurus_domain::base32(&[(*counter % 251) as u8 + 1; 32]);
+        Ok((id, secret))
     }
 }
 

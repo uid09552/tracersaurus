@@ -1,8 +1,8 @@
 # ADR 0007: API keys per user
 
-* Status: Proposed
+* Status: Accepted
 * Date: 2026-12-12
-* Approver: —
+* Approver: max rgbg ("T4.3 freigegeben", in the session that implemented T4.3)
 * Task: T0.7 (f), [#12](https://github.com/uid09552/tracersaurus/issues/12)
 * Design: [docs/designs/auth-rbac-mcp.md](../designs/auth-rbac-mcp.md) section 5
 
@@ -38,7 +38,13 @@ Pipelines and MCP clients need credentials that work without an interactive logi
 
 ## Decision
 
-Pending approval.
+Option A, approved with T4.3. Three details of the implementation differ from the recommendation above, and are part of what was approved with the pull request:
+
+* **Lookup without `SECURITY DEFINER`.** A `SECURITY DEFINER` function cannot read a table with forced row-level security, so the key id is resolved through a small global table `api_key_index (id, tenant_id)` (insert-only for the application role, listed in `GLOBAL_TABLES`). It holds no secret, no hash and no owner. The key row itself is read only inside the tenant transaction.
+* **Hashing in Postgres.** No new dependency was added: SHA-256 is computed by Postgres (`sha256(convert_to(secret, 'UTF8'))`) at creation and at authentication, and the hashes are compared in SQL. The comparison is therefore not constant time; the attacker cannot choose hash bits, and unknown ids do a dummy hash so timing does not reveal them. The secret travels as a bind parameter, so Postgres statement logging (off by default) would expose it. Operators must not enable `log_statement` with parameters in production.
+* **Randomness** is read from `/dev/urandom`; base32 is hand-written and tested against the RFC 4648 vectors.
+
+Not done in T4.3: MCP acceptance of `Authorization: Bearer trsk_…` (T8b.2). The failed-attempt limiter is in memory per instance.
 
 **Proposed answers from the T0.7a review** (2026-12-13; a person confirms or changes them; see [the design](../designs/auth-rbac-mcp.md), section 5). The owner's role is the one stored at the owner's last JWT request and a key is rejected when it is older than 30 days (`key_owner_max_staleness`), which is the accepted gap and its bound. Key failures all return the same 401. The audit source is `apiKey`, as in the contract, not `ci`. The key id is looked up through one narrow `SECURITY DEFINER` function before the tenant is known. Default key lifetime 90 days, maximum 365. Failed-attempt limits count per source address, not per key id alone.
 

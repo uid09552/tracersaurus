@@ -20,7 +20,7 @@ use tracersaurus_domain::{
 use crate::{
     auth::AuthContext,
     ports::{AuditAction, AuditEvent, AuditLog, Clock},
-    projects::{Actor, ActorKind, SortField, is_id, well_formed},
+    projects::{Actor, SortField, is_id, well_formed},
 };
 
 type Fut<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
@@ -285,11 +285,7 @@ impl Services {
             description: input.description,
             purl: input.purl,
             tags: input.tags,
-            actor: Actor {
-                kind: ActorKind::User,
-                id: context.user_id.clone(),
-                display_name: context.display_name.clone(),
-            },
+            actor: Actor::of(context),
             at: truncate_to_micros(self.clock.now()),
         };
         let made = self.repository.create(&context.tenant_id, record).await?;

@@ -21,11 +21,12 @@ use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use tower::ServiceExt;
 use tracersaurus_api::{
-    Authentication, Limits, Metrics, TrainApi, builtin_operations, project_routes, router_observed,
-    service_routes, stage_event_routes, stage_routes, stage_rule_routes, staging_routes,
-    train_routes, v1, version_routes,
+    Authentication, Limits, Metrics, TrainApi, api_key_routes, builtin_operations, project_routes,
+    router_observed, service_routes, stage_event_routes, stage_routes, stage_rule_routes,
+    staging_routes, train_routes, v1, version_routes,
 };
 use tracersaurus_application::{
+    api_keys::ApiKeys,
     auth::{AuthError, Authenticator, ClaimSettings, Principal, UserDirectory},
     ports::{AuditEvent, AuditLog, FixedClock, Readiness, TokenVerifier},
     projects::Projects,
@@ -34,7 +35,7 @@ use tracersaurus_application::{
     stage_rules::StageRules,
     stages::Stages,
     staging_board::StagingBoard,
-    testing::InMemoryProjects,
+    testing::{InMemoryProjects, SequentialKeys},
     trains::Trains,
     versions::Versions,
 };
@@ -56,11 +57,14 @@ enum Fixture {
     /// A project operation: seeded in tenant A, called as tenant B, it answers
     /// 404 (or, for creating, makes B's own project and leaves A's alone).
     Project,
+    /// A key of the caller's own: another user, of this or another tenant,
+    /// never lists, reads or revokes it (see `keys_of_another_tenant_...`).
+    Own,
     /// Not built yet (the task that builds it); the route must not exist.
     Pending(&'static str),
 }
 
-use Fixture::{CallerOnly, Pending, Project};
+use Fixture::{CallerOnly, Own, Pending, Project};
 
 /// One entry per `operationId` in the spec.
 fn fixtures() -> Vec<(&'static str, Fixture)> {
@@ -105,9 +109,9 @@ fn fixtures() -> Vec<(&'static str, Fixture)> {
         ("listDependencies", Pending("T6.2")),
         ("getDependencyGraph", Pending("T6.3")),
         ("getSchedule", Pending("T5.1")),
-        ("createApiKey", Pending("T4.3")),
-        ("listApiKeys", Pending("T4.3")),
-        ("revokeApiKey", Pending("T4.3")),
+        ("createApiKey", Own),
+        ("listApiKeys", Own),
+        ("revokeApiKey", Own),
         ("uploadSbom", Pending("T7.1")),
         ("listSboms", Pending("T7.1")),
         ("getSbom", Pending("T7.1")),
@@ -193,6 +197,7 @@ fn pending_means_no_route_and_a_checked_operation_has_one() -> TestResult {
         )
         .chain(stage_event_routes(events()).operations().iter().cloned())
         .chain(train_routes(train_api()).operations().iter().cloned())
+        .chain(api_key_routes(keys()).operations().iter().cloned())
         .chain(
             staging_routes(board_over(Arc::new(InMemoryProjects::default())))
                 .operations()
@@ -215,7 +220,9 @@ fn pending_means_no_route_and_a_checked_operation_has_one() -> TestResult {
                     "{id} has a route but is pending for {task}: write its fixture"
                 ));
             }
-            (CallerOnly | Project, false) => wrong.push(format!("{id} has a fixture but no route")),
+            (CallerOnly | Project | Own, false) => {
+                wrong.push(format!("{id} has a fixture but no route"))
+            }
             _ => {}
         }
     }
@@ -359,6 +366,25 @@ fn stages() -> Arc<Stages> {
     Arc::new(Stages::new(
         Arc::new(InMemoryProjects::default()),
         clock(),
+        Arc::new(Quiet),
+    ))
+}
+
+fn key_clock() -> Arc<FixedClock> {
+    Arc::new(FixedClock(
+        std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000),
+    ))
+}
+
+fn keys() -> Arc<ApiKeys> {
+    keys_over(Arc::new(InMemoryProjects::default()))
+}
+
+fn keys_over(store: Arc<InMemoryProjects>) -> Arc<ApiKeys> {
+    Arc::new(ApiKeys::new(
+        store,
+        Arc::new(SequentialKeys::default()),
+        key_clock(),
         Arc::new(Quiet),
     ))
 }
@@ -1142,6 +1168,52 @@ async fn train_operations_never_reach_another_tenants_trains() -> TestResult {
     let (status, _, again) = send(&app, "acme", "GET", &trains, None, None).await?;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(again["archived"], json!(false));
+    Ok(())
+}
+
+#[tokio::test]
+async fn keys_of_another_tenant_are_neither_listed_nor_revocable() -> TestResult {
+    let app = router_observed(
+        Limits::default(),
+        Arc::new(Ready),
+        v1(
+            Authentication::Tokens(Arc::new(Authenticator::new(
+                Arc::new(Verifier),
+                Arc::new(Directory),
+                ClaimSettings::default(),
+            ))),
+            api_key_routes(keys()),
+        ),
+        Arc::new(Metrics::new()),
+    );
+    let (status, _, created) = send(
+        &app,
+        "acme",
+        "POST",
+        "/me/api-keys",
+        None,
+        Some(r#"{"name":"ci","expiresAt":"2002-01-01T00:00:00Z"}"#),
+    )
+    .await?;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    let id = created["apiKey"]["id"].as_str().ok_or("no id")?.to_owned();
+
+    let (status, _, theirs) = send(&app, "other", "GET", "/me/api-keys", None, None).await?;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(theirs["items"], json!([]), "{theirs}");
+    let (status, _, _) = send(
+        &app,
+        "other",
+        "DELETE",
+        &format!("/me/api-keys/{id}"),
+        None,
+        None,
+    )
+    .await?;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (_, _, own) = send(&app, "acme", "GET", "/me/api-keys", None, None).await?;
+    assert_eq!(own["items"][0]["id"], json!(id));
+    assert!(own["items"][0]["revokedAt"].is_null(), "{own}");
     Ok(())
 }
 

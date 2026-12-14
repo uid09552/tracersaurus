@@ -112,6 +112,8 @@ pub fn principal_from_claims(
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AuthMethod {
     Jwt,
+    /// An API key (T4.3): the caller is the key's owner, with at most the key's role.
+    ApiKey,
     /// Dev mode: nothing was checked.
     Dev,
 }
@@ -120,6 +122,7 @@ impl AuthMethod {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Jwt => "jwt",
+            Self::ApiKey => "apiKey",
             Self::Dev => "dev",
         }
     }
@@ -136,6 +139,8 @@ pub struct AuthContext {
     pub subject: String,
     pub display_name: String,
     pub role: Role,
+    /// The public ID of the key, when `method` is `ApiKey`.
+    pub api_key_id: Option<String>,
 }
 
 type Fut<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
@@ -185,6 +190,7 @@ pub async fn dev_context(
         subject: principal.subject,
         display_name: principal.display_name,
         role,
+        api_key_id: None,
     })
 }
 
@@ -232,6 +238,7 @@ impl Authenticator {
             subject: principal.subject,
             display_name: principal.display_name,
             role: principal.role,
+            api_key_id: None,
         })
     }
 }

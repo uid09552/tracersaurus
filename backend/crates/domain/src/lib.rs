@@ -3,6 +3,7 @@
 //! No framework dependencies (no axum, tokio, diesel or clap); the build fails
 //! if one is added (`scripts/check-layers.sh`).
 
+mod api_key;
 mod project;
 mod role;
 mod service;
@@ -14,6 +15,9 @@ mod time;
 mod version;
 mod version_order;
 
+pub use api_key::{
+    ID_LEN, KEY_PREFIX, SECRET_LEN, base32, format_api_key, key_prefix, parse_api_key,
+};
 pub use project::{FieldProblem, check_description, check_labels, check_name, stage_names};
 pub use role::Role;
 pub use service::{check_purl, check_tags};

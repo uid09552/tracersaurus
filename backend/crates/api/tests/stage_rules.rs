@@ -74,6 +74,7 @@ fn app(w: &World, tenant: &str, role: Role) -> Router {
         subject: "sub".to_owned(),
         display_name: "Release Manager".to_owned(),
         role,
+        api_key_id: None,
     };
     router_observed(
         Limits::default(),

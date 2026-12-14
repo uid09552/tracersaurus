@@ -12,20 +12,21 @@ use anyhow::Context;
 use axum::{Router, extract::connect_info::IntoMakeServiceWithConnectInfo};
 use tokio::{net::TcpListener, signal, sync::oneshot};
 use tracersaurus_api::{
-    Limits, Metrics, Secured, TrainApi, metrics_router, project_routes, router_dev_mode,
-    router_observed, service_routes, stage_event_routes, stage_routes, stage_rule_routes,
-    staging_routes, train_routes, v1, version_routes,
+    Limits, Metrics, Secured, TrainApi, api_key_routes, metrics_router, project_routes,
+    router_dev_mode, router_observed, service_routes, stage_event_routes, stage_routes,
+    stage_rule_routes, staging_routes, train_routes, v1, version_routes,
 };
 
 use tracersaurus_application::{
-    projects::Projects, services::Services, stage_events::StageEvents, stage_rules::StageRules,
-    stages::Stages, staging_board::StagingBoard, trains::Trains, versions::Versions,
+    api_keys::ApiKeys, projects::Projects, services::Services, stage_events::StageEvents,
+    stage_rules::StageRules, stages::Stages, staging_board::StagingBoard, trains::Trains,
+    versions::Versions,
 };
 use tracersaurus_domain::Role;
 use tracersaurus_infrastructure::{
-    PgProjectRepository, PgServiceRepository, PgStageEventRepository, PgStageRepository,
-    PgStageRuleRepository, PgStagingBoardRepository, PgTrainRepository, PgVersionRepository,
-    SystemClock, TracingAuditLog,
+    OsKeyGenerator, PgApiKeyRepository, PgProjectRepository, PgServiceRepository,
+    PgStageEventRepository, PgStageRepository, PgStageRuleRepository, PgStagingBoardRepository,
+    PgTrainRepository, PgVersionRepository, SystemClock, TracingAuditLog,
 };
 
 use crate::{auth, config::Config, database, devmode};
@@ -92,11 +93,17 @@ pub async fn serve(config: Config, dev: Option<Role>) -> anyhow::Result<()> {
                 Arc::new(SystemClock),
                 Arc::new(TracingAuditLog),
             ));
-            project_routes(Arc::new(Projects::new(
-                Arc::new(PgProjectRepository::new(pool.clone())),
+            api_key_routes(Arc::new(ApiKeys::new(
+                Arc::new(PgApiKeyRepository::new(pool.clone())),
+                Arc::new(OsKeyGenerator),
                 Arc::new(SystemClock),
                 Arc::new(TracingAuditLog),
             )))
+            .merge(project_routes(Arc::new(Projects::new(
+                Arc::new(PgProjectRepository::new(pool.clone())),
+                Arc::new(SystemClock),
+                Arc::new(TracingAuditLog),
+            ))))
             .merge(stage_routes(Arc::new(Stages::new(
                 Arc::new(PgStageRepository::new(pool.clone())),
                 Arc::new(SystemClock),

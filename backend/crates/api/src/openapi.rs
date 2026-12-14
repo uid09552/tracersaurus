@@ -6,6 +6,7 @@
 use utoipa::OpenApi;
 
 use crate::{
+    api_keys::{ApiKeyCreate, ApiKeyCreated, ApiKeyPage, ApiKeyView},
     auth::{Me, TenantView},
     projects::{
         Actor, Audit, LabelPage, LabelUsageView, ProjectCreate, ProjectPage, ProjectUpdate,
@@ -49,6 +50,9 @@ use crate::{
         crate::stage_rules::set_stage_rules,
         crate::stage_events::record_event,
         crate::stage_events::list_events,
+        crate::api_keys::list_api_keys,
+        crate::api_keys::create_api_key,
+        crate::api_keys::revoke_api_key,
         crate::staging::get_staging_board,
         crate::trains::list_trains,
         crate::trains::put_train,
@@ -94,6 +98,10 @@ use crate::{
         StageEventView,
         StageEventCreate,
         StageEventPage,
+        ApiKeyView,
+        ApiKeyCreate,
+        ApiKeyCreated,
+        ApiKeyPage,
         StagingBoardView,
         RowView,
         CellView,
