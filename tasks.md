@@ -112,7 +112,7 @@ README: calendar with planned and actual release per service, weekly and monthly
 
 | ID | Task | Needs | Approval | Done when |
 | --- | --- | --- | --- | --- |
-| T5.1 ([#51](https://github.com/uid09552/tracersaurus/issues/51)) | [ ] Schedule query: entries in a date range, filters by project, service, stage and state, sorting, late flag (`getSchedule`) | T4.2 | — | Golden schedule answers; range limit enforced |
+| T5.1 ([#51](https://github.com/uid09552/tracersaurus/issues/51)) | [x] Schedule query: entries in a date range, filters by project, service, stage and state, sorting, late flag (`getSchedule`) | T4.2 | — | Golden schedule answers; range limit enforced |
 | T5.2 ([#52](https://github.com/uid09552/tracersaurus/issues/52)) | [ ] UI: calendar component (library chosen by ADR, wrapped, themed with tokens) with week and month views, filters in the URL, a table alternative for accessibility | T5.1 | Yes (new dependency) | Playwright: an event appears on the expected date in both views |
 | T5.3 ([#53](https://github.com/uid09552/tracersaurus/issues/53)) | [ ] UI: table view (`mat-table`) with sorting, column filters, sticky header and cursor paging; CSV export (optional) | T5.1 | — | Playwright: sort and filter assertions on row counts |
 | T5.4 (issue to be created) | [x] Timeline read model (`getTimeline`): train bars, milestones, stage windows, range limit, `truncated` | T4.10, T5.1 | Yes (API) | Golden timeline answers; 422 beyond 400 days |

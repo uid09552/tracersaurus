@@ -6,6 +6,7 @@
 mod api_key;
 mod project;
 mod role;
+mod schedule;
 mod service;
 #[cfg(test)]
 mod service_tests;
@@ -20,6 +21,7 @@ pub use api_key::{
 };
 pub use project::{FieldProblem, check_description, check_labels, check_name, stage_names};
 pub use role::Role;
+pub use schedule::{is_late, planned_date, utc_date};
 pub use service::{check_purl, check_tags};
 pub use stage_state::{EventFacts, EventKind, StageState, StageStatus, derive_status, is_date};
 pub use tenant::{

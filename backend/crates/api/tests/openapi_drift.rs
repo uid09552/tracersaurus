@@ -28,7 +28,6 @@ const NOT_DOCUMENTED_YET: &[&str] = &[
     "getDependencyGraph",
     "getPackage",
     "getSbom",
-    "getSchedule",
     "listDependencies",
     "listPackageDependents",
     "listSboms",

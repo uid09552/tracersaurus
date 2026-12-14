@@ -12,6 +12,7 @@ use crate::projects::{
     CreatedProject, LabelUsage, Project, ProjectChange, ProjectError, ProjectQuery, ProjectRecord,
     ProjectRepository, SortField, Stage,
 };
+use crate::schedule::{ScheduleError, SchedulePair, ScheduleRepository, ScheduleScan};
 use crate::services::{
     ServiceChange, ServiceError, ServiceItem, ServiceQuery, ServiceRecord, ServiceRepository,
 };
@@ -1666,6 +1667,85 @@ impl KeyGenerator for SequentialKeys {
             .to_ascii_lowercase();
         let secret = tracersaurus_domain::base32(&[(*counter % 251) as u8 + 1; 32]);
         Ok((id, secret))
+    }
+}
+
+impl ScheduleRepository for InMemoryProjects {
+    fn scan<'a>(
+        &'a self,
+        tenant: &'a TenantId,
+        scan: &'a ScheduleScan,
+    ) -> Fut<'a, Result<Vec<SchedulePair>, ScheduleError>> {
+        Box::pin(async move {
+            let tenant = tenant.as_str();
+            let projects: Vec<(String, String)> = lock(&self.rows)
+                .iter()
+                .filter(|(t, p)| t == tenant && !p.archived)
+                .map(|(_, p)| (p.id.clone(), p.name.clone()))
+                .collect();
+            let services: Vec<ServiceItem> = lock(&self.services)
+                .iter()
+                .filter(|(t, s)| t == tenant && !s.archived)
+                .map(|(_, s)| s.clone())
+                .collect();
+            let versions: Vec<VersionItem> = lock(&self.versions)
+                .iter()
+                .filter(|(t, v)| t == tenant && (scan.include_archived || !v.archived))
+                .map(|(_, v)| v.clone())
+                .collect();
+            let mut pairs: Vec<SchedulePair> = Vec::new();
+            for version in versions {
+                let Some(service) = services.iter().find(|s| s.id == version.service_id) else {
+                    continue;
+                };
+                let Some((_, project_name)) =
+                    projects.iter().find(|(id, _)| *id == version.project_id)
+                else {
+                    continue;
+                };
+                if scan
+                    .project_id
+                    .as_ref()
+                    .is_some_and(|p| *p != version.project_id)
+                    || scan
+                        .service_id
+                        .as_ref()
+                        .is_some_and(|s| *s != version.service_id)
+                    || scan.version.as_ref().is_some_and(|v| *v != version.version)
+                {
+                    continue;
+                }
+                let events = self.events_of(tenant, &version.id);
+                let stages = lock(&self.stages)
+                    .get(&version.project_id)
+                    .cloned()
+                    .unwrap_or_default();
+                for stage in stages.iter().filter(|s| !s.archived) {
+                    if scan.stage_id.as_ref().is_some_and(|id| *id != stage.id) {
+                        continue;
+                    }
+                    let own: Vec<_> = events.iter().filter(|e| e.stage_id == stage.id).collect();
+                    if own.is_empty() {
+                        continue;
+                    }
+                    pairs.push(SchedulePair {
+                        service_version_id: version.id.clone(),
+                        service_id: service.id.clone(),
+                        service_name: service.name.clone(),
+                        project_id: version.project_id.clone(),
+                        project_name: project_name.clone(),
+                        version: version.version.clone(),
+                        archived: version.archived,
+                        stage_id: stage.id.clone(),
+                        stage_name: stage.name.clone(),
+                        release_of_record: stage.release_of_record,
+                        events: own.iter().map(|e| e.facts()).collect(),
+                    });
+                }
+            }
+            pairs.truncate(scan.max_pairs + 1);
+            Ok(pairs)
+        })
     }
 }
 
