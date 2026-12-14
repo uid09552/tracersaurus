@@ -8,6 +8,7 @@ use utoipa::OpenApi;
 use crate::{
     api_keys::{ApiKeyCreate, ApiKeyCreated, ApiKeyPage, ApiKeyView},
     auth::{Me, TenantView},
+    dependencies::{DependencyCreate, DependencyPage, DependencyView, TargetView},
     projects::{
         Actor, Audit, LabelPage, LabelUsageView, ProjectCreate, ProjectPage, ProjectUpdate,
         ProjectView,
@@ -68,7 +69,10 @@ use crate::{
         crate::trains::put_milestone,
         crate::trains::delete_milestone,
         crate::trains::record_milestone_reached,
-        crate::trains::get_timeline
+        crate::trains::get_timeline,
+        crate::dependencies::list_dependencies,
+        crate::dependencies::add_dependency,
+        crate::dependencies::remove_dependency
     ),
     components(schemas(
         Me,
@@ -123,7 +127,11 @@ use crate::{
         MilestoneList,
         StageWindowView,
         TimelineTrainView,
-        TimelineView
+        TimelineView,
+        DependencyView,
+        DependencyPage,
+        DependencyCreate,
+        TargetView
     ))
 )]
 struct ApiDoc;

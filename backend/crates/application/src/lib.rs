@@ -6,6 +6,7 @@
 
 pub mod api_keys;
 pub mod auth;
+pub mod dependencies;
 pub mod packages;
 pub mod ports;
 pub mod projects;
@@ -22,6 +23,8 @@ pub mod versions;
 
 #[cfg(test)]
 mod api_keys_tests;
+#[cfg(test)]
+mod dependencies_tests;
 #[cfg(test)]
 mod packages_tests;
 #[cfg(test)]

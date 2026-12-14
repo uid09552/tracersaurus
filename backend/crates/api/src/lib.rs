@@ -8,6 +8,7 @@
 
 mod api_keys;
 mod auth;
+mod dependencies;
 mod dev;
 mod failed_keys;
 mod json;
@@ -43,6 +44,7 @@ use tracersaurus_application::ports::Readiness;
 
 pub use api_keys::routes as api_key_routes;
 pub use auth::{Authentication, Operation, Secured, builtin_operations, v1};
+pub use dependencies::routes as dependency_routes;
 pub use json::ValidJson;
 pub use metrics::{Metrics, metrics_router};
 pub use pagination::{Cursor, MAX_CURSOR_LEN, Page};
