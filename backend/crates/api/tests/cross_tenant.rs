@@ -22,8 +22,8 @@ use serde_json::{Value, json};
 use tower::ServiceExt;
 use tracersaurus_api::{
     Authentication, Limits, Metrics, TrainApi, builtin_operations, project_routes, router_observed,
-    service_routes, stage_event_routes, stage_routes, stage_rule_routes, train_routes, v1,
-    version_routes,
+    service_routes, stage_event_routes, stage_routes, stage_rule_routes, staging_routes,
+    train_routes, v1, version_routes,
 };
 use tracersaurus_application::{
     auth::{AuthError, Authenticator, ClaimSettings, Principal, UserDirectory},
@@ -33,6 +33,7 @@ use tracersaurus_application::{
     stage_events::StageEvents,
     stage_rules::StageRules,
     stages::Stages,
+    staging_board::StagingBoard,
     testing::InMemoryProjects,
     trains::Trains,
     versions::Versions,
@@ -73,7 +74,7 @@ fn fixtures() -> Vec<(&'static str, Fixture)> {
         ("createStage", Project),
         ("updateStage", Project),
         ("reorderStages", Project),
-        ("getStagingBoard", Pending("T4.4")),
+        ("getStagingBoard", Project),
         ("listTrains", Project),
         ("putTrain", Project),
         ("getTrain", Project),
@@ -192,6 +193,12 @@ fn pending_means_no_route_and_a_checked_operation_has_one() -> TestResult {
         )
         .chain(stage_event_routes(events()).operations().iter().cloned())
         .chain(train_routes(train_api()).operations().iter().cloned())
+        .chain(
+            staging_routes(board_over(Arc::new(InMemoryProjects::default())))
+                .operations()
+                .iter()
+                .cloned(),
+        )
         .map(|o| (o.method.to_owned(), o.path))
         .collect();
     let operations = spec_operations()?;
@@ -340,6 +347,10 @@ fn train_api() -> TrainApi {
     }
 }
 
+fn board_over(store: Arc<InMemoryProjects>) -> Arc<StagingBoard> {
+    Arc::new(StagingBoard::new(store.clone(), store))
+}
+
 fn trains() -> Arc<Trains> {
     trains_over(Arc::new(InMemoryProjects::default()))
 }
@@ -378,6 +389,22 @@ fn app_over(
     events: Arc<StageEvents>,
     trains: Arc<Trains>,
 ) -> Router {
+    app_with_routes(
+        project_routes(projects)
+            .merge(stage_routes(stages))
+            .merge(service_routes(services))
+            .merge(stage_rule_routes(rules))
+            .merge(train_routes(TrainApi {
+                trains,
+                versions: versions.clone(),
+                events: events.clone(),
+            }))
+            .merge(version_routes(versions, events.clone()))
+            .merge(stage_event_routes(events)),
+    )
+}
+
+fn app_with_routes(routes: tracersaurus_api::Secured) -> Router {
     let authentication = Authentication::Tokens(Arc::new(Authenticator::new(
         Arc::new(Verifier),
         Arc::new(Directory),
@@ -386,20 +413,7 @@ fn app_over(
     router_observed(
         Limits::default(),
         Arc::new(Ready),
-        v1(
-            authentication,
-            project_routes(projects)
-                .merge(stage_routes(stages))
-                .merge(service_routes(services))
-                .merge(stage_rule_routes(rules))
-                .merge(train_routes(TrainApi {
-                    trains,
-                    versions: versions.clone(),
-                    events: events.clone(),
-                }))
-                .merge(version_routes(versions, events.clone()))
-                .merge(stage_event_routes(events)),
-        ),
+        v1(authentication, routes),
         Arc::new(Metrics::new()),
     )
 }
@@ -1128,5 +1142,49 @@ async fn train_operations_never_reach_another_tenants_trains() -> TestResult {
     let (status, _, again) = send(&app, "acme", "GET", &trains, None, None).await?;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(again["archived"], json!(false));
+    Ok(())
+}
+
+/// The staging board of another tenant's project: 404, the same as an unknown project,
+/// and the owner's board keeps its data.
+#[tokio::test]
+async fn the_staging_board_never_reaches_another_tenants_project() -> TestResult {
+    let store = Arc::new(InMemoryProjects::default());
+    let projects = Arc::new(Projects::new(store.clone(), clock(), Arc::new(Quiet)));
+    let services = Arc::new(Services::new(store.clone(), clock(), Arc::new(Quiet)));
+    let app = app_with_routes(
+        project_routes(projects)
+            .merge(service_routes(services))
+            .merge(staging_routes(Arc::new(StagingBoard::new(
+                store.clone(),
+                store,
+            )))),
+    );
+    let (_, _, made) = send(
+        &app,
+        "acme",
+        "POST",
+        "/projects",
+        None,
+        Some(r#"{"name":"P"}"#),
+    )
+    .await?;
+    let project = made["id"].as_str().ok_or("id")?.to_owned();
+    send(
+        &app,
+        "acme",
+        "POST",
+        &format!("/projects/{project}/services"),
+        None,
+        Some(r#"{"name":"Secret-Service"}"#),
+    )
+    .await?;
+    let path = format!("/projects/{project}/staging");
+    let (status, _, body) = send(&app, "other", "GET", &path, None, None).await?;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert!(!body.to_string().contains("Secret-Service"), "{body}");
+    let (status, _, own) = send(&app, "acme", "GET", &path, None, None).await?;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(own["rows"][0]["serviceName"], "Secret-Service");
     Ok(())
 }

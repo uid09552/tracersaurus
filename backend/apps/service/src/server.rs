@@ -14,17 +14,18 @@ use tokio::{net::TcpListener, signal, sync::oneshot};
 use tracersaurus_api::{
     Limits, Metrics, Secured, TrainApi, metrics_router, project_routes, router_dev_mode,
     router_observed, service_routes, stage_event_routes, stage_routes, stage_rule_routes,
-    train_routes, v1, version_routes,
+    staging_routes, train_routes, v1, version_routes,
 };
 
 use tracersaurus_application::{
     projects::Projects, services::Services, stage_events::StageEvents, stage_rules::StageRules,
-    stages::Stages, trains::Trains, versions::Versions,
+    stages::Stages, staging_board::StagingBoard, trains::Trains, versions::Versions,
 };
 use tracersaurus_domain::Role;
 use tracersaurus_infrastructure::{
     PgProjectRepository, PgServiceRepository, PgStageEventRepository, PgStageRepository,
-    PgStageRuleRepository, PgTrainRepository, PgVersionRepository, SystemClock, TracingAuditLog,
+    PgStageRuleRepository, PgStagingBoardRepository, PgTrainRepository, PgVersionRepository,
+    SystemClock, TracingAuditLog,
 };
 
 use crate::{auth, config::Config, database, devmode};
@@ -112,6 +113,10 @@ pub async fn serve(config: Config, dev: Option<Role>) -> anyhow::Result<()> {
                 versions,
                 events: events.clone(),
             }))
+            .merge(staging_routes(Arc::new(StagingBoard::new(
+                Arc::new(PgStageRepository::new(pool.clone())),
+                Arc::new(PgStagingBoardRepository::new(pool.clone())),
+            ))))
             .merge(stage_event_routes(events))
             .merge(stage_rule_routes(Arc::new(StageRules::new(
                 Arc::new(PgStageRuleRepository::new(pool.clone())),

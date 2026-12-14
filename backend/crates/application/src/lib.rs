@@ -11,6 +11,7 @@ pub mod services;
 pub mod stage_events;
 pub mod stage_rules;
 pub mod stages;
+pub mod staging_board;
 pub mod tenants;
 pub mod testing;
 pub mod trains;
@@ -29,5 +30,7 @@ mod trains_tests;
 mod services_tests;
 #[cfg(test)]
 mod stages_tests;
+#[cfg(test)]
+mod staging_board_tests;
 #[cfg(test)]
 mod versions_tests;
