@@ -256,6 +256,30 @@ Feature: Main dashboard: release train status by stage
     When I choose "Edit release train"
     Then the release train page of "RTrain-2026.11" opens
 
+  @REQ-DSH-034
+  Scenario: The release trains are listed as bars and can be chosen
+    Given the project "shop" has the trains "RTrain-2026.12" and "RTrain-2027.01"
+    When I open the dashboard for "RTrain-2026.12" in "shop"
+    Then the train panel lists both trains with their status
+    When I choose "RTrain-2027.01" in the panel
+    Then the dashboard shows "RTrain-2027.01"
+
+  @REQ-DSH-035
+  Scenario: The date range of the train panel
+    Given the dashboard shows the train panel
+    When I choose "2W"
+    Then the range covers 14 days from the Monday of this week
+    When I choose "Custom" and set the range "2026-12-01" to "2026-12-31"
+    Then the range text reads "Dec 1 – Dec 31"
+
+  @REQ-DSH-036
+  Scenario: The train panel can be hidden, and the browser remembers it
+    Given the dashboard shows the train panel
+    When I hide the panel and reload the page
+    Then the panel stays hidden and names the selected train
+    When I show the panel
+    Then the trains are listed again
+
   @REQ-DSH-033
   Scenario: A stage bar shows its date
     Given "orders 2.16.0" was released to "dev" on "2026-12-02" and has a planned date "2026-12-28" at "prod"

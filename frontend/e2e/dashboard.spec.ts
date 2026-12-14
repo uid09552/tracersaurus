@@ -521,6 +521,46 @@ const SBOM_ID = '00000000-0000-4000-8000-000000007001';
 const menu = (page: Page) => page.locator('[data-testid="context-menu"]');
 const menuItems = (page: Page) => menu(page).getByRole('menuitem');
 
+test.describe('train panel (REQ-DSH-034 to 036)', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.clock.setFixedTime(new Date('2026-12-14T09:00:00Z'));
+  });
+
+  test('REQ-DSH-034: the trains are bars with a status, and can be chosen', async ({ page }) => {
+    await open(page, user, dashboard(TRAIN));
+    await expect(byId(page, 'train-select')).toHaveCount(0);
+    await expect(byId(page, 'train-row')).toHaveCount(4);
+    await expect(page.locator(`[data-testid="train-row"][data-train="${TRAIN}"] .pill`)).toHaveText(
+      'On Track',
+    );
+    await page.locator(`[data-testid="train-row"][data-train="${TRAIN_NOV}"] button`).click();
+    await expect(page).toHaveURL(new RegExp(`train=${TRAIN_NOV}`));
+  });
+
+  test('REQ-DSH-035: a preset or a custom date range', async ({ page }) => {
+    await open(page, user, dashboard(TRAIN));
+    await byId(page, 'range-2W').click();
+    await expect(byId(page, 'train-range-text')).toHaveText('Dec 14 – Dec 27');
+    await byId(page, 'range-custom').click();
+    await byId(page, 'range-from').fill('2026-12-01');
+    await byId(page, 'range-to').fill('2026-12-31');
+    await expect(byId(page, 'train-range-text')).toHaveText('Dec 1 – Dec 31');
+  });
+
+  test('REQ-DSH-036: the panel can be hidden, and the browser remembers it', async ({ page }) => {
+    await open(page, user, dashboard(TRAIN));
+    await expect(byId(page, 'train-row').first()).toBeVisible();
+    await byId(page, 'trains-toggle').click();
+    await expect(byId(page, 'train-row')).toHaveCount(0);
+    await expect(byId(page, 'train-current')).toHaveText('RTrain-2026.12');
+    await page.reload();
+    await expect(byId(page, 'train-current')).toHaveText('RTrain-2026.12');
+    await expect(byId(page, 'train-row')).toHaveCount(0);
+    await byId(page, 'trains-toggle').click();
+    await expect(byId(page, 'train-row').first()).toBeVisible();
+  });
+});
+
 test.describe('stage bar dates (REQ-DSH-033)', () => {
   test('REQ-DSH-033: a stage bar shows its date', async ({ page }) => {
     await open(page, user, dashboard(TRAIN));

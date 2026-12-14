@@ -40,6 +40,7 @@ import { progressOf, relatedTrains, trainStatus } from './overview.logic';
 import { ReleaseGrid } from './release-grid';
 import { windowOf } from './timeline.logic';
 import { TrainOverview } from './train-overview';
+import { TrainTimeline } from './train-timeline';
 
 interface Modal {
   showModal(): Promise<void>;
@@ -66,6 +67,7 @@ type Failure = { title: string; traceId?: string };
     ErrorState,
     ReleaseGrid,
     TrainOverview,
+    TrainTimeline,
   ],
   template: `
     <div class="page" data-testid="dashboard-page" (contextmenu)="areaMenu($event)">
@@ -81,22 +83,16 @@ type Failure = { title: string; traceId?: string };
       @if (failure(); as f) {
         <app-error-state [title]="f.title" [traceId]="f.traceId" />
       } @else {
+        @if (projectId()) {
+          <app-train-timeline
+            [trains]="trains()"
+            [selectedId]="trainId() ?? undefined"
+            (choose)="chooseTrain($event)"
+            (menu)="trainRowMenu($event)"
+          />
+        }
+
         <div class="toolbar">
-          @if (trains().length > 0) {
-            <div class="pick">
-              <app-icon name="train" [size]="22" />
-              <ix-select
-                data-testid="train-select"
-                label="Release Train"
-                [value]="trainId() ?? ''"
-                (valueChange)="chooseTrain($event.detail)"
-              >
-                @for (t of trains(); track t.id) {
-                  <ix-select-item [label]="t.name" [value]="t.id" />
-                }
-              </ix-select>
-            </div>
-          }
           @if (stageNames().length > 0) {
             <fieldset class="stages">
               <legend>Stages</legend>
@@ -907,7 +903,7 @@ export class Dashboard implements OnInit, OnDestroy {
     const target = event.target as HTMLElement;
     if (
       target.closest(
-        'a, button, input, textarea, select, table, canvas, ix-select, ix-checkbox, ix-input, ix-textarea, ix-modal, app-dependency-graph, app-dependency-tree, app-train-overview, aside',
+        'a, button, input, textarea, select, table, canvas, ix-select, ix-checkbox, ix-input, ix-textarea, ix-modal, app-dependency-graph, app-dependency-tree, app-train-overview, app-train-timeline, aside',
       )
     )
       return;
@@ -921,6 +917,12 @@ export class Dashboard implements OnInit, OnDestroy {
       else if (id === 'release') this.newRelease();
       else this.newProject();
     });
+  }
+
+  /** A train row of the train panel: the same menu as a related release (REQ-DSH-031). */
+  protected trainRowMenu(event: { event: MouseEvent; id: string }): void {
+    event.event.preventDefault();
+    this.trainMenu({ trainId: event.id, x: event.event.clientX, y: event.event.clientY });
   }
 
   /** A train of the overview (REQ-DSH-031). */

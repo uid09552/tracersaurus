@@ -1,0 +1,40 @@
+import { describe, expect, it } from 'vitest';
+import { barOf, rangeOf, trainState, daysIn } from './train-timeline.logic';
+
+const train = (startDate: string, endDate: string, archived = false) => ({
+  startDate,
+  endDate,
+  archived,
+});
+
+describe('train timeline logic', () => {
+  it('a preset range starts on the Monday of the week of today', () => {
+    // 2026-12-10 is a Thursday
+    expect(rangeOf('2W', new Date('2026-12-10T12:00:00Z'))).toEqual({
+      from: '2026-12-07',
+      to: '2026-12-20',
+    });
+    expect(rangeOf('4W', new Date('2026-12-10T12:00:00Z')).to).toBe('2027-01-03');
+    expect(rangeOf('8W', new Date('2026-12-10T12:00:00Z')).to).toBe('2027-01-31');
+  });
+
+  it('counts the days of a range, both ends included', () => {
+    expect(daysIn({ from: '2026-12-07', to: '2026-12-20' })).toBe(14);
+  });
+
+  it('places a bar by percent and clips it to the range', () => {
+    const range = { from: '2026-12-07', to: '2026-12-20' };
+    expect(barOf(train('2026-12-07', '2026-12-13'), range)).toEqual({ left: 0, width: 50 });
+    expect(barOf(train('2026-12-01', '2026-12-09'), range)?.left).toBe(0);
+    expect(barOf(train('2026-12-01', '2026-12-09'), range)?.width).toBeCloseTo((3 / 14) * 100);
+    expect(barOf(train('2026-11-01', '2026-11-30'), range)).toBeUndefined();
+  });
+
+  it('derives the state from the dates', () => {
+    const today = new Date('2026-12-10T12:00:00Z');
+    expect(trainState(train('2026-12-01', '2026-12-20'), today)).toBe('On Track');
+    expect(trainState(train('2026-11-01', '2026-11-30'), today)).toBe('Released');
+    expect(trainState(train('2027-01-01', '2027-01-31'), today)).toBe('Planned');
+    expect(trainState(train('2026-12-01', '2026-12-20', true), today)).toBe('Archived');
+  });
+});
