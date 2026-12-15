@@ -54,6 +54,7 @@ pub use dependencies::routes as dependency_routes;
 pub use dependency_graph::routes as dependency_graph_routes;
 pub use dependents::routes as dependents_routes;
 pub use json::ValidJson;
+pub use mcp::contract as mcp_contract;
 pub use metrics::{Metrics, metrics_router};
 pub use package_tags::routes as package_tag_routes;
 pub use packages::routes as package_routes;

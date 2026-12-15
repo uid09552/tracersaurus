@@ -835,6 +835,30 @@ async fn call(
     }
 }
 
+/// The tool contract (`api/mcp-tools.json`): names, descriptions, input
+/// schemas, annotations, the role needed and the REST operation behind each
+/// tool. A test compares it with the file.
+pub fn contract() -> Value {
+    let list: Vec<Value> = tools()
+        .iter()
+        .map(|tool| {
+            let mut entry = definition(tool);
+            if let Some(map) = entry.as_object_mut() {
+                map.insert(
+                    "requiredRole".to_owned(),
+                    Value::String(if tool.write { "user" } else { "viewer" }.to_owned()),
+                );
+                map.insert(
+                    "rest".to_owned(),
+                    Value::String(format!("{} {}", tool.method, tool.path)),
+                );
+            }
+            entry
+        })
+        .collect();
+    json!({"tools": list})
+}
+
 /// `POST /mcp` over `rest`, the REST router without authentication.
 pub(crate) fn router(rest: Router) -> Router {
     Router::new().route("/mcp", post(handle)).with_state(rest)
