@@ -41,6 +41,8 @@ A1 (streamable HTTP at `/mcp`), amended in two points for v1, to be confirmed in
 
 **Proposed answers from the T0.7a review** (2026-12-13; a person confirms or changes them; see [the design](../designs/auth-rbac-mcp.md), sections 7 and 12). Open question 4: no stdio in v1, later only as a thin proxy to `/mcp` with an API key. Question 5: no confirmation argument; use `viewer` keys for assistants and `destructiveHint` annotations. Authorization on every request with nothing cached in the session; `Origin` validation; v1 clients use API keys and the OAuth discovery flow is deferred; a separate audience for JWTs on `/mcp`. Delivery order: read tools first, then write tools. Whether write tools need an extra confirmation argument is decided separately (T8b.10).
 
+**T8b.10 decision (accepted with this ADR): write tools take no extra confirmation argument.** An assistant that can be steered by injected text could fill in such an argument as easily as any other. The controls are instead: `viewer` keys for assistants (no write tools at all), `readOnlyHint` and `destructiveHint` annotations so clients ask a person, the `etag` requirement on updates, no delete tools, size caps on returned text, and an audit line per call. A setup that must not write uses a `viewer` key.
+
 ## Consequences
 
 * **Security.** A01: one role check for REST and MCP; cross-tenant tests over every tool (T8b.8). A05: prompt injection through stored text is mitigated, not solved; teams should give assistants `viewer` keys unless they must write.
