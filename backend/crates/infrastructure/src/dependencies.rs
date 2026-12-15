@@ -103,7 +103,9 @@ struct Row {
 const SELECT_ITEM: &str = "SELECT d.id::text AS id, d.service_version_id::text AS service_version_id, \
      d.source, d.sbom_id::text AS sbom_id, \
      (extract(epoch FROM d.created_at) * 1000000)::bigint AS created_micros, d.created_by_kind, d.created_by_id, d.created_by_name, \
-     EXISTS (SELECT 1 FROM dependencies c WHERE c.service_version_id = d.target_service_version_id) AS has_children, \
+     (EXISTS (SELECT 1 FROM dependencies c WHERE c.service_version_id = d.target_service_version_id) \
+      OR EXISTS (SELECT 1 FROM package_edges e WHERE e.service_version_id = d.service_version_id \
+                 AND e.parent_package_id = d.target_package_id)) AS has_children, \
      p.id::text AS p_id, p.key AS p_key, p.purl AS p_purl, p.purl_missing AS p_missing, p.name AS p_name, p.version AS p_version, \
      t.id::text AS t_id, t.service_id::text AS t_service_id, s.name AS t_service_name, \
      t.project_id::text AS t_project_id, t.version AS t_version, t.archived AS t_archived \
@@ -337,21 +339,45 @@ async fn list(
         return Ok(Err(DependencyError::NotFound));
     }
     if let Some(parent) = &query.parent_package_id {
-        // Package-to-package edges come with the SBOM parser (T7.3): a package
-        // that is a direct target here has no children yet.
-        let direct: Vec<Id> = diesel::sql_query(
+        // The packages below a package are the edges of this version's SBOM. A
+        // package is a valid parent if it is a direct target or on an edge.
+        let known: Vec<Id> = diesel::sql_query(
             "SELECT id::text AS id FROM dependencies WHERE service_version_id = $1::uuid \
-             AND target_package_id = $2::uuid LIMIT 1",
+               AND target_package_id = $2::uuid \
+             UNION ALL SELECT $2::text AS id FROM package_edges WHERE service_version_id = $1::uuid \
+               AND (parent_package_id = $2::uuid OR child_package_id = $2::uuid) LIMIT 1",
         )
         .bind::<Text, _>(version)
         .bind::<Text, _>(parent)
         .load(conn)
         .await?;
-        return Ok(if direct.is_empty() {
-            Err(DependencyError::NotFound)
-        } else {
-            Ok(Vec::new())
-        });
+        if known.is_empty() {
+            return Ok(Err(DependencyError::NotFound));
+        }
+        // An edge has no row ID of its own: a stable UUID is derived from it.
+        let rows: Vec<Row> = diesel::sql_query(
+            "SELECT * FROM (SELECT md5(e.sbom_id::text || e.parent_package_id::text || e.child_package_id::text)::uuid::text AS id, \
+               e.service_version_id::text AS service_version_id, 'sbom'::text AS source, e.sbom_id::text AS sbom_id, \
+               (extract(epoch FROM s.uploaded_at) * 1000000)::bigint AS created_micros, \
+               s.uploaded_by_kind AS created_by_kind, s.uploaded_by_id AS created_by_id, s.uploaded_by_name AS created_by_name, \
+               EXISTS (SELECT 1 FROM package_edges g WHERE g.service_version_id = e.service_version_id \
+                       AND g.parent_package_id = e.child_package_id) AS has_children, \
+               p.id::text AS p_id, p.key AS p_key, p.purl AS p_purl, p.purl_missing AS p_missing, p.name AS p_name, p.version AS p_version, \
+               NULL::text AS t_id, NULL::text AS t_service_id, NULL::text AS t_service_name, \
+               NULL::text AS t_project_id, NULL::text AS t_version, NULL::boolean AS t_archived \
+             FROM package_edges e \
+             JOIN sboms s ON s.tenant_id = e.tenant_id AND s.id = e.sbom_id \
+             JOIN packages p ON p.tenant_id = e.tenant_id AND p.id = e.child_package_id \
+             WHERE e.service_version_id = $1::uuid AND e.parent_package_id = $2::uuid) t \
+             WHERE ($3::text IS NULL OR t.id > $3) ORDER BY t.id LIMIT $4",
+        )
+        .bind::<Text, _>(version)
+        .bind::<Text, _>(parent)
+        .bind::<Nullable<Text>, _>(&query.after)
+        .bind::<BigInt, _>(i64::from(query.limit) + 1)
+        .load(conn)
+        .await?;
+        return Ok(Ok(rows.into_iter().filter_map(item).collect()));
     }
     let pattern = query.q.as_deref().map(like_escape);
     let rows: Vec<Row> = diesel::sql_query(format!(
