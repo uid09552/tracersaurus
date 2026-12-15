@@ -46,6 +46,11 @@ export function dayPosition(date: Date, range: DateRange): number | undefined {
   return offset >= 0 && offset < daysIn(range) ? ((offset + 0.5) / daysIn(range)) * 100 : undefined;
 }
 
+/** Where a date is in the range, percent, or undefined outside it. */
+export function datePosition(date: string, range: DateRange): number | undefined {
+  return dayPosition(new Date(`${date.slice(0, 10)}T00:00:00Z`), range);
+}
+
 /** The state shown for a train, derived from its dates and the archive flag. */
 export function trainState(
   train: TrainDates,
@@ -68,42 +73,39 @@ export interface StageSpan {
   done: boolean;
 }
 
-export interface StageDates {
+export interface StageWindowLike {
   stageName: string;
-  plannedDate?: string;
-  actualAt?: string;
+  from: string;
+  to: string;
 }
 
 /**
- * The stages of a train as consecutive spans: each ends on the last date any
- * member has for the stage (actual, else planned) and starts the day after the
- * previous one; the first starts on the train's start date. Stages without a
- * date have no span.
+ * The stages of a train as consecutive spans: each ends on the last date of
+ * its stage window and starts the day after the previous one; the first starts
+ * on the train's start date. `tone` is the index of the stage in `order` (all
+ * stage names of the project in stage order), so a stage keeps its color when
+ * an earlier one has no date. A span is done once its end lies before today.
  */
-export function stageSpans(members: StageDates[][], trainStart: string): StageSpan[] {
-  const order: string[] = [];
-  for (const stages of members) {
-    for (const s of stages) if (!order.includes(s.stageName)) order.push(s.stageName);
-  }
+export function stageSpans(
+  windows: StageWindowLike[],
+  trainStart: string,
+  today: string,
+  order: string[] = windows.map((w) => w.stageName),
+): StageSpan[] {
   const spans: StageSpan[] = [];
   let from = trainStart.slice(0, 10);
-  order.forEach((stage, tone) => {
-    const entries = members.flatMap((stages) => stages.filter((s) => s.stageName === stage));
-    const dates = entries
-      .map((s) => (s.actualAt ? s.actualAt.slice(0, 10) : s.plannedDate?.slice(0, 10)))
-      .filter((d): d is string => !!d);
-    if (dates.length === 0) return;
-    const to = dates.reduce((a, b) => (a > b ? a : b));
-    if (to < from) return;
+  for (const w of windows) {
+    const to = w.to.slice(0, 10);
+    if (to < from) continue;
     spans.push({
-      stage,
+      stage: w.stageName,
       from,
       to,
-      tone,
-      done: entries.every((s) => !!s.actualAt),
+      tone: Math.max(0, order.indexOf(w.stageName)),
+      done: to < today,
     });
     from = iso(utc(to) + DAY);
-  });
+  }
   return spans;
 }
 

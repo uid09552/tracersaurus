@@ -7,6 +7,7 @@ import type {
   MilestoneReached,
   Service,
   ServiceVersion,
+  Timeline,
   Train,
   TrainPut,
   TrainUpdate,
@@ -29,6 +30,8 @@ export interface TrainsApi {
   create(projectId: string, body: NewTrain): Promise<TrainInfo>;
   train(id: string): Promise<{ train: TrainInfo; etag: string }>;
   update(id: string, etag: string, body: TrainChange): Promise<TrainInfo>;
+  /** The trains of a project that overlap a date range, with milestones and stage windows, in one call. */
+  timeline(projectId: string, from: string, to: string): Promise<Timeline>;
   members(id: string): Promise<MemberInfo[]>;
   addMember(trainId: string, versionId: string): Promise<void>;
   removeMember(trainId: string, versionId: string): Promise<void>;
@@ -88,6 +91,13 @@ export function createTrainsApi(config: RuntimeConfig, token: () => string | und
           body,
         }),
       );
+    },
+    async timeline(projectId, from, to) {
+      const result = await client.get<{ 200: Timeline }>({
+        url: '/timeline',
+        query: { projectId, from, to },
+      });
+      return need(result);
     },
     async members(id) {
       const result = await client.get<{ 200: { items: MemberInfo[] } }>({

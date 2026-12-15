@@ -1,13 +1,22 @@
-import { CUSTOM_ELEMENTS_SCHEMA, Component, computed, input, output, signal } from '@angular/core';
+import {
+  CUSTOM_ELEMENTS_SCHEMA,
+  Component,
+  OnInit,
+  computed,
+  input,
+  output,
+  signal,
+} from '@angular/core';
 import type { TrainInfo } from '../../api/trains-api';
 import { Icon } from './icon';
 import {
   DateRange,
-  StageDates,
+  StageWindowLike,
   StageSpan,
   Preset,
   barOf,
   dayPosition,
+  datePosition,
   daysIn,
   rangeOf,
   spanBar,
@@ -181,6 +190,17 @@ function readHidden(): boolean {
                         {{ shortDate(t.startDate) }} – {{ shortDate(t.endDate) }}
                       </span>
                     }
+                  }
+                  @for (m of milestonesFor(t); track m.name) {
+                    <span
+                      class="milestone"
+                      data-testid="train-milestone"
+                      [style.left.%]="m.left"
+                      [attr.title]="m.name + ': ' + m.plannedDate"
+                    >
+                      <span class="flag" aria-hidden="true"></span>
+                      <span class="m-date">{{ shortDate(m.plannedDate) }}</span>
+                    </span>
                   }
                 </span>
               </div>
@@ -381,6 +401,31 @@ function readHidden(): boolean {
     .bar[data-state='Planned'] {
       background: #f7c47a;
     }
+    .milestone {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      display: flex;
+      align-items: center;
+      gap: 0.2rem;
+      transform: translateX(-0.4rem);
+      pointer-events: auto;
+    }
+    .flag {
+      width: 0.8rem;
+      height: 0.8rem;
+      transform: rotate(45deg);
+      background: #1b2a41;
+      border: 2px solid #fff;
+      box-shadow: 0 0 0 1px #1b2a41;
+    }
+    .m-date {
+      font-size: 0.7rem;
+      font-weight: 600;
+      background: rgb(255 255 255 / 85%);
+      border-radius: 0.3rem;
+      padding-inline: 0.2rem;
+    }
     .today {
       position: absolute;
       top: 0;
@@ -394,12 +439,16 @@ function readHidden(): boolean {
     }
   `,
 })
-export class TrainTimeline {
+export class TrainTimeline implements OnInit {
   readonly trains = input<TrainInfo[]>([]);
   readonly selectedId = input<string>();
   readonly today = input<Date>(new Date());
-  /** The stage dates of each member of a train, by train id: the stages are cut from them. */
-  readonly schedules = input<Record<string, StageDates[][]>>({});
+  /** The stage windows of each train by train id, from the timeline: the stages are cut from them. */
+  readonly windows = input<Record<string, StageWindowLike[]>>({});
+  /** The milestones of each train by train id. */
+  readonly milestones = input<Record<string, { name: string; plannedDate: string }[]>>({});
+  /** The range changed: the dashboard loads the timeline for it. */
+  readonly rangeChange = output<DateRange>();
   readonly choose = output<string>();
   readonly menu = output<{ event: MouseEvent; id: string }>();
 
@@ -440,6 +489,10 @@ export class TrainTimeline {
     if (id && id !== this.selectedId()) this.choose.emit(id);
   }
 
+  ngOnInit(): void {
+    this.rangeChange.emit(this.range());
+  }
+
   protected toggle(): void {
     const next = !this.hidden();
     this.hidden.set(next);
@@ -453,6 +506,7 @@ export class TrainTimeline {
   protected setPreset(p: Preset): void {
     this.mode.set(p);
     this.custom.set(rangeOf(p, this.today()));
+    this.rangeChange.emit(this.range());
   }
 
   protected setCustom(which: 'from' | 'to', value: string): void {
@@ -460,11 +514,29 @@ export class TrainTimeline {
     const next = { ...this.custom(), [which]: value };
     if (next.to < next.from) return;
     this.custom.set(next);
+    this.rangeChange.emit(this.range());
   }
 
   protected spansFor(t: TrainInfo): StageSpan[] {
-    const members = this.schedules()[t.id];
-    return members ? stageSpans(members, t.startDate) : [];
+    const windows = this.windows()[t.id];
+    return windows
+      ? stageSpans(windows, t.startDate, this.today().toISOString().slice(0, 10), this.order())
+      : [];
+  }
+
+  /** All stage names of the listed trains, in stage order: a stage keeps its color. */
+  private readonly order = computed(() => {
+    const names: string[] = [];
+    for (const list of Object.values(this.windows())) {
+      for (const w of list) if (!names.includes(w.stageName)) names.push(w.stageName);
+    }
+    return names;
+  });
+
+  protected milestonesFor(t: TrainInfo) {
+    return (this.milestones()[t.id] ?? [])
+      .map((m) => ({ ...m, left: datePosition(m.plannedDate, this.range()) }))
+      .filter((m): m is typeof m & { left: number } => m.left !== undefined);
   }
 
   protected spanBarOf(span: StageSpan) {

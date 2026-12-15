@@ -591,6 +591,20 @@ test.describe('train panel (REQ-DSH-034 to 036)', () => {
     await expect(page).toHaveURL(new RegExp(`train=${TRAIN_NOV}`));
   });
 
+  test('REQ-DSH-040: a milestone is a marker with its date', async ({ page }) => {
+    await open(page, user, dashboard(TRAIN), {
+      milestones: {
+        [TRAIN]: [{ name: 'code-freeze', plannedDate: '2026-12-20' }],
+      },
+    });
+    const marker = page.locator(
+      `[data-testid="train-row"][data-train="${TRAIN}"] [data-testid="train-milestone"]`,
+    );
+    await expect(marker).toHaveCount(1);
+    await expect(marker).toContainText('Dec 20');
+    await expect(marker).toHaveAttribute('title', 'code-freeze: 2026-12-20');
+  });
+
   test('REQ-DSH-036: the panel can be hidden, and the browser remembers it', async ({ page }) => {
     await open(page, user, dashboard(TRAIN));
     await expect(byId(page, 'train-row').first()).toBeVisible();
