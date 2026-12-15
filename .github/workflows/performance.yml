@@ -1,0 +1,38 @@
+# Nightly latency check on generated data at ten times the stated scale (task T9.1).
+# The same test runs at scale 1 in `make verify`.
+name: performance
+
+on:
+  schedule:
+    - cron: '17 2 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  performance:
+    name: latency limits at 10x
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Install the pinned Rust toolchain
+        working-directory: backend
+        run: rustup toolchain install && rustup show active-toolchain
+
+      - name: Cache cargo and build output
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/bin
+            backend/target
+          key: cargo-perf-${{ runner.os }}-${{ hashFiles('backend/Cargo.lock', 'backend/rust-toolchain.toml') }}
+
+      - name: Measure p95 latencies at scale 10
+        working-directory: backend
+        env:
+          TRACERSAURUS_PERF_SCALE: '10'
+        run: scripts/with-postgres.sh cargo test -p tracersaurus-infrastructure --test performance -- --nocapture
