@@ -2465,7 +2465,7 @@ components:
     Sbom:
       type: object
       additionalProperties: false
-      required: [id, serviceVersionId, format, sha256, sizeBytes, status, current, uploadedAt, uploadedBy]
+      required: [id, serviceVersionId, format, sha256, sizeBytes, status, licenses, current, uploadedAt, uploadedBy]
       properties:
         id: { $ref: '#/components/schemas/Id' }
         serviceVersionId: { $ref: '#/components/schemas/Id' }
@@ -2475,6 +2475,11 @@ components:
         sizeBytes: { type: integer, minimum: 0 }
         status: { type: string, enum: [pending, parsed, failed] }
         componentCount: { type: integer, minimum: 0 }
+        licenses:
+          description: Distinct licenses declared by the components, sorted. Empty until parsed.
+          type: array
+          maxItems: 200
+          items: { type: string, maxLength: 4096 }
         error:
           description: Set when status is failed.
           $ref: '#/components/schemas/Problem'

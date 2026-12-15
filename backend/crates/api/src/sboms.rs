@@ -146,6 +146,7 @@ pub(crate) struct SbomView {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     component_count: Option<i32>,
+    licenses: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     error: Option<SbomProblem>,
@@ -172,6 +173,7 @@ fn view(item: &SbomItem, trace: &TraceId) -> SbomView {
         size_bytes: item.size_bytes,
         status: item.status.as_str(),
         component_count: item.component_count,
+        licenses: item.licenses.clone(),
         error: item.error.as_ref().map(|failure| SbomProblem {
             kind: "https://tracersaurus.dev/problems/sbom-parse-failed".to_owned(),
             title: failure.title.clone(),

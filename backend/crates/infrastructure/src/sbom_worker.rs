@@ -232,6 +232,14 @@ impl SbomWorker {
             revision.uploaded_by_id.clone(),
             revision.uploaded_by_name.clone(),
         );
+        let mut licenses: Vec<String> = sbom
+            .components
+            .iter()
+            .flat_map(|c| c.licenses.iter().cloned())
+            .collect();
+        licenses.sort();
+        licenses.dedup();
+        licenses.truncate(200);
         db::with_tenant(&self.pool, tenant, move |conn| {
             async move {
                 // One package per distinct key; a component index maps to its package.
@@ -334,11 +342,12 @@ impl SbomWorker {
 
                 sql_query(
                     "UPDATE sboms SET status = 'parsed', current = true, spec_version = $2, \
-                       component_count = $3, error = NULL WHERE id = $1::uuid",
+                       component_count = $3, licenses = $4, error = NULL WHERE id = $1::uuid",
                 )
                 .bind::<Text, _>(id)
                 .bind::<Text, _>(spec)
                 .bind::<Integer, _>(i32::try_from(sbom.components.len()).unwrap_or(i32::MAX))
+                .bind::<Array<Text>, _>(licenses)
                 .execute(conn)
                 .await?;
                 Ok(())

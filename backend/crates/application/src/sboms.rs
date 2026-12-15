@@ -116,6 +116,7 @@ pub struct SbomItem {
     pub size_bytes: i64,
     pub status: SbomStatus,
     pub component_count: Option<i32>,
+    pub licenses: Vec<String>,
     pub error: Option<SbomFailure>,
     pub current: bool,
     pub uploaded_at: SystemTime,

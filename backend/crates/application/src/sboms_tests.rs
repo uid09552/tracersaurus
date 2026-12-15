@@ -49,6 +49,7 @@ fn item(sbom: &NewSbom, actor: Actor) -> SbomItem {
         size_bytes: i64::try_from(sbom.bytes.len()).unwrap_or(0),
         status: SbomStatus::Pending,
         component_count: None,
+        licenses: Vec::new(),
         error: None,
         current: false,
         uploaded_at: UNIX_EPOCH,

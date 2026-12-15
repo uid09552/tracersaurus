@@ -13,7 +13,9 @@ use std::{
 };
 
 use diesel::{
-    QueryableByName, sql_query,
+    QueryableByName,
+    pg::sql_types::Array,
+    sql_query,
     sql_types::{BigInt, Binary, Bool, Integer, Nullable, Text},
 };
 use diesel_async::RunQueryDsl;
@@ -68,6 +70,8 @@ struct Row {
     error_title: Option<String>,
     #[diesel(sql_type = Nullable<Text>)]
     error_detail: Option<String>,
+    #[diesel(sql_type = Array<Text>)]
+    licenses: Vec<String>,
     #[diesel(sql_type = Bool)]
     current: bool,
     #[diesel(sql_type = BigInt)]
@@ -82,7 +86,7 @@ struct Row {
 
 const SELECT_ITEM: &str = "SELECT s.id::text AS id, s.service_version_id::text AS service_version_id, \
      s.format, s.spec_version, encode(s.file_sha256, 'hex') AS sha256, octet_length(f.content)::bigint AS size_bytes, \
-     s.status, s.component_count, s.error->>'title' AS error_title, s.error->>'detail' AS error_detail, s.current, \
+     s.status, s.component_count, s.licenses, s.error->>'title' AS error_title, s.error->>'detail' AS error_detail, s.current, \
      (extract(epoch FROM s.uploaded_at) * 1000000)::bigint AS uploaded_micros, \
      s.uploaded_by_kind AS by_kind, s.uploaded_by_id AS by_id, s.uploaded_by_name AS by_name \
      FROM sboms s JOIN sbom_files f ON f.tenant_id = s.tenant_id AND f.sha256 = s.file_sha256";
@@ -106,6 +110,7 @@ fn item(row: Row) -> Option<SbomItem> {
         size_bytes: row.size_bytes,
         status: SbomStatus::parse(&row.status)?,
         component_count: row.component_count,
+        licenses: row.licenses,
         error,
         current: row.current,
         uploaded_at: UNIX_EPOCH + Duration::from_micros(micros),
@@ -267,9 +272,9 @@ impl SbomRepository for PgSbomRepository {
                             .await?;
                             sql_query(
                                 "INSERT INTO sboms (tenant_id, service_version_id, file_sha256, format, spec_version, status, \
-                                   component_count, current, uploaded_by_kind, uploaded_by_id, uploaded_by_name) \
+                                   component_count, licenses, current, uploaded_by_kind, uploaded_by_id, uploaded_by_name) \
                                  SELECT tenant_id, service_version_id, file_sha256, format, spec_version, 'parsed', \
-                                   component_count, true, $2, $3, $4 FROM sboms WHERE id = $1::uuid \
+                                   component_count, licenses, true, $2, $3, $4 FROM sboms WHERE id = $1::uuid \
                                  RETURNING id::text AS id",
                             )
                             .bind::<Text, _>(source.id.clone())
