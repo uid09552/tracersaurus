@@ -10,6 +10,7 @@ use crate::{
     auth::{Me, TenantView},
     dependencies::{DependencyCreate, DependencyPage, DependencyView, TargetView},
     dependency_graph::{DependencyGraphView, GraphEdgeView, GraphNodeView},
+    dependents::{DependentPageView, DependentVersionRef, DependentView},
     package_tags::PackageTagsBody,
     packages::{PackagePage, PackageResponse, TagKeyPage, TagKeyUsageResponse},
     projects::{
@@ -78,6 +79,8 @@ use crate::{
         crate::dependencies::add_dependency,
         crate::dependencies::remove_dependency,
         crate::dependency_graph::get_dependency_graph,
+        crate::dependents::list_package_dependents,
+        crate::dependents::list_service_version_dependents,
         crate::packages::search_packages,
         crate::packages::get_package,
         crate::packages::list_tag_keys,
@@ -89,6 +92,9 @@ use crate::{
     ),
     components(schemas(
         Me,
+        DependentPageView,
+        DependentView,
+        DependentVersionRef,
         TenantView,
         Actor,
         Audit,
