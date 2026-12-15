@@ -28,6 +28,12 @@ use tracersaurus_application::{
 };
 use tracersaurus_domain::TenantId;
 
+use crate::{
+    sbom_cyclonedx::parse_cyclonedx,
+    sbom_spdx::parse_spdx,
+    sbom_worker::{Uploader, write_parsed},
+};
+
 use crate::db::{self, DbError, Pool, TenantWork};
 
 type Fut<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
@@ -279,8 +285,8 @@ impl SbomRepository for PgSbomRepository {
                             )
                             .bind::<Text, _>(source.id.clone())
                             .bind::<Text, _>(kind.to_owned())
-                            .bind::<Text, _>(id)
-                            .bind::<Text, _>(name)
+                            .bind::<Text, _>(id.clone())
+                            .bind::<Text, _>(name.clone())
                             .load(conn)
                             .await?
                         } else {
@@ -295,8 +301,8 @@ impl SbomRepository for PgSbomRepository {
                             .bind::<Text, _>(sbom.header.format.as_str().to_owned())
                             .bind::<Text, _>(sbom.header.spec_version.clone())
                             .bind::<Text, _>(kind.to_owned())
-                            .bind::<Text, _>(id)
-                            .bind::<Text, _>(name)
+                            .bind::<Text, _>(id.clone())
+                            .bind::<Text, _>(name.clone())
                             .load(conn)
                             .await?
                         };
@@ -304,22 +310,27 @@ impl SbomRepository for PgSbomRepository {
                             return Ok(Err(SbomError::Unavailable));
                         };
                         if parsed_earlier.is_some() {
-                            // The same bytes were parsed before: the SBOM dependencies and package
-                            // edges of the version now belong to the new current revision.
-                            sql_query(
-                                "UPDATE dependencies SET sbom_id = $2::uuid \
-                                 WHERE source = 'sbom' AND service_version_id = $1::uuid",
+                            // The same bytes were parsed before: the result of this version is
+                            // written again from them, in this transaction, so the revision is
+                            // current with its own content at once (REQ-SBOM-003).
+                            let parsed = match sbom.header.format {
+                                SbomFormat::Cyclonedx => parse_cyclonedx(&sbom.bytes),
+                                SbomFormat::Spdx => parse_spdx(&sbom.bytes),
+                            };
+                            let Ok(parsed) = parsed else {
+                                return Ok(Err(SbomError::Unavailable));
+                            };
+                            write_parsed(
+                                conn,
+                                made.id.clone(),
+                                version.clone(),
+                                Uploader {
+                                    kind: kind.to_owned(),
+                                    id: id.clone(),
+                                    name: name.clone(),
+                                },
+                                parsed,
                             )
-                            .bind::<Text, _>(version.clone())
-                            .bind::<Text, _>(made.id.clone())
-                            .execute(conn)
-                            .await?;
-                            sql_query(
-                                "UPDATE package_edges SET sbom_id = $2::uuid WHERE service_version_id = $1::uuid",
-                            )
-                            .bind::<Text, _>(version.clone())
-                            .bind::<Text, _>(made.id.clone())
-                            .execute(conn)
                             .await?;
                         } else {
                             // A new document waits for the worker (ADR 0006), in the same transaction.

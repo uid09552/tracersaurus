@@ -204,6 +204,13 @@ impl Fixture {
     }
 }
 
+/// Real documents: an earlier file that becomes current again is parsed once more.
+const FILE_A: &str = r#"{"bomFormat":"CycloneDX","specVersion":"1.5","components":[
+  {"type":"library","name":"a","version":"1"},{"type":"library","name":"b","version":"1"},
+  {"type":"library","name":"c","version":"1"}]}"#;
+const FILE_B: &str = r#"{"bomFormat":"CycloneDX","specVersion":"1.5","components":[
+  {"type":"library","name":"d","version":"1"}]}"#;
+
 #[derive(QueryableByName)]
 struct Text1 {
     #[diesel(sql_type = Text)]
@@ -261,12 +268,12 @@ async fn the_sha256_is_the_hash_of_the_bytes() -> TestResult {
 async fn a_changed_file_adds_a_revision_and_an_earlier_file_again_becomes_current() -> TestResult {
     let f = fixture().await?;
     let (a, _) = f
-        .upload(&f.acme, &f.v1, b"{\"a\":1}")
+        .upload(&f.acme, &f.v1, FILE_A.as_bytes())
         .await
         .map_err(|e| format!("{e:?}"))?;
     f.parse(&a.id, 3).await?;
     let (b, outcome) = f
-        .upload(&f.acme, &f.v1, b"{\"b\":2}")
+        .upload(&f.acme, &f.v1, FILE_B.as_bytes())
         .await
         .map_err(|e| format!("{e:?}"))?;
     assert_eq!(outcome, StoreOutcome::Created);
@@ -281,7 +288,7 @@ async fn a_changed_file_adds_a_revision_and_an_earlier_file_again_becomes_curren
     f.parse(&b.id, 5).await?;
     // The bytes of the first file again: a new current revision, history grows.
     let (c, outcome) = f
-        .upload(&f.acme, &f.v1, b"{\"a\":1}")
+        .upload(&f.acme, &f.v1, FILE_A.as_bytes())
         .await
         .map_err(|e| format!("{e:?}"))?;
     assert_eq!(outcome, StoreOutcome::Created);
@@ -299,7 +306,7 @@ async fn a_changed_file_adds_a_revision_and_an_earlier_file_again_becomes_curren
     assert_eq!(list[0].id, c.id);
     // And the current one again is a no-op.
     let (same, outcome) = f
-        .upload(&f.acme, &f.v1, b"{\"a\":1}")
+        .upload(&f.acme, &f.v1, FILE_A.as_bytes())
         .await
         .map_err(|e| format!("{e:?}"))?;
     assert_eq!(outcome, StoreOutcome::Existing);

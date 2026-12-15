@@ -268,7 +268,7 @@ impl SbomWorker {
         .await
     }
 
-    /// Writes packages, direct dependencies and package edges, and makes the revision current.
+    /// Writes the result of a parse and makes the revision current.
     async fn store(
         &self,
         tenant: &TenantId,
@@ -276,137 +276,14 @@ impl SbomWorker {
         revision: &Revision,
         sbom: ParsedSbom,
     ) -> Result<(), DbError> {
-        let (id, version, spec) = (
-            sbom_id.to_owned(),
-            revision.service_version_id.clone(),
-            sbom.spec_version.clone(),
-        );
-        let (kind, by_id, by_name) = (
-            revision.uploaded_by_kind.clone(),
-            revision.uploaded_by_id.clone(),
-            revision.uploaded_by_name.clone(),
-        );
-        let mut licenses: Vec<String> = sbom
-            .components
-            .iter()
-            .flat_map(|c| c.licenses.iter().cloned())
-            .collect();
-        licenses.sort();
-        licenses.dedup();
-        licenses.truncate(200);
+        let (id, version) = (sbom_id.to_owned(), revision.service_version_id.clone());
+        let uploader = Uploader {
+            kind: revision.uploaded_by_kind.clone(),
+            id: revision.uploaded_by_id.clone(),
+            name: revision.uploaded_by_name.clone(),
+        };
         db::with_tenant(&self.pool, tenant, move |conn| {
-            async move {
-                // One package per distinct key; a component index maps to its package.
-                let mut package_of: HashMap<String, String> = HashMap::new();
-                let mut ids: Vec<String> = Vec::with_capacity(sbom.components.len());
-                for component in &sbom.components {
-                    let identity = package_identity(
-                        component.purl.as_deref(),
-                        &component.kind,
-                        &component.name,
-                        &component.version,
-                    );
-                    let package = match package_of.get(&identity.key) {
-                        Some(found) => found.clone(),
-                        None => {
-                            let rows: Vec<Stored> = sql_query(
-                                "INSERT INTO packages \
-                                 (tenant_id, key, purl, purl_missing, type, namespace, name, version) \
-                                 VALUES (current_tenant_id(), $1, $2, $3, $4, $5, $6, $7) \
-                                 ON CONFLICT (tenant_id, key_hash) DO UPDATE SET key = packages.key \
-                                 RETURNING id::text AS id",
-                            )
-                            .bind::<Text, _>(&identity.key)
-                            .bind::<Nullable<Text>, _>(&identity.purl)
-                            .bind::<Bool, _>(identity.purl_missing)
-                            .bind::<Text, _>(&identity.kind)
-                            .bind::<Nullable<Text>, _>(&identity.namespace)
-                            .bind::<Text, _>(&identity.name)
-                            .bind::<Text, _>(&identity.version)
-                            .load(conn)
-                            .await?;
-                            let found = rows
-                                .into_iter()
-                                .next()
-                                .map(|r| r.id)
-                                .ok_or(diesel::result::Error::NotFound)?;
-                            package_of.insert(identity.key.clone(), found.clone());
-                            found
-                        }
-                    };
-                    ids.push(package);
-                }
-
-                // The previous SBOM result of this version goes; the new one replaces it.
-                sql_query(
-                    "DELETE FROM package_edges WHERE service_version_id = $1::uuid",
-                )
-                .bind::<Text, _>(version.clone())
-                .execute(conn)
-                .await?;
-                sql_query(
-                    "DELETE FROM dependencies WHERE service_version_id = $1::uuid AND source = 'sbom'",
-                )
-                .bind::<Text, _>(version.clone())
-                .execute(conn)
-                .await?;
-                sql_query("UPDATE sboms SET current = false WHERE service_version_id = $1::uuid AND current")
-                    .bind::<Text, _>(version.clone())
-                    .execute(conn)
-                    .await?;
-
-                let mut direct: Vec<String> = sbom.direct.iter().map(|&i| ids[i].clone()).collect();
-                direct.sort();
-                direct.dedup();
-                sql_query(
-                    "INSERT INTO dependencies (tenant_id, service_version_id, target_package_id, source, sbom_id, \
-                       created_by_kind, created_by_id, created_by_name) \
-                     SELECT current_tenant_id(), $1::uuid, p::uuid, 'sbom', $2::uuid, $4, $5, $6 \
-                     FROM unnest($3::text[]) AS p",
-                )
-                .bind::<Text, _>(version.clone())
-                .bind::<Text, _>(id.clone())
-                .bind::<Array<Text>, _>(direct)
-                .bind::<Text, _>(kind)
-                .bind::<Text, _>(by_id)
-                .bind::<Text, _>(by_name)
-                .execute(conn)
-                .await?;
-
-                let mut edges: Vec<(String, String)> = sbom
-                    .edges
-                    .iter()
-                    .map(|&(p, c)| (ids[p].clone(), ids[c].clone()))
-                    .filter(|(p, c)| p != c)
-                    .collect();
-                edges.sort();
-                edges.dedup();
-                let (parents, children): (Vec<String>, Vec<String>) = edges.into_iter().unzip();
-                sql_query(
-                    "INSERT INTO package_edges (tenant_id, service_version_id, sbom_id, parent_package_id, child_package_id) \
-                     SELECT current_tenant_id(), $1::uuid, $2::uuid, e.p::uuid, e.c::uuid \
-                     FROM unnest($3::text[], $4::text[]) AS e(p, c)",
-                )
-                .bind::<Text, _>(version)
-                .bind::<Text, _>(id.clone())
-                .bind::<Array<Text>, _>(parents)
-                .bind::<Array<Text>, _>(children)
-                .execute(conn)
-                .await?;
-
-                sql_query(
-                    "UPDATE sboms SET status = 'parsed', current = true, spec_version = $2, \
-                       component_count = $3, licenses = $4, error = NULL WHERE id = $1::uuid",
-                )
-                .bind::<Text, _>(id)
-                .bind::<Text, _>(spec)
-                .bind::<Integer, _>(i32::try_from(sbom.components.len()).unwrap_or(i32::MAX))
-                .bind::<Array<Text>, _>(licenses)
-                .execute(conn)
-                .await?;
-                Ok(())
-            }
-            .boxed()
+            async move { write_parsed(conn, id, version, uploader, sbom).await }.boxed()
         })
         .await
     }
@@ -470,6 +347,144 @@ impl SbomWorker {
             DbError::Query
         })
     }
+}
+
+/// Who uploaded a revision, copied onto the dependencies it creates.
+pub(crate) struct Uploader {
+    pub kind: String,
+    pub id: String,
+    pub name: String,
+}
+
+/// Writes packages, direct dependencies and package edges of a parsed SBOM and
+/// makes the revision current (within the caller's tenant transaction). The
+/// previous SBOM result of the version goes; the new one replaces it.
+pub(crate) async fn write_parsed(
+    conn: &mut diesel_async::AsyncPgConnection,
+    id: String,
+    version: String,
+    uploader: Uploader,
+    sbom: ParsedSbom,
+) -> Result<(), diesel::result::Error> {
+    let Uploader {
+        kind,
+        id: by_id,
+        name: by_name,
+    } = uploader;
+    let spec = sbom.spec_version.clone();
+    let mut licenses: Vec<String> = sbom
+        .components
+        .iter()
+        .flat_map(|c| c.licenses.iter().cloned())
+        .collect();
+    licenses.sort();
+    licenses.dedup();
+    licenses.truncate(200);
+    // One package per distinct key; a component index maps to its package.
+    let mut package_of: HashMap<String, String> = HashMap::new();
+    let mut ids: Vec<String> = Vec::with_capacity(sbom.components.len());
+    for component in &sbom.components {
+        let identity = package_identity(
+            component.purl.as_deref(),
+            &component.kind,
+            &component.name,
+            &component.version,
+        );
+        let package = match package_of.get(&identity.key) {
+            Some(found) => found.clone(),
+            None => {
+                let rows: Vec<Stored> = sql_query(
+                    "INSERT INTO packages \
+                     (tenant_id, key, purl, purl_missing, type, namespace, name, version) \
+                     VALUES (current_tenant_id(), $1, $2, $3, $4, $5, $6, $7) \
+                     ON CONFLICT (tenant_id, key_hash) DO UPDATE SET key = packages.key \
+                     RETURNING id::text AS id",
+                )
+                .bind::<Text, _>(&identity.key)
+                .bind::<Nullable<Text>, _>(&identity.purl)
+                .bind::<Bool, _>(identity.purl_missing)
+                .bind::<Text, _>(&identity.kind)
+                .bind::<Nullable<Text>, _>(&identity.namespace)
+                .bind::<Text, _>(&identity.name)
+                .bind::<Text, _>(&identity.version)
+                .load(conn)
+                .await?;
+                let found = rows
+                    .into_iter()
+                    .next()
+                    .map(|r| r.id)
+                    .ok_or(diesel::result::Error::NotFound)?;
+                package_of.insert(identity.key.clone(), found.clone());
+                found
+            }
+        };
+        ids.push(package);
+    }
+
+    // The previous SBOM result of this version goes; the new one replaces it.
+    sql_query("DELETE FROM package_edges WHERE service_version_id = $1::uuid")
+        .bind::<Text, _>(version.clone())
+        .execute(conn)
+        .await?;
+    sql_query("DELETE FROM dependencies WHERE service_version_id = $1::uuid AND source = 'sbom'")
+        .bind::<Text, _>(version.clone())
+        .execute(conn)
+        .await?;
+    sql_query("UPDATE sboms SET current = false WHERE service_version_id = $1::uuid AND current")
+        .bind::<Text, _>(version.clone())
+        .execute(conn)
+        .await?;
+
+    let mut direct: Vec<String> = sbom.direct.iter().map(|&i| ids[i].clone()).collect();
+    direct.sort();
+    direct.dedup();
+    sql_query(
+        "INSERT INTO dependencies (tenant_id, service_version_id, target_package_id, source, sbom_id, \
+           created_by_kind, created_by_id, created_by_name) \
+         SELECT current_tenant_id(), $1::uuid, p::uuid, 'sbom', $2::uuid, $4, $5, $6 \
+         FROM unnest($3::text[]) AS p",
+    )
+    .bind::<Text, _>(version.clone())
+    .bind::<Text, _>(id.clone())
+    .bind::<Array<Text>, _>(direct)
+    .bind::<Text, _>(kind)
+    .bind::<Text, _>(by_id)
+    .bind::<Text, _>(by_name)
+    .execute(conn)
+    .await?;
+
+    let mut edges: Vec<(String, String)> = sbom
+        .edges
+        .iter()
+        .map(|&(p, c)| (ids[p].clone(), ids[c].clone()))
+        .filter(|(p, c)| p != c)
+        .collect();
+    edges.sort();
+    edges.dedup();
+    let (parents, children): (Vec<String>, Vec<String>) = edges.into_iter().unzip();
+    sql_query(
+        "INSERT INTO package_edges (tenant_id, service_version_id, sbom_id, parent_package_id, child_package_id) \
+         SELECT current_tenant_id(), $1::uuid, $2::uuid, e.p::uuid, e.c::uuid \
+         FROM unnest($3::text[], $4::text[]) AS e(p, c)",
+    )
+    .bind::<Text, _>(version)
+    .bind::<Text, _>(id.clone())
+    .bind::<Array<Text>, _>(parents)
+    .bind::<Array<Text>, _>(children)
+    .execute(conn)
+    .await?;
+
+    sql_query(
+        "UPDATE sboms SET status = 'parsed', current = true, spec_version = $2, \
+           component_count = $3, licenses = $4, error = NULL WHERE id = $1::uuid",
+    )
+    .bind::<Text, _>(id)
+    .bind::<Text, _>(spec)
+    .bind::<Integer, _>(i32::try_from(sbom.components.len()).unwrap_or(i32::MAX))
+    .bind::<Array<Text>, _>(licenses)
+    .execute(conn)
+    .await?;
+    Ok(())
 }
 
 #[derive(QueryableByName)]
