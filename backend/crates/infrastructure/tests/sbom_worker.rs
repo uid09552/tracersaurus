@@ -685,3 +685,35 @@ async fn a_hostile_corpus_is_rejected_with_typed_errors_and_the_worker_survives(
     f.db.drop().await?;
     Ok(())
 }
+
+#[tokio::test]
+async fn the_worker_counts_what_it_did() -> TestResult {
+    let f = fixture().await?;
+    f.upload(&f.acme, &f.v1, BOM.as_bytes()).await?;
+    f.upload(&f.acme, &f.v2, b"not json").await?;
+    assert!(f.worker.run_once().await?);
+    assert!(f.worker.run_once().await?);
+    let stats = f.worker.stats();
+    assert_eq!(stats.parsed(), 1);
+    assert_eq!(stats.rejected(), 1);
+    assert_eq!((stats.retried(), stats.failed()), (0, 0));
+
+    // A job that fails every attempt is retried once and then failed (max 2 attempts).
+    let mut owner = f.db.owner().await?;
+    sql_query(format!(
+        "INSERT INTO jobs (tenant_id, kind, payload, max_attempts) \
+         VALUES ('{}', 'parse_sbom', '{{\"sbomId\": \"not-a-uuid\"}}', 2)",
+        f.acme.tenant_id
+    ))
+    .execute(&mut owner)
+    .await?;
+    assert!(f.worker.run_once().await?);
+    assert_eq!(f.worker.stats().retried(), 1);
+    sql_query("UPDATE jobs SET run_after = now() WHERE status = 'queued'")
+        .execute(&mut owner)
+        .await?;
+    assert!(f.worker.run_once().await?);
+    assert_eq!(f.worker.stats().failed(), 1);
+    f.db.drop().await?;
+    Ok(())
+}

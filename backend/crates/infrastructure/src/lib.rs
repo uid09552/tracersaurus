@@ -39,7 +39,7 @@ pub use packages::PgPackageRepository;
 pub use projects::PgProjectRepository;
 pub use sbom_cyclonedx::{ParseError, ParsedComponent, ParsedSbom, parse_cyclonedx};
 pub use sbom_spdx::parse_spdx;
-pub use sbom_worker::{ClaimedJob, Outcome, SbomWorker};
+pub use sbom_worker::{ClaimedJob, Outcome, SbomWorker, WorkerStats};
 pub use sboms::PgSbomRepository;
 pub use schedule::PgScheduleRepository;
 pub use services::PgServiceRepository;
