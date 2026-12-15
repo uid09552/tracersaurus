@@ -141,7 +141,7 @@ README: SBOM per service version, CycloneDX and SPDX, raw file kept.
 | T7.3 ([#61](https://github.com/uid09552/tracersaurus/issues/61)) | [x] CycloneDX JSON 1.4 to 1.6 parser: components, declared licenses and dependency edges into packages and edges; vulnerability and VEX sections ignored | T7.2, T6.1 | — | Fixture corpus: valid, invalid, 2,000 components, cyclic, duplicate references |
 | T7.4 ([#62](https://github.com/uid09552/tracersaurus/issues/62)) | [x] SPDX JSON 2.2 and 2.3 parser with the relationship-type mapping table | T7.3 | Yes (behavior: mapping) | Cross-format test: the same software in both formats gives the same graph |
 | T7.5 ([#63](https://github.com/uid09552/tracersaurus/issues/63)) | [~] Hostile input limits: nesting depth, component count, string length; streaming parse | T7.3 | — | Hostile corpus rejected with typed errors and no crash |
-| T7.6 ([#64](https://github.com/uid09552/tracersaurus/issues/64)) | [ ] UI: upload with progress and result summary, SBOM revisions list, download | T7.1 | — | Playwright: upload a fixture and see its component count |
+| T7.6 ([#64](https://github.com/uid09552/tracersaurus/issues/64)) | [x] UI: upload with progress and result summary, SBOM revisions list, download | T7.1 | — | Playwright: upload a fixture and see its component count |
 
 ## Phase 8 — Graph search (asset database)
 
