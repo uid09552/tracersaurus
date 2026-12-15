@@ -4,6 +4,7 @@
 use serde_json::Value;
 use tracersaurus_api::mcp_contract;
 
+const SPEC: &str = include_str!("../../../../api/openapi.yaml");
 const FILE: &str = include_str!("../../../../api/mcp-tools.json");
 
 #[test]
@@ -35,4 +36,39 @@ fn every_tool_names_its_role_and_operation() {
         );
         assert!(tool["rest"].as_str().is_some_and(|r| r.contains(" /")));
     }
+}
+
+/// Each tool is one REST operation of the specification, with the same
+/// roles: a tool can neither reach more than REST nor be open to a role that
+/// REST denies (task T8b.8: the REST cross-tenant harness covers it).
+#[test]
+fn every_tool_is_a_spec_operation_with_the_same_roles() -> Result<(), Box<dyn std::error::Error>> {
+    let spec: Value = serde_norway::from_str(SPEC)?;
+    for tool in mcp_contract()["tools"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+    {
+        let rest = tool["rest"].as_str().unwrap_or_default();
+        let (method, path) = rest.split_once(' ').ok_or("rest has no method")?;
+        let operation = &spec["paths"][path][method.to_lowercase()];
+        assert!(
+            operation.is_object(),
+            "{}: {rest} is not in the spec",
+            tool["name"]
+        );
+        let roles: Vec<&str> = operation["x-roles"]
+            .as_array()
+            .map(|r| r.iter().filter_map(Value::as_str).collect())
+            .unwrap_or_default();
+        let needed = tool["requiredRole"].as_str().unwrap_or_default();
+        // The weakest role the operation allows must be the tool's.
+        let weakest = if roles.contains(&"viewer") {
+            "viewer"
+        } else {
+            "user"
+        };
+        assert_eq!(weakest, needed, "{}: roles {roles:?}", tool["name"]);
+    }
+    Ok(())
 }
