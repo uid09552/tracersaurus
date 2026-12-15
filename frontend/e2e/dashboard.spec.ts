@@ -646,6 +646,7 @@ test.describe('details: SBOM summary (REQ-DSH-028)', () => {
           sizeBytes: 100,
           status: 'parsed',
           componentCount: 42,
+          licenses: ['Apache-2.0', 'MIT'],
           current: true,
           uploadedAt: '2026-12-01T10:00:00Z',
           uploadedBy: { kind: 'user', id: 'u', displayName: 'Release Manager' },
@@ -656,6 +657,7 @@ test.describe('details: SBOM summary (REQ-DSH-028)', () => {
 
     const summary = byId(page, 'sbom-summary');
     await expect(summary).toContainText('42');
+    await expect(byId(page, 'sbom-licenses')).toHaveText('Apache-2.0, MIT');
     await expect(summary.getByRole('link')).toHaveAttribute(
       'href',
       `/projects/${PROJECT_ID}/versions/${V_ORDERS}`,

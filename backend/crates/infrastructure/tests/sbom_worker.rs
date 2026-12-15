@@ -174,8 +174,8 @@ const BOM: &str = r#"{
   "bomFormat": "CycloneDX", "specVersion": "1.5",
   "metadata": { "component": { "bom-ref": "app", "type": "application", "name": "shop", "version": "1.0.0" } },
   "components": [
-    { "bom-ref": "a", "type": "library", "name": "lodash", "version": "4.17.21", "purl": "pkg:npm/lodash@4.17.21" },
-    { "bom-ref": "b", "type": "library", "name": "left-pad", "version": "1.3.0", "purl": "pkg:npm/left-pad@1.3.0" },
+    { "bom-ref": "a", "type": "library", "name": "lodash", "version": "4.17.21", "purl": "pkg:npm/lodash@4.17.21", "licenses": [ { "license": { "id": "MIT" } } ] },
+    { "bom-ref": "b", "type": "library", "name": "left-pad", "version": "1.3.0", "purl": "pkg:npm/left-pad@1.3.0", "licenses": [ { "license": { "id": "Apache-2.0" } } ] },
     { "bom-ref": "c", "type": "library", "name": "nopurl", "version": "1" }
   ],
   "dependencies": [
@@ -285,6 +285,15 @@ async fn an_upload_queues_a_job_and_the_worker_parses_it() -> TestResult {
     );
     assert_eq!(f.count("SELECT 1 FROM package_edges").await?, 1);
     assert_eq!(f.text("SELECT status AS v FROM jobs").await?, "done");
+    // The distinct declared licenses of the revision, sorted.
+    assert_eq!(
+        f.text(&format!(
+            "SELECT array_to_string(licenses, ',') AS v FROM sboms WHERE id = '{}'",
+            item.id
+        ))
+        .await?,
+        "Apache-2.0,MIT"
+    );
     f.db.drop().await?;
     Ok(())
 }

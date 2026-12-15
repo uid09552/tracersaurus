@@ -252,6 +252,8 @@ type Failure = { title: string; traceId?: string };
                       <dl>
                         <dt>Components</dt>
                         <dd>{{ b.componentCount ?? '—' }}</dd>
+                        <dt>Licenses</dt>
+                        <dd data-testid="sbom-licenses">{{ b.licenses.length ? b.licenses.join(', ') : '—' }}</dd>
                         <dt>Status</dt>
                         <dd>{{ b.status }}</dd>
                       </dl>
