@@ -546,3 +546,47 @@ async fn the_packages_below_a_package_come_from_the_sbom_edges() -> TestResult {
     f.db.drop().await?;
     Ok(())
 }
+
+#[tokio::test]
+async fn a_failing_job_backs_off_and_ends_failed_after_its_attempts() -> TestResult {
+    let f = fixture().await?;
+    let mut owner = f.db.owner().await?;
+    // A payload that is no UUID makes every attempt fail with a database error.
+    sql_query(format!(
+        "INSERT INTO jobs (tenant_id, kind, payload, max_attempts) \
+         VALUES ('{}', 'parse_sbom', '{{\"sbomId\": \"not-a-uuid\"}}', 2)",
+        f.acme.tenant_id
+    ))
+    .execute(&mut owner)
+    .await?;
+
+    // First attempt: back to the queue, due later, with the error noted.
+    assert!(f.worker.run_once().await?);
+    assert_eq!(f.text("SELECT status AS v FROM jobs").await?, "queued");
+    assert_eq!(f.text("SELECT attempts::text AS v FROM jobs").await?, "1");
+    assert_eq!(
+        f.text("SELECT last_error AS v FROM jobs").await?,
+        "database error"
+    );
+    assert_eq!(
+        f.text("SELECT (run_after > now() + interval '20 seconds' AND run_after <= now() + interval '40 seconds')::text AS v FROM jobs")
+            .await?,
+        "true",
+        "the first back-off is 30 seconds"
+    );
+    assert!(!f.worker.run_once().await?, "the job is not due yet");
+
+    // Second attempt, the last: the job ends failed.
+    sql_query("UPDATE jobs SET run_after = now()")
+        .execute(&mut owner)
+        .await?;
+    assert!(f.worker.run_once().await?);
+    assert_eq!(f.text("SELECT status AS v FROM jobs").await?, "failed");
+    assert_eq!(f.text("SELECT attempts::text AS v FROM jobs").await?, "2");
+    assert!(
+        !f.worker.run_once().await?,
+        "a failed job is not claimed again"
+    );
+    f.db.drop().await?;
+    Ok(())
+}
