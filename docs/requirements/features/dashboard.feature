@@ -164,7 +164,7 @@ Feature: Main dashboard: release train status by stage
     Given the release train "RTrain-2026.12" runs from "2026-12-01" to "2027-01-31"
     And "orders 2.16.0" has a planned date "2026-12-28" at "prod"
     When I open the dashboard for "RTrain-2026.12" in "shop"
-    Then the timeline has one column per week from "2026-12-01" to "2027-01-31", labelled with the week number
+    Then the timeline has one column per week from "2026-12-01" to "2027-01-31", labelled with the first day of the week as month-day, such as "11-30"
     And stage bands above the weeks name the selected stages
     And the "prod" bar of "orders" lies in the week of "2026-12-28"
     And the timeline marks today "2026-12-14"
@@ -303,6 +303,13 @@ Feature: Main dashboard: release train status by stage
     Then a drop-down lists the trains with the selected one chosen
     When I choose "RTrain-2027.01" in the drop-down
     Then the dashboard shows "RTrain-2027.01"
+
+  @REQ-DSH-040
+  Scenario: The train panel shows milestones with their date
+    Given "RTrain-2026.12" has the milestone "code-freeze" planned for "2026-12-20"
+    When I open the dashboard for "RTrain-2026.12" in "shop"
+    Then the row of "RTrain-2026.12" shows a marker with the date "Dec 20"
+    And the stage spans come from a single timeline request
 
   @REQ-DSH-033
   Scenario: A stage bar shows its date

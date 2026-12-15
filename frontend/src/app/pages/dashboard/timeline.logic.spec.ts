@@ -20,8 +20,8 @@ describe('isoWeek (REQ-DSH-021)', () => {
 describe('weeksOf', () => {
   it('has one column per week from the week of the start to the week of the end', () => {
     const weeks = weeksOf('2026-12-01', '2027-01-31');
-    expect(weeks[0]).toMatchObject({ index: 0, label: 'W49', start: '2026-11-30' });
-    expect(weeks.at(-1)).toMatchObject({ label: 'W04', start: '2027-01-25' });
+    expect(weeks[0]).toMatchObject({ index: 0, label: '11-30', start: '2026-11-30' });
+    expect(weeks.at(-1)).toMatchObject({ label: '01-25', start: '2027-01-25' });
     expect(weeks).toHaveLength(9);
   });
 

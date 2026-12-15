@@ -38,28 +38,21 @@ describe('train timeline logic', () => {
     expect(trainState(train('2026-12-01', '2026-12-20', true), today)).toBe('Archived');
   });
 
-  it('cuts a train into stage spans that end on the last date of each stage', () => {
-    const members = [
-      [
-        { stageName: 'dev', actualAt: '2026-12-04T10:00:00Z' },
-        { stageName: 'qa', plannedDate: '2026-12-10' },
-        { stageName: 'prod', plannedDate: '2026-12-20' },
-      ],
-      [
-        { stageName: 'dev', actualAt: '2026-12-05T10:00:00Z' },
-        { stageName: 'qa', plannedDate: '2026-12-12' },
-        { stageName: 'prod' },
-      ],
+  it('cuts a train into stage spans that end on the last date of each stage window', () => {
+    const windows = [
+      { stageName: 'dev', from: '2026-12-02', to: '2026-12-05' },
+      { stageName: 'qa', from: '2026-12-09', to: '2026-12-12' },
+      { stageName: 'prod', from: '2026-12-20', to: '2026-12-28' },
     ];
-    expect(stageSpans(members, '2026-12-01')).toEqual([
+    expect(stageSpans(windows, '2026-12-01', '2026-12-14')).toEqual([
       { stage: 'dev', from: '2026-12-01', to: '2026-12-05', tone: 0, done: true },
-      { stage: 'qa', from: '2026-12-06', to: '2026-12-12', tone: 1, done: false },
-      { stage: 'prod', from: '2026-12-13', to: '2026-12-20', tone: 2, done: false },
+      { stage: 'qa', from: '2026-12-06', to: '2026-12-12', tone: 1, done: true },
+      { stage: 'prod', from: '2026-12-13', to: '2026-12-28', tone: 2, done: false },
     ]);
   });
 
   it('gives a train without dated stages no spans, and clips a span to the range', () => {
-    expect(stageSpans([[{ stageName: 'dev' }]], '2026-12-01')).toEqual([]);
+    expect(stageSpans([], '2026-12-01', '2026-12-14')).toEqual([]);
     const range = { from: '2026-12-07', to: '2026-12-20' };
     expect(spanBar({ from: '2026-12-01', to: '2026-12-09' }, range)?.left).toBe(0);
     expect(spanBar({ from: '2026-11-01', to: '2026-11-09' }, range)).toBeUndefined();

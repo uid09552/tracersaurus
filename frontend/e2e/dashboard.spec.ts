@@ -298,8 +298,8 @@ test.describe('release table tree and timeline', () => {
 
     const weeks = page.locator('th.week');
     await expect(weeks).toHaveCount(9);
-    await expect(weeks.first()).toContainText('W49');
-    await expect(weeks.last()).toContainText('W04');
+    await expect(weeks.first()).toContainText('11-30');
+    await expect(weeks.last()).toContainText('01-25');
     await expect(byId(page, 'stage-band').first()).toBeVisible();
     // 2026-12-28 is in the fifth week column (index 4).
     await expect(
@@ -589,6 +589,20 @@ test.describe('train panel (REQ-DSH-034 to 036)', () => {
       e.dispatchEvent(new CustomEvent('valueChange', { detail: id }));
     }, TRAIN_NOV);
     await expect(page).toHaveURL(new RegExp(`train=${TRAIN_NOV}`));
+  });
+
+  test('REQ-DSH-040: a milestone is a marker with its date', async ({ page }) => {
+    await open(page, user, dashboard(TRAIN), {
+      milestones: {
+        [TRAIN]: [{ name: 'code-freeze', plannedDate: '2026-12-20' }],
+      },
+    });
+    const marker = page.locator(
+      `[data-testid="train-row"][data-train="${TRAIN}"] [data-testid="train-milestone"]`,
+    );
+    await expect(marker).toHaveCount(1);
+    await expect(marker).toContainText('Dec 20');
+    await expect(marker).toHaveAttribute('title', 'code-freeze: 2026-12-20');
   });
 
   test('REQ-DSH-036: the panel can be hidden, and the browser remembers it', async ({ page }) => {

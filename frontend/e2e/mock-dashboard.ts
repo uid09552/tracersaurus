@@ -197,6 +197,8 @@ export interface DashboardOptions {
   sboms?: Record<string, unknown>;
   /** Members per train ID. Default: `MEMBERS`. */
   members?: Record<string, unknown[]>;
+  /** Milestones per train ID, for the timeline. Default: none. */
+  milestones?: Record<string, unknown[]>;
   /** The project's trains. Default: `TRAINS`. */
   trains?: typeof TRAINS;
   /** Answer the train list with a problem response. */
@@ -273,6 +275,38 @@ export async function mockDashboard(
     trains.push(train);
     members[train.id] = [];
     return route.fulfill({ status: 201, json: train });
+  });
+  await page.route(/\/api\/v1\/timeline\?/, (route) => {
+    const query = new URL(route.request().url()).searchParams;
+    const from = query.get('from') ?? '';
+    const to = query.get('to') ?? '';
+    const items = trains
+      .filter((t) => t.startDate <= to && t.endDate >= from)
+      .map((train) => {
+        const windows: { stageId: string; stageName: string; from: string; to: string }[] = [];
+        for (const member of (members[train.id] ?? []) as {
+          stages: { stageName: string; plannedDate?: string; actualAt?: string }[];
+        }[]) {
+          for (const st of member.stages) {
+            const date = st.actualAt ? st.actualAt.slice(0, 10) : st.plannedDate;
+            if (!date) continue;
+            const w = windows.find((x) => x.stageName === st.stageName);
+            if (!w) {
+              windows.push({
+                stageId: st.stageName,
+                stageName: st.stageName,
+                from: date,
+                to: date,
+              });
+            } else {
+              if (date < w.from) w.from = date;
+              if (date > w.to) w.to = date;
+            }
+          }
+        }
+        return { train, milestones: options.milestones?.[train.id] ?? [], stageWindows: windows };
+      });
+    return route.fulfill({ json: { items, truncated: false } });
   });
   await page.route(/\/api\/v1\/trains\/([^/]+)\/members(\?.*)?$/, (route) => {
     const trainId = /\/trains\/([^/]+)\/members/.exec(route.request().url())?.[1] ?? '';
