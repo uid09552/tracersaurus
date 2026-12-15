@@ -151,3 +151,37 @@ fn pool_saturation_is_exported_when_a_database_is_configured() -> TestResult {
     assert!(!body.contains("secret"), "{body}");
     Ok(())
 }
+
+#[test]
+fn the_worker_exports_its_counters_on_the_metrics_address() -> TestResult {
+    let metrics = free_address()?;
+    let child = Command::new(env!("CARGO_BIN_EXE_tracersaurus"))
+        .arg("worker")
+        .env_clear()
+        .env(
+            "TRACERSAURUS_DATABASE_URL",
+            "postgres://app:secret@127.0.0.1:1/none",
+        )
+        .env("TRACERSAURUS_METRICS_BIND", &metrics)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()?;
+    let _guard = Server {
+        child,
+        public: String::new(),
+        metrics: metrics.clone(),
+    };
+    wait_listening(&metrics)?;
+    let (status, body) = get(&metrics, "/metrics")?;
+    assert_eq!(status, 200);
+    for name in [
+        "worker_jobs_parsed_total 0",
+        "worker_jobs_rejected_total 0",
+        "worker_jobs_retried_total 0",
+        "worker_jobs_failed_total 0",
+        "db_pool_max",
+    ] {
+        assert!(body.contains(name), "{name} is missing: {body}");
+    }
+    Ok(())
+}

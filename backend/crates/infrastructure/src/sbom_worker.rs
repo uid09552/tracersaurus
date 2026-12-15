@@ -11,7 +11,15 @@
 //!   up to `max_attempts`, then the job is `failed` and so is the revision.
 //! * Jobs are idempotent: a revision that is no longer `pending` is skipped.
 
-use std::{collections::HashMap, future::Future, time::Duration};
+use std::{
+    collections::HashMap,
+    future::Future,
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+    },
+    time::Duration,
+};
 
 use diesel::{
     QueryableByName, sql_query,
@@ -56,14 +64,60 @@ pub enum Outcome {
     Retry,
 }
 
+/// What a worker has done since it started, for metrics.
+#[derive(Debug, Default)]
+pub struct WorkerStats {
+    parsed: AtomicU64,
+    rejected: AtomicU64,
+    skipped: AtomicU64,
+    retried: AtomicU64,
+    failed: AtomicU64,
+}
+
+impl WorkerStats {
+    /// Revisions parsed and stored.
+    pub fn parsed(&self) -> u64 {
+        self.parsed.load(Ordering::Relaxed)
+    }
+
+    /// Revisions refused as invalid, unsupported or over a limit.
+    pub fn rejected(&self) -> u64 {
+        self.rejected.load(Ordering::Relaxed)
+    }
+
+    /// Jobs whose revision was not pending any more.
+    pub fn skipped(&self) -> u64 {
+        self.skipped.load(Ordering::Relaxed)
+    }
+
+    /// Attempts that failed and were queued again.
+    pub fn retried(&self) -> u64 {
+        self.retried.load(Ordering::Relaxed)
+    }
+
+    /// Jobs that ran out of attempts.
+    pub fn failed(&self) -> u64 {
+        self.failed.load(Ordering::Relaxed)
+    }
+}
+
 #[derive(Clone)]
 pub struct SbomWorker {
     pool: Pool,
+    stats: Arc<WorkerStats>,
 }
 
 impl SbomWorker {
     pub fn new(pool: Pool) -> Self {
-        Self { pool }
+        Self {
+            pool,
+            stats: Arc::default(),
+        }
+    }
+
+    /// The counters of this worker (shared by its clones).
+    pub fn stats(&self) -> Arc<WorkerStats> {
+        self.stats.clone()
     }
 
     /// Claims the oldest due job, or a running one whose lease has expired.
@@ -358,6 +412,14 @@ impl SbomWorker {
     }
 
     async fn finish(&self, job: &ClaimedJob, outcome: Outcome) -> Result<(), DbError> {
+        let counter = match outcome {
+            Outcome::Parsed => &self.stats.parsed,
+            Outcome::Rejected => &self.stats.rejected,
+            Outcome::Skipped => &self.stats.skipped,
+            Outcome::Retry if job.attempts >= job.max_attempts => &self.stats.failed,
+            Outcome::Retry => &self.stats.retried,
+        };
+        counter.fetch_add(1, Ordering::Relaxed);
         let mut conn = self.pool.get().await.map_err(|_| DbError::Unavailable)?;
         let result = match outcome {
             Outcome::Parsed | Outcome::Rejected | Outcome::Skipped => {
