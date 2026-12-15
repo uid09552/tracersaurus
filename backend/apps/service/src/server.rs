@@ -15,7 +15,7 @@ use tracersaurus_api::{
     Limits, Metrics, Secured, TrainApi, api_key_routes, dependency_graph_routes, dependency_routes,
     dependents_routes, metrics_router, package_routes, package_tag_routes, project_routes,
     router_dev_mode, router_observed, sbom_routes, schedule_routes, service_routes,
-    stage_event_routes, stage_routes, stage_rule_routes, staging_routes, train_routes, v1,
+    stage_event_routes, stage_routes, stage_rule_routes, staging_routes, train_routes, v1_with_mcp,
     version_routes,
 };
 
@@ -167,7 +167,7 @@ pub async fn serve(config: Config, dev: Option<Role>) -> anyhow::Result<()> {
         }
         None => Secured::new(),
     };
-    let routes = v1(authentication, extra);
+    let routes = v1_with_mcp(authentication, extra);
     let router = if dev_mode {
         router_dev_mode(limits, database.readiness, routes, metrics)
     } else {

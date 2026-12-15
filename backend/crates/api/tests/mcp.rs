@@ -1,0 +1,438 @@
+//! The MCP endpoint (task T8b.1): protocol messages, the tool list per role,
+//! and a tool call answering exactly like REST, against in-memory stores.
+
+use std::{
+    sync::{Arc, Mutex},
+    time::{Duration, SystemTime},
+};
+
+use axum::{
+    Router,
+    body::Body,
+    http::{Request, StatusCode},
+};
+use http_body_util::BodyExt;
+use serde_json::{Value, json};
+use tower::ServiceExt;
+use tracersaurus_api::{
+    Authentication, Limits, Metrics, dependency_routes, router_observed, v1_with_mcp,
+};
+use tracersaurus_application::{
+    auth::{AuthContext, AuthMethod},
+    dependencies::{
+        AddOutcome, Dependencies, DependencyError, DependencyItem, DependencyQuery,
+        DependencyRepository, NewTarget, Source, Target,
+    },
+    packages::{PackageError, PackageRecord, PackageRepository, Packages},
+    ports::{AuditEvent, AuditLog, FixedClock, Readiness},
+    projects::Actor,
+};
+use tracersaurus_domain::{PackageIdentity, Role, TenantId, TenantName};
+
+type TestResult = Result<(), Box<dyn std::error::Error>>;
+type Fut<'a, T> = std::pin::Pin<Box<dyn std::future::Future<Output = T> + Send + 'a>>;
+
+const ACME: &str = "0b6f6a3e-1f6e-4c8b-9a7e-0f4b8c1d2e3f";
+const V1: &str = "11111111-1111-4111-8111-111111111111";
+const V2: &str = "22222222-2222-4222-8222-222222222222";
+
+struct Ready;
+
+impl Readiness for Ready {
+    fn is_ready(&self) -> std::pin::Pin<Box<dyn std::future::Future<Output = bool> + Send + '_>> {
+        Box::pin(async { true })
+    }
+}
+
+struct Quiet;
+
+impl AuditLog for Quiet {
+    fn record(&self, _: &AuditEvent) {}
+}
+
+#[derive(Default)]
+struct Rows(Mutex<Vec<DependencyItem>>);
+
+impl DependencyRepository for Rows {
+    fn version_exists<'a>(
+        &'a self,
+        _: &'a TenantId,
+        id: &'a str,
+    ) -> Fut<'a, Result<bool, DependencyError>> {
+        Box::pin(async move { Ok([V1, V2].contains(&id)) })
+    }
+
+    fn add<'a>(
+        &'a self,
+        _: &'a TenantId,
+        version: &'a str,
+        target: NewTarget,
+        actor: Actor,
+        at: std::time::SystemTime,
+    ) -> Fut<'a, Result<(DependencyItem, AddOutcome), DependencyError>> {
+        Box::pin(async move {
+            let target = match target {
+                NewTarget::PackageId(id) => Target::Package {
+                    id,
+                    key: "k".to_owned(),
+                    purl: None,
+                    purl_missing: true,
+                    resolved_service_version_id: None,
+                    unresolved: false,
+                    name: "n".to_owned(),
+                    version: None,
+                },
+                NewTarget::ServiceVersionId(id) => {
+                    if ![V1, V2].contains(&id.as_str()) {
+                        return Err(DependencyError::NotFound);
+                    }
+                    Target::ServiceVersion {
+                        id,
+                        service_id: "s".to_owned(),
+                        service_name: "shop".to_owned(),
+                        project_id: "p".to_owned(),
+                        version: "1.0.0".to_owned(),
+                        archived: false,
+                    }
+                }
+            };
+            let mut rows = self.0.lock().map_err(|_| DependencyError::Unavailable)?;
+            if let Some(found) = rows.iter().find(|r| {
+                r.service_version_id == version && r.source == Source::Manual && r.target == target
+            }) {
+                return Ok((found.clone(), AddOutcome::Already));
+            }
+            let item = DependencyItem {
+                id: format!("{:08}-0000-4000-8000-000000000000", rows.len() + 1),
+                service_version_id: version.to_owned(),
+                target,
+                source: Source::Manual,
+                sbom_id: None,
+                has_children: false,
+                created_at: at,
+                created_by: actor,
+            };
+            rows.push(item.clone());
+            Ok((item, AddOutcome::Added))
+        })
+    }
+
+    fn list<'a>(
+        &'a self,
+        _: &'a TenantId,
+        version: &'a str,
+        _: &'a DependencyQuery,
+    ) -> Fut<'a, Result<Vec<DependencyItem>, DependencyError>> {
+        Box::pin(async move {
+            let rows = self.0.lock().map_err(|_| DependencyError::Unavailable)?;
+            Ok(rows
+                .iter()
+                .filter(|r| r.service_version_id == version)
+                .cloned()
+                .collect())
+        })
+    }
+
+    fn remove<'a>(
+        &'a self,
+        _: &'a TenantId,
+        version: &'a str,
+        id: &'a str,
+    ) -> Fut<'a, Result<(), DependencyError>> {
+        Box::pin(async move {
+            let mut rows = self.0.lock().map_err(|_| DependencyError::Unavailable)?;
+            let at = rows
+                .iter()
+                .position(|r| r.id == id && r.service_version_id == version)
+                .ok_or(DependencyError::NotFound)?;
+            if rows[at].source == Source::Sbom {
+                return Err(DependencyError::SbomLink);
+            }
+            rows.remove(at);
+            Ok(())
+        })
+    }
+}
+
+struct PackageRows;
+
+impl PackageRepository for PackageRows {
+    fn find_or_create<'a>(
+        &'a self,
+        _: &'a TenantId,
+        identity: &'a PackageIdentity,
+    ) -> Fut<'a, Result<PackageRecord, PackageError>> {
+        Box::pin(async move {
+            use std::hash::{DefaultHasher, Hash, Hasher};
+            let mut hasher = DefaultHasher::new();
+            identity.key.hash(&mut hasher);
+            let id = format!("{:08x}-aaaa-4aaa-8aaa-aaaaaaaaaaaa", hasher.finish() as u32);
+            Ok(PackageRecord {
+                id,
+                identity: identity.clone(),
+            })
+        })
+    }
+}
+
+fn app(rows: Arc<Rows>, role: Role) -> Router {
+    let context = AuthContext {
+        method: AuthMethod::Dev,
+        tenant_id: TenantId::new(ACME).unwrap_or_else(|e| unreachable!("{e}")),
+        tenant: TenantName::new("acme").unwrap_or_else(|e| unreachable!("{e}")),
+        user_id: "user-1".to_owned(),
+        subject: "sub".to_owned(),
+        display_name: "Release Manager".to_owned(),
+        role,
+        api_key_id: None,
+    };
+    let dependencies = Dependencies::new(
+        rows,
+        Packages::new(Arc::new(PackageRows)),
+        Arc::new(FixedClock(
+            SystemTime::UNIX_EPOCH + Duration::from_secs(1_800_000_000),
+        )),
+        Arc::new(Quiet),
+    );
+    router_observed(
+        Limits::default(),
+        Arc::new(Ready),
+        v1_with_mcp(
+            Authentication::Dev(Box::new(context)),
+            dependency_routes(Arc::new(dependencies)),
+        ),
+        Arc::new(Metrics::new()),
+    )
+}
+
+async fn rpc(
+    app: Router,
+    message: Value,
+) -> Result<(StatusCode, Value), Box<dyn std::error::Error>> {
+    let response = app
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/mcp")
+                .header("content-type", "application/json")
+                .body(Body::from(message.to_string()))?,
+        )
+        .await?;
+    let status = response.status();
+    let bytes = response.into_body().collect().await?.to_bytes();
+    Ok((
+        status,
+        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+    ))
+}
+
+fn call(name: &str, arguments: Value) -> Value {
+    json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": arguments}})
+}
+
+fn names(list: &Value) -> Vec<String> {
+    list["result"]["tools"]
+        .as_array()
+        .map(|tools| {
+            tools
+                .iter()
+                .filter_map(|t| t["name"].as_str().map(str::to_owned))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+#[tokio::test]
+async fn initialize_answers_with_the_server_and_a_supported_version() -> TestResult {
+    let rows = Arc::new(Rows::default());
+    let (status, answer) = rpc(
+        app(rows, Role::Viewer),
+        json!({"jsonrpc": "2.0", "id": 7, "method": "initialize", "params": {"protocolVersion": "2025-03-26"}}),
+    )
+    .await?;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(answer["id"], 7);
+    assert_eq!(answer["result"]["protocolVersion"], "2025-03-26");
+    assert_eq!(answer["result"]["serverInfo"]["name"], "tracersaurus");
+    assert!(answer["result"]["capabilities"]["tools"].is_object());
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_notification_is_accepted_without_an_answer() -> TestResult {
+    let rows = Arc::new(Rows::default());
+    let response = app(rows, Role::Viewer)
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/mcp")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    json!({"jsonrpc": "2.0", "method": "notifications/initialized"}).to_string(),
+                ))?,
+        )
+        .await?;
+    assert_eq!(response.status(), StatusCode::ACCEPTED);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_viewer_sees_no_write_tools_and_cannot_call_one() -> TestResult {
+    let rows = Arc::new(Rows::default());
+    let list = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"});
+    let (_, viewer) = rpc(app(rows.clone(), Role::Viewer), list.clone()).await?;
+    let (_, user) = rpc(app(rows.clone(), Role::User), list).await?;
+    let viewer_tools = names(&viewer);
+    let user_tools = names(&user);
+    assert!(viewer_tools.contains(&"list_dependencies".to_owned()));
+    assert!(!viewer_tools.contains(&"add_dependency".to_owned()));
+    assert!(user_tools.contains(&"add_dependency".to_owned()));
+    assert!(user_tools.len() > viewer_tools.len());
+    assert!(!user_tools.iter().any(|n| n.starts_with("delete_")));
+
+    let (_, denied) = rpc(
+        app(rows, Role::Viewer),
+        call(
+            "add_dependency",
+            json!({"serviceVersionId": V1, "body": {"target": {"kind": "package", "purl": "pkg:cargo/serde@1.0.215"}}}),
+        ),
+    )
+    .await?;
+    assert_eq!(denied["error"]["data"]["status"], 403);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_tool_answers_like_the_rest_operation() -> TestResult {
+    let rows = Arc::new(Rows::default());
+    let body = json!({"target": {"kind": "package", "purl": "pkg:cargo/serde@1.0.215"}});
+    let (_, added) = rpc(
+        app(rows.clone(), Role::User),
+        call(
+            "add_dependency",
+            json!({"serviceVersionId": V1, "body": body}),
+        ),
+    )
+    .await?;
+    assert_eq!(added["result"]["structuredContent"]["status"], 201);
+
+    let (_, listed) = rpc(
+        app(rows.clone(), Role::Viewer),
+        call("list_dependencies", json!({"serviceVersionId": V1})),
+    )
+    .await?;
+    let (_, rest) = send(app(rows, Role::Viewer), "GET", &link(V1), None).await?;
+    assert_eq!(listed["result"]["structuredContent"]["data"], rest);
+    assert!(listed["result"].get("isError").is_none());
+    Ok(())
+}
+
+#[tokio::test]
+async fn rest_problems_come_back_as_tool_errors() -> TestResult {
+    let rows = Arc::new(Rows::default());
+    let (_, answer) = rpc(
+        app(rows, Role::Viewer),
+        call(
+            "list_dependencies",
+            json!({"serviceVersionId": V1, "limit": "many"}),
+        ),
+    )
+    .await?;
+    assert_eq!(answer["result"]["isError"], true);
+    assert_eq!(answer["result"]["structuredContent"]["status"], 400);
+    Ok(())
+}
+
+#[tokio::test]
+async fn bad_arguments_and_unknown_things_are_json_rpc_errors() -> TestResult {
+    let rows = Arc::new(Rows::default());
+    let cases = [
+        call("list_dependencies", json!({})),
+        call(
+            "list_dependencies",
+            json!({"serviceVersionId": V1, "extra": 1}),
+        ),
+        call("no_such_tool", json!({})),
+        json!({"jsonrpc": "2.0", "id": 1, "method": "nope"}),
+    ];
+    for message in cases {
+        let (status, answer) = rpc(app(rows.clone(), Role::User), message.clone()).await?;
+        assert_eq!(status, StatusCode::OK, "{message}");
+        assert!(answer["error"]["code"].is_i64(), "{message}: {answer}");
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_path_value_cannot_reach_another_route() -> TestResult {
+    let rows = Arc::new(Rows::default());
+    let (_, answer) = rpc(
+        app(rows, Role::User),
+        call(
+            "list_dependencies",
+            json!({"serviceVersionId": format!("{V1}/../../me")}),
+        ),
+    )
+    .await?;
+    assert_eq!(answer["result"]["isError"], true);
+    assert!(
+        answer["result"]["structuredContent"]["status"]
+            .as_u64()
+            .is_some_and(|s| s >= 400)
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_foreign_origin_and_a_get_are_refused() -> TestResult {
+    let rows = Arc::new(Rows::default());
+    let response = app(rows.clone(), Role::User)
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/mcp")
+                .header("host", "tracer.example")
+                .header("origin", "https://evil.example")
+                .body(Body::from(
+                    json!({"jsonrpc": "2.0", "id": 1, "method": "ping"}).to_string(),
+                ))?,
+        )
+        .await?;
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    let response = app(rows, Role::User)
+        .oneshot(
+            Request::builder()
+                .method("GET")
+                .uri("/mcp")
+                .body(Body::empty())?,
+        )
+        .await?;
+    assert_eq!(response.status(), StatusCode::METHOD_NOT_ALLOWED);
+    Ok(())
+}
+async fn send(
+    app: Router,
+    method: &str,
+    path: &str,
+    body: Option<&str>,
+) -> Result<(StatusCode, Value), Box<dyn std::error::Error>> {
+    let mut request = Request::builder()
+        .method(method)
+        .uri(format!("/api/v1{path}"));
+    if body.is_some() {
+        request = request.header("content-type", "application/json");
+    }
+    let response = app
+        .oneshot(request.body(Body::from(body.unwrap_or_default().to_owned()))?)
+        .await?;
+    let status = response.status();
+    let bytes = response.into_body().collect().await?.to_bytes();
+    Ok((
+        status,
+        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+    ))
+}
+
+fn link(path_version: &str) -> String {
+    format!("/service-versions/{path_version}/dependencies")
+}

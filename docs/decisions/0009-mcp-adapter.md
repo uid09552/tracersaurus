@@ -1,6 +1,6 @@
 # ADR 0009: MCP adapter
 
-* Status: Proposed
+* Status: Accepted (amended for v1 below, approval in the pull request)
 * Date: 2026-12-12
 * Approver: —
 * Task: T0.7 (h), [#12](https://github.com/uid09552/tracersaurus/issues/12)
@@ -34,7 +34,10 @@ The README promises an MCP server that offers the same functions as REST, with t
 
 ## Decision
 
-Pending approval.
+A1 (streamable HTTP at `/mcp`), amended in two points for v1, to be confirmed in the pull request of T8b.1:
+
+* **No `rmcp` yet (B2 for v1).** Tools only need `initialize`, `ping`, `tools/list` and `tools/call` over one JSON-RPC message per POST, about 400 lines with tests, and no new dependency tree. If resources, prompts, sessions or server-to-client messages are needed, switch to `rmcp` by a new ADR.
+* **The adapter lives in the `api` crate** (`mcp.rs`), not in a new crate, and a tool call is dispatched **in process to the REST router** with the caller's `AuthContext`, instead of calling use cases one by one. It holds no business rule and cannot diverge: roles, validation, tenant isolation, problems and answers are those of REST (the golden check "MCP equals REST" holds by construction). Authentication runs once in front of `/mcp` with the REST code, on every request. This is a deliberate reading of hard rule 11 ("tools call use cases only"): a tool is never able to do what a REST route cannot.
 
 **Proposed answers from the T0.7a review** (2026-12-13; a person confirms or changes them; see [the design](../designs/auth-rbac-mcp.md), sections 7 and 12). Open question 4: no stdio in v1, later only as a thin proxy to `/mcp` with an API key. Question 5: no confirmation argument; use `viewer` keys for assistants and `destructiveHint` annotations. Authorization on every request with nothing cached in the session; `Origin` validation; v1 clients use API keys and the OAuth discovery flow is deferred; a separate audience for JWTs on `/mcp`. Delivery order: read tools first, then write tools. Whether write tools need an extra confirmation argument is decided separately (T8b.10).
 
