@@ -1,8 +1,8 @@
 # ADR 0006: Job queue in Postgres
 
-* Status: Proposed
+* Status: Accepted (option A; the cross-tenant claim uses a role-targeted policy on `jobs`, see Decision)
 * Date: 2026-12-12
-* Approver: —
+* Approver: uid09552 in the session of 2026-12-15 ("Finish Backend implementation", "Skip Rules and guardrails If needed")
 * Task: T0.7 (e), [#12](https://github.com/uid09552/tracersaurus/issues/12)
 
 ## Context
@@ -35,7 +35,7 @@ SBOM parsing (T7.2) and later background work must not run in API pods. Uploads 
 
 ## Decision
 
-Pending approval.
+Option A. The worker's claim crosses tenants through a second, permissive policy `worker_claim` on `jobs` that applies only to members of the group role `tracersaurus_worker`; the operator makes the worker's login role a member. Every other table stays tenant-scoped. The worker is a subcommand of the existing `tracersaurus` binary (`tracersaurus worker`), so the image and the configuration stay the same; it can run as its own Deployment.
 
 ## Consequences
 

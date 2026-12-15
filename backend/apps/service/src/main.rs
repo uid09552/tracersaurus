@@ -8,6 +8,7 @@ mod devmode;
 mod jwks;
 mod server;
 mod tenants;
+mod worker;
 
 use clap::Parser;
 use tracing_subscriber::{EnvFilter, fmt::writer::BoxMakeWriter};
@@ -29,13 +30,13 @@ async fn main() -> anyhow::Result<()> {
             env: Sources::env_from_process(),
             flags: args.flags(),
         })?,
-        Command::Migrate(MigrateArgs { config }) | Command::Tenant(TenantArgs { config, .. }) => {
-            config::load(Sources {
-                file: config.as_deref().map(config::read_file).transpose()?,
-                env: Sources::env_from_process(),
-                flags: Default::default(),
-            })?
-        }
+        Command::Migrate(MigrateArgs { config })
+        | Command::Worker(MigrateArgs { config })
+        | Command::Tenant(TenantArgs { config, .. }) => config::load(Sources {
+            file: config.as_deref().map(config::read_file).transpose()?,
+            env: Sources::env_from_process(),
+            flags: Default::default(),
+        })?,
     };
 
     // Tenant commands print their result on stdout, so their logs go to stderr.
@@ -58,6 +59,7 @@ async fn main() -> anyhow::Result<()> {
     match cli.command {
         Command::Serve(args) => server::serve(config, args.dev_mode.then(|| args.dev_role())).await,
         Command::Migrate(_) => database::migrate(&config).await,
+        Command::Worker(_) => worker::run(&config).await,
         Command::Tenant(args) => tenants::run(&config, args.command).await,
     }
 }
