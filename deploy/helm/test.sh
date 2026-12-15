@@ -53,21 +53,21 @@ done
 if grep -nE '^\s*(DATABASE_URL|OIDC_CLIENT_SECRET|TLS_KEY)\s*:|value:\s*"?postgres(ql)?://' <<<"$rendered" | grep -v secretKeyRef >/dev/null 2>&1; then
   fail "a credential has a literal value"
 else ok "no literal credentials"; fi
-[ "$(grep -c 'secretKeyRef:' <<<"$rendered")" -eq 5 ] && ok "five secret references (database twice, client secret, TLS certificate and key)" || fail "unexpected number of secret references" "$(grep -c 'secretKeyRef:' <<<"$rendered")"
+[ "$(grep -c 'secretKeyRef:' <<<"$rendered")" -eq 6 ] && ok "six secret references (database three times, client secret, TLS certificate and key)" || fail "unexpected number of secret references" "$(grep -c 'secretKeyRef:' <<<"$rendered")"
 
-# 7. every workload keeps the security context (counts: 5 containers, 4 pods)
+# 7. every workload keeps the security context (counts: 6 containers, 5 pods)
 count() { grep -c -- "$1" <<<"$rendered"; }
 expect() { # expect NAME PATTERN WANT
   local got; got="$(count "$2")"
   if [ "$got" = "$3" ]; then ok "$1 ($got)"; else fail "$1" "want $3, got $got of: $2"; fi
 }
-expect "every pod runs as non-root" 'runAsNonRoot: true' 4
-expect "every container has a read-only root file system" 'readOnlyRootFilesystem: true' 5
-expect "no container can gain privileges" 'allowPrivilegeEscalation: false' 5
-expect "every container drops all capabilities" 'drop: \["ALL"\]' 5
-expect "every pod uses the runtime default seccomp profile" 'type: RuntimeDefault' 4
-expect "every container has resource limits" '^ *limits:' 5
-expect "no pod mounts a service account token" 'automountServiceAccountToken: false' 4
+expect "every pod runs as non-root" 'runAsNonRoot: true' 5
+expect "every container has a read-only root file system" 'readOnlyRootFilesystem: true' 6
+expect "no container can gain privileges" 'allowPrivilegeEscalation: false' 6
+expect "every container drops all capabilities" 'drop: \["ALL"\]' 6
+expect "every pod uses the runtime default seccomp profile" 'type: RuntimeDefault' 5
+expect "every container has resource limits" '^ *limits:' 6
+expect "no pod mounts a service account token" 'automountServiceAccountToken: false' 5
 expect "backend, frontend and gateway have liveness probes" 'livenessProbe:' 3
 expect "backend, frontend and gateway have readiness probes" 'readinessProbe:' 3
 expect "the backend probes /healthz and /readyz" 'path: /\(healthz\|readyz\)' 2

@@ -1,0 +1,49 @@
+{{- if .Values.worker.enabled }}
+{{- $fullname := include "tracersaurus.fullname" . }}
+{{- $selector := dict "root" . "component" "worker" }}
+# Parses uploaded SBOMs from the job queue. It listens on no port. Its database
+# login role must be a member of `tracersaurus_worker` (docs/guides/tenant-isolation.md).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $fullname }}-worker
+  labels:
+    {{- include "tracersaurus.labels" . | nindent 4 }}
+    app.kubernetes.io/component: worker
+spec:
+  replicas: {{ .Values.worker.replicas }}
+  selector:
+    matchLabels:
+      {{- include "tracersaurus.selector" $selector | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "tracersaurus.labels" . | nindent 8 }}
+        app.kubernetes.io/component: worker
+    spec:
+      automountServiceAccountToken: false
+      {{- include "tracersaurus.pullSecrets" . | nindent 6 }}
+      {{- include "tracersaurus.podSecurity" (dict "user" 65532) | nindent 6 }}
+      containers:
+        - name: worker
+          image: {{ include "tracersaurus.image" (dict "root" . "image" .Values.images.backend) | quote }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          args: ["worker"]
+          env:
+            - name: TRACERSAURUS_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ default (required "database.existingSecret is required" .Values.database.existingSecret) .Values.worker.database.existingSecret }}
+                  key: {{ default .Values.database.key .Values.worker.database.key }}
+            {{- with .Values.worker.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          resources:
+            {{- toYaml .Values.worker.resources | nindent 12 }}
+          {{- include "tracersaurus.containerSecurity" . | nindent 10 }}
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: tmp
+          emptyDir: { sizeLimit: 16Mi }
+{{- end }}

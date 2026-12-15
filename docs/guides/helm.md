@@ -14,7 +14,9 @@ Task T1.11 ([#27](https://github.com/uid09552/tracersaurus/issues/27)). Chart: `
 
 Every container runs as non-root with a read-only root file system, no capabilities, `RuntimeDefault` seccomp and resource limits; no pod mounts a service account token. The chart never passes `--dev-mode`.
 
-**Not included yet:** the worker Deployment (there is no worker binary until the SBOM tasks), a Postgres (the database is an external service) and an Ingress (expose the gateway service, type `LoadBalancer` or your ingress).
+The worker Deployment (`worker.enabled`, default on) parses uploaded SBOMs; its database login role must be a member of `tracersaurus_worker`.
+
+**Not included:** a Postgres (the database is an external service) and an Ingress (expose the gateway service, type `LoadBalancer` or your ingress).
 
 ## Install
 
@@ -50,4 +52,4 @@ The gateway container's root file system is read-only. Its `conf/` directory sta
 * `make helm-test` (`deploy/helm/test.sh`; needs `helm` or Docker, and curl): files in sync, `helm lint --strict`, rendering, **no dev-mode flag in any template or value**, every required value refused when empty, only secret references for credentials, the security rules above counted over the rendered workloads, and `kubeconform --strict` against the Kubernetes 1.34 schemas.
 * `make kind-test-helm` (`deploy/helm/kind-test.sh`; needs Docker, kind, kubectl, helm): builds the images, installs PostgreSQL and the chart in a kind cluster, checks that the migration ran, the pods are ready, the gateway answers (UI 200 with its `config.json`, no token 401, an API key reaches the backend, `/healthz` and `/metrics` 404), the UI's security headers pass `deploy/check-ui-headers.sh` (CSP without external origins and with self-hosted fonts only, nosniff, referrer policy, HSTS, no framing; its self-test runs in `make verify`), another pod cannot reach the backend or the UI directly (a control shows the pod has network access), then upgrades (three backend pods) and rolls back. CI runs both in `.github/workflows/helm.yml`.
 
-**The database** is outside the chart (managed service or your own). Restrict it on its side to the backend and, later, the worker pods; the chart cannot write that policy for a server it does not own.
+**The database** is outside the chart (managed service or your own). Restrict it on its side to the backend and the worker pods; the chart cannot write that policy for a server it does not own.

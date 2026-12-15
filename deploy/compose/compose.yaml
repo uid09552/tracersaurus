@@ -3,8 +3,8 @@
 # `make stack-up` (it makes the certificate and the first tenants); see
 # docs/guides/compose.md. For local work only: fixed example passwords.
 #
-# There is no worker yet (T7.2). There is no development-mode flag anywhere in
-# this file; the backend validates real tokens.
+# The worker parses uploaded SBOMs. There is no development-mode flag anywhere
+# in this file; the backend validates real tokens.
 name: tracersaurus
 
 x-hardening: &hardening
@@ -85,6 +85,18 @@ services:
         condition: service_started
     <<: *hardening
     user: "65532:65532"
+
+  worker:
+    image: ${BACKEND_IMAGE:-tracersaurus:local}
+    command: ["worker"]
+    environment:
+      TRACERSAURUS_DATABASE_URL: postgres://tracersaurus:tracersaurus-local-only@postgres:5432/tracersaurus
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    <<: *hardening
+    user: "65532:65532"
+    networks: [internal]
 
   frontend:
     image: ${FRONTEND_IMAGE:-tracersaurus-ui:local}
