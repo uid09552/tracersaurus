@@ -47,6 +47,11 @@ export const routes: Routes = [
     title: 'Project settings',
   },
   {
+    path: 'search',
+    loadComponent: () => import('./packages/package-search').then((m) => m.PackageSearch),
+    title: 'Search',
+  },
+  {
     path: 'releases',
     loadComponent: () => import('./releases/schedule-table').then((m) => m.ScheduleTable),
     title: 'Releases',
