@@ -812,6 +812,7 @@ async fn call(
         return rpc_error(id, -32602, "unknown tool", None);
     };
     if !visible(tool, context.role) {
+        record(context, tool.name, "denied", 0);
         return rpc_error(
             id,
             -32003,
@@ -830,7 +831,16 @@ async fn call(
         Err(message) => return rpc_error(id, -32602, &message, None),
     };
     match rest.clone().oneshot(request).await {
-        Ok(response) => rpc_result(id, tool_result(response).await),
+        Ok(response) => {
+            let result = tool_result(response).await;
+            let outcome = if result.get("isError") == Some(&Value::Bool(true)) {
+                "tool_error"
+            } else {
+                "ok"
+            };
+            record(context, tool.name, outcome, result.to_string().len());
+            rpc_result(id, result)
+        }
         Err(never) => match never {},
     }
 }
@@ -857,6 +867,21 @@ pub fn contract() -> Value {
         })
         .collect();
     json!({"tools": list})
+}
+
+/// The audit line of a tool call: who, which tool, how it ended and how large
+/// the answer was. Never the arguments, a token or a key (task T8b.7).
+fn record(context: &AuthContext, tool: &str, outcome: &str, result_bytes: usize) {
+    tracing::info!(
+        tool,
+        tenant_id = %context.tenant_id,
+        user_id = %context.user_id,
+        api_key_id = context.api_key_id.as_deref().unwrap_or(""),
+        role = context.role.as_str(),
+        outcome,
+        result_bytes,
+        "mcp tool call"
+    );
 }
 
 /// `POST /mcp` over `rest`, the REST router without authentication.
