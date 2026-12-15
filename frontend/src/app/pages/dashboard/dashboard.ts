@@ -38,7 +38,8 @@ import { DependencyGraph } from './dependency-graph';
 import { DependencyTree } from './dependency-tree';
 import { progressOf, relatedTrains, trainStatus } from './overview.logic';
 import { ReleaseGrid } from './release-grid';
-import { windowOf, type StageLike } from './timeline.logic';
+import { windowOf } from './timeline.logic';
+import type { DateRange, StageWindowLike } from './train-timeline.logic';
 import { TrainOverview } from './train-overview';
 import { TrainTimeline } from './train-timeline';
 
@@ -86,7 +87,9 @@ type Failure = { title: string; traceId?: string };
         @if (projectId()) {
           <app-train-timeline
             [trains]="trains()"
-            [schedules]="schedules()"
+            [windows]="windows()"
+            [milestones]="milestones()"
+            (rangeChange)="loadTimeline($event)"
             [selectedId]="trainId() ?? undefined"
             (choose)="chooseTrain($event)"
             (menu)="trainRowMenu($event)"
@@ -625,7 +628,10 @@ export class Dashboard implements OnInit, OnDestroy {
   protected readonly projectsLoaded = signal(false);
   protected readonly trains = signal<TrainInfo[]>([]);
   /** The stage dates of the members of each listed train, for the stage spans of the train panel. */
-  protected readonly schedules = signal<Record<string, StageLike[][]>>({});
+  protected readonly windows = signal<Record<string, StageWindowLike[]>>({});
+  protected readonly milestones = signal<Record<string, { name: string; plannedDate: string }[]>>(
+    {},
+  );
   protected readonly trainsLoaded = signal(false);
   /** A failed train list does not hide the table of a train named in the URL (REQ-DSH-024). */
   protected readonly trainsError = signal<Failure | null>(null);
@@ -863,7 +869,6 @@ export class Dashboard implements OnInit, OnDestroy {
       const page = await this.trainsApi.trains(project, { includeArchived: false });
       this.trains.set(page.items);
       this.trainsError.set(null);
-      void this.loadSchedules(page.items);
     } catch (error) {
       this.trains.set([]);
       this.trainsError.set(failureOf(error));
@@ -872,21 +877,23 @@ export class Dashboard implements OnInit, OnDestroy {
     }
   }
 
-  /** One members call per listed train (at most 12); a train that fails keeps its plain bar. */
-  private async loadSchedules(trains: TrainInfo[]): Promise<void> {
-    const entries = await Promise.all(
-      trains.slice(0, 12).map(async (t) => {
-        try {
-          const members = await this.trainsApi.members(t.id);
-          return [t.id, members.map((m) => m.stages)] as const;
-        } catch {
-          return undefined;
-        }
-      }),
-    );
-    this.schedules.set(
-      Object.fromEntries(entries.filter((e): e is NonNullable<typeof e> => e !== undefined)),
-    );
+  /**
+   * The stage windows and milestones of the trains in the panel's range, in one
+   * call. A failure keeps the plain bars: the panel still lists every train.
+   */
+  protected async loadTimeline(range: DateRange): Promise<void> {
+    const project = this.projectId();
+    if (!project) return;
+    try {
+      const timeline = await this.trainsApi.timeline(project, range.from, range.to);
+      this.windows.set(Object.fromEntries(timeline.items.map((i) => [i.train.id, i.stageWindows])));
+      this.milestones.set(
+        Object.fromEntries(timeline.items.map((i) => [i.train.id, i.milestones])),
+      );
+    } catch {
+      this.windows.set({});
+      this.milestones.set({});
+    }
   }
 
   /** Keeps the shown train for the project, so the next visit starts with it. */
