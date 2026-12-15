@@ -672,6 +672,27 @@ fn request_for(
         .map_err(|_| "the arguments do not make a valid request".to_owned())
 }
 
+/// Longest text field a tool returns, in characters. Stored text (notes,
+/// tags, SBOM fields) is data of unknown size; the cut is counted, never
+/// silent (task T8b.6).
+const FIELD_MAX: usize = 4096;
+
+/// Cuts every string in `value` to `max` characters; returns how many were cut.
+fn cap_strings(value: &mut Value, max: usize) -> usize {
+    match value {
+        Value::String(text) => match text.char_indices().nth(max) {
+            Some((at, _)) => {
+                text.truncate(at);
+                1
+            }
+            None => 0,
+        },
+        Value::Array(items) => items.iter_mut().map(|v| cap_strings(v, max)).sum(),
+        Value::Object(map) => map.values_mut().map(|v| cap_strings(v, max)).sum(),
+        _ => 0,
+    }
+}
+
 /// What a tool returns for a REST answer.
 async fn tool_result(response: Response) -> Value {
     let (parts, body) = response.into_parts();
@@ -690,14 +711,18 @@ async fn tool_result(response: Response) -> Value {
             });
         }
     };
-    let parsed: Value = if bytes.is_empty() {
+    let mut parsed: Value = if bytes.is_empty() {
         Value::Null
     } else {
         serde_json::from_slice(&bytes)
             .unwrap_or_else(|_| Value::String(String::from_utf8_lossy(&bytes).into_owned()))
     };
+    let cut = cap_strings(&mut parsed, FIELD_MAX);
     if status.is_success() {
         let mut structured = json!({"status": status.as_u16(), "data": parsed});
+        if let (true, Some(map)) = (cut > 0, structured.as_object_mut()) {
+            map.insert("truncatedFields".to_owned(), json!(cut));
+        }
         if let (Some(etag), Some(map)) = (etag, structured.as_object_mut()) {
             map.insert("etag".to_owned(), Value::String(etag));
         }
@@ -904,6 +929,18 @@ mod tests {
             all.iter()
                 .all(|t| t.method != Method::DELETE || t.name == "remove_dependency")
         );
+    }
+
+    #[test]
+    fn long_text_is_cut_and_counted() {
+        let mut value =
+            json!({"a": "x".repeat(10), "b": ["é".repeat(10), "ok"], "c": {"d": "y".repeat(3)}});
+        let cut = cap_strings(&mut value, 4);
+        assert_eq!(cut, 2);
+        assert_eq!(value["a"], "xxxx");
+        assert_eq!(value["b"][0], "éééé");
+        assert_eq!(value["b"][1], "ok");
+        assert_eq!(value["c"]["d"], "yyy");
     }
 
     #[test]
