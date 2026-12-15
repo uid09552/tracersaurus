@@ -22,6 +22,7 @@ import { ErrorState } from '../../states/error-state';
 import { fieldErrors } from '../projects/projects.logic';
 import { checkTag } from '../settings/settings.logic';
 import { MarkdownView } from './markdown-view';
+import { DependentsPanel } from './dependents-panel';
 import { SbomPanel } from './sbom-panel';
 import {
   EventInfo,
@@ -51,7 +52,7 @@ const DIALOGS = ['eventDialog', 'withdrawDialog', 'conflictDialog'] as const;
   selector: 'app-version-detail',
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   providers: [provideVersionsApi()],
-  imports: [ErrorState, MarkdownView, SbomPanel],
+  imports: [DependentsPanel, ErrorState, MarkdownView, SbomPanel],
   template: `
     <a
       [href]="'/projects/' + projectId + '/services/' + (version()?.serviceId ?? '') + '/versions'"
@@ -218,6 +219,7 @@ const DIALOGS = ['eventDialog', 'withdrawDialog', 'conflictDialog'] as const;
         }
       </section>
       <app-sbom-panel [versionId]="v.id" />
+      <app-dependents-panel [versionId]="v.id" />
     }
 
     <ix-modal data-testid="event-dialog">
