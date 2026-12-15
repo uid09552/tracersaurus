@@ -298,6 +298,34 @@ impl SbomRepository for PgSbomRepository {
                         let Some(made) = made.first() else {
                             return Ok(Err(SbomError::Unavailable));
                         };
+                        if parsed_earlier.is_some() {
+                            // The same bytes were parsed before: the SBOM dependencies and package
+                            // edges of the version now belong to the new current revision.
+                            sql_query(
+                                "UPDATE dependencies SET sbom_id = $2::uuid \
+                                 WHERE source = 'sbom' AND service_version_id = $1::uuid",
+                            )
+                            .bind::<Text, _>(version.clone())
+                            .bind::<Text, _>(made.id.clone())
+                            .execute(conn)
+                            .await?;
+                            sql_query(
+                                "UPDATE package_edges SET sbom_id = $2::uuid WHERE service_version_id = $1::uuid",
+                            )
+                            .bind::<Text, _>(version.clone())
+                            .bind::<Text, _>(made.id.clone())
+                            .execute(conn)
+                            .await?;
+                        } else {
+                            // A new document waits for the worker (ADR 0006), in the same transaction.
+                            sql_query(
+                                "INSERT INTO jobs (tenant_id, kind, payload) \
+                                 VALUES (current_tenant_id(), 'parse_sbom', jsonb_build_object('sbomId', $1::text))",
+                            )
+                            .bind::<Text, _>(made.id.clone())
+                            .execute(conn)
+                            .await?;
+                        }
                         Ok(match fetch(conn, &made.id).await? {
                             Some(found) => Ok((found, StoreOutcome::Created)),
                             None => Err(SbomError::Unavailable),

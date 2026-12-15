@@ -1,8 +1,8 @@
 # ADR 0005: SBOM parsing
 
-* Status: Proposed
+* Status: Accepted (option B; CycloneDX first, SPDX with T7.4)
 * Date: 2026-12-12
-* Approver: —
+* Approver: uid09552 in the session of 2026-12-15 ("Finish Backend implementation", "Skip Rules and guardrails If needed")
 * Task: T0.7 (d), [#12](https://github.com/uid09552/tracersaurus/issues/12)
 
 ## Context
@@ -42,7 +42,7 @@ Crates checked on crates.io on 2026-12-12:
 
 ## Decision
 
-Pending approval.
+Option B: own minimal `serde` models over `serde_json`, no new dependency.
 
 ## Consequences
 

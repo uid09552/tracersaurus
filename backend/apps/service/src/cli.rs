@@ -19,6 +19,8 @@ pub enum Command {
     Serve(ServeArgs),
     /// Apply pending database migrations and exit.
     Migrate(MigrateArgs),
+    /// Run the SBOM worker: parses uploaded SBOMs from the job queue (ADR 0005, ADR 0006).
+    Worker(MigrateArgs),
     /// Manage tenants (ADR 0015). Prints results on stdout, diagnostics on stderr.
     Tenant(TenantArgs),
 }
@@ -131,8 +133,14 @@ mod tests {
     fn serve_args(cli: Cli) -> Option<ServeArgs> {
         match cli.command {
             Command::Serve(args) => Some(args),
-            Command::Migrate(_) | Command::Tenant(_) => None,
+            Command::Migrate(_) | Command::Worker(_) | Command::Tenant(_) => None,
         }
+    }
+
+    #[test]
+    fn the_worker_command_parses() {
+        let cli = Cli::try_parse_from(["tracersaurus", "worker"]).unwrap();
+        assert!(matches!(cli.command, Command::Worker(_)));
     }
 
     #[test]
