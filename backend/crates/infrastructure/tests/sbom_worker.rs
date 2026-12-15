@@ -15,6 +15,7 @@ use diesel_async::RunQueryDsl;
 use tracersaurus_application::{
     auth::{AuthContext, AuthMethod},
     dependencies::{DependencyError, DependencyQuery, DependencyRepository, Target},
+    dependency_graph::{GraphNode, GraphRepository},
     projects::{Actor, ActorKind, ProjectRecord, ProjectRepository},
     sboms::{CYCLONEDX, SPDX, SbomFormat, SbomHeader, Sboms, StoreOutcome},
     services::{ServiceRecord, ServiceRepository},
@@ -23,8 +24,8 @@ use tracersaurus_application::{
 };
 use tracersaurus_domain::{Role, TenantId, TenantName, sort_key};
 use tracersaurus_infrastructure::{
-    PgDependencyRepository, PgProjectRepository, PgSbomRepository, PgServiceRepository,
-    PgTenantRepository, PgVersionRepository, SbomWorker, TracingAuditLog,
+    PgDependencyRepository, PgGraphRepository, PgProjectRepository, PgSbomRepository,
+    PgServiceRepository, PgTenantRepository, PgVersionRepository, SbomWorker, TracingAuditLog,
     db::{self, DbSettings},
 };
 
@@ -38,6 +39,7 @@ struct Fixture {
     db: TestDb,
     sboms: Sboms,
     deps: PgDependencyRepository,
+    graph: PgGraphRepository,
     worker: SbomWorker,
     other_worker: SbomWorker,
     acme: AuthContext,
@@ -154,6 +156,7 @@ async fn fixture() -> Result<Fixture, Box<dyn std::error::Error>> {
     Ok(Fixture {
         sboms: Sboms::new(repository, Arc::new(TracingAuditLog)),
         deps: PgDependencyRepository::new(pool.clone()),
+        graph: PgGraphRepository::new(pool.clone()),
         worker: SbomWorker::new(pool.clone()),
         other_worker: SbomWorker::new(pool),
         acme: context(acme, "acme")?,
@@ -714,6 +717,32 @@ async fn the_worker_counts_what_it_did() -> TestResult {
         .await?;
     assert!(f.worker.run_once().await?);
     assert_eq!(f.worker.stats().failed(), 1);
+    f.db.drop().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn the_graph_follows_the_package_edges_of_the_sbom() -> TestResult {
+    let f = fixture().await?;
+    f.upload(&f.acme, &f.v1, BOM.as_bytes()).await?;
+    assert!(f.worker.run_once().await?);
+    let graph = f
+        .graph
+        .below(&f.acme.tenant_id, &f.v1, 5, 100)
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    let id_of = |name: &str| {
+        graph.nodes.iter().find_map(|n| match n {
+            GraphNode::Package { id, name: n, .. } if n == name => Some(format!("pkg:{id}")),
+            _ => None,
+        })
+    };
+    let (lodash, left_pad) = (
+        id_of("lodash").ok_or("no lodash")?,
+        id_of("left-pad").ok_or("no left-pad")?,
+    );
+    assert!(graph.edges.contains(&(lodash, left_pad)));
+    assert!(!graph.truncated);
     f.db.drop().await?;
     Ok(())
 }

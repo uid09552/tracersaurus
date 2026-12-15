@@ -101,6 +101,11 @@ pub(crate) enum TargetView {
         #[serde(skip_serializing_if = "Option::is_none")]
         #[schema(nullable = false)]
         version: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[schema(nullable = false)]
+        resolved_service_version_id: Option<String>,
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        unresolved: bool,
     },
 }
 
@@ -171,6 +176,8 @@ fn view(item: &DependencyItem) -> DependencyView {
             purl_missing,
             name,
             version,
+            resolved_service_version_id,
+            unresolved,
         } => TargetView::Package {
             package_id: id.clone(),
             key: key.clone(),
@@ -178,6 +185,8 @@ fn view(item: &DependencyItem) -> DependencyView {
             purl_missing: *purl_missing,
             name: name.clone(),
             version: version.clone(),
+            resolved_service_version_id: resolved_service_version_id.clone(),
+            unresolved: *unresolved,
         },
     };
     DependencyView {

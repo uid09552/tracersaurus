@@ -25,7 +25,10 @@ use tracersaurus_application::{
 };
 use tracersaurus_domain::TenantId;
 
-use crate::db::{self, DbError, Pool, TenantWork};
+use crate::{
+    db::{self, DbError, Pool, TenantWork},
+    dependency_graph::{RESOLVE, RESOLVED, UNRESOLVED},
+};
 
 type Fut<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 type Done<T> = Result<Result<T, DependencyError>, diesel::result::Error>;
@@ -53,7 +56,7 @@ fn error(_: DbError) -> DependencyError {
     DependencyError::Unavailable
 }
 
-/// A row with its target, from the SELECT in [`SELECT_ITEM`].
+/// A row with its target, from the SELECT in [`select_item`].
 #[derive(QueryableByName)]
 struct Row {
     #[diesel(sql_type = Text)]
@@ -98,21 +101,33 @@ struct Row {
     t_version: Option<String>,
     #[diesel(sql_type = Nullable<Bool>)]
     t_archived: Option<bool>,
+    #[diesel(sql_type = Nullable<Text>)]
+    resolved: Option<String>,
+    #[diesel(sql_type = Bool)]
+    unresolved: bool,
 }
 
-const SELECT_ITEM: &str = "SELECT d.id::text AS id, d.service_version_id::text AS service_version_id, \
+/// The select of one dependency with its target and the cross-product resolution of a package.
+fn select_item() -> String {
+    format!(
+        "SELECT d.id::text AS id, d.service_version_id::text AS service_version_id, \
      d.source, d.sbom_id::text AS sbom_id, \
      (extract(epoch FROM d.created_at) * 1000000)::bigint AS created_micros, d.created_by_kind, d.created_by_id, d.created_by_name, \
      (EXISTS (SELECT 1 FROM dependencies c WHERE c.service_version_id = d.target_service_version_id) \
+      OR EXISTS (SELECT 1 FROM dependencies c WHERE c.service_version_id::text = r.sv AND r.n = 1) \
       OR EXISTS (SELECT 1 FROM package_edges e WHERE e.service_version_id = d.service_version_id \
                  AND e.parent_package_id = d.target_package_id)) AS has_children, \
      p.id::text AS p_id, p.key AS p_key, p.purl AS p_purl, p.purl_missing AS p_missing, p.name AS p_name, p.version AS p_version, \
      t.id::text AS t_id, t.service_id::text AS t_service_id, s.name AS t_service_name, \
-     t.project_id::text AS t_project_id, t.version AS t_version, t.archived AS t_archived \
+     t.project_id::text AS t_project_id, t.version AS t_version, t.archived AS t_archived, \
+     {RESOLVED}, {UNRESOLVED} \
      FROM dependencies d \
      LEFT JOIN packages p ON p.id = d.target_package_id \
+     {RESOLVE} \
      LEFT JOIN service_versions t ON t.id = d.target_service_version_id \
-     LEFT JOIN services s ON s.id = t.service_id";
+     LEFT JOIN services s ON s.id = t.service_id"
+    )
+}
 
 fn item(row: Row) -> Option<DependencyItem> {
     let target = match (row.p_id, row.t_id) {
@@ -123,6 +138,8 @@ fn item(row: Row) -> Option<DependencyItem> {
             purl_missing: row.p_missing?,
             name: row.p_name?,
             version: row.p_version.filter(|v| !v.is_empty()),
+            resolved_service_version_id: row.resolved,
+            unresolved: row.unresolved,
         },
         (None, Some(id)) => Target::ServiceVersion {
             id,
@@ -162,6 +179,12 @@ struct Id {
 }
 
 #[derive(QueryableByName)]
+struct Resolved {
+    #[diesel(sql_type = Nullable<Text>)]
+    sv: Option<String>,
+}
+
+#[derive(QueryableByName)]
 struct SourceOnly {
     #[diesel(sql_type = Text)]
     source: String,
@@ -185,7 +208,7 @@ async fn load(
     conn: &mut AsyncPgConnection,
     id: &str,
 ) -> Result<Option<DependencyItem>, diesel::result::Error> {
-    let rows: Vec<Row> = diesel::sql_query(format!("{SELECT_ITEM} WHERE d.id = $1::uuid"))
+    let rows: Vec<Row> = diesel::sql_query(format!("{} WHERE d.id = $1::uuid", select_item()))
         .bind::<Text, _>(id)
         .load(conn)
         .await?;
@@ -338,6 +361,8 @@ async fn list(
     if !exists(conn, "service_versions", version).await? {
         return Ok(Err(DependencyError::NotFound));
     }
+    let mut version = version;
+    let resolved_to: String;
     if let Some(parent) = &query.parent_package_id {
         // The packages below a package are the edges of this version's SBOM. A
         // package is a valid parent if it is a direct target or on an edge.
@@ -354,39 +379,55 @@ async fn list(
         if known.is_empty() {
             return Ok(Err(DependencyError::NotFound));
         }
-        // An edge has no row ID of its own: a stable UUID is derived from it.
-        let rows: Vec<Row> = diesel::sql_query(
+        // A package that resolves to a service version has that version's dependencies below it.
+        let found: Vec<Resolved> = diesel::sql_query(format!(
+            "SELECT CASE WHEN r.n = 1 THEN r.sv END AS sv FROM packages p {RESOLVE} WHERE p.id = $1::uuid"
+        ))
+        .bind::<Text, _>(parent)
+        .load(conn)
+        .await?;
+        if let Some(sv) = found.into_iter().find_map(|r| r.sv) {
+            resolved_to = sv;
+            version = &resolved_to;
+        } else {
+            // An edge has no row ID of its own: a stable UUID is derived from it.
+            let rows: Vec<Row> = diesel::sql_query(format!(
             "SELECT * FROM (SELECT md5(e.sbom_id::text || e.parent_package_id::text || e.child_package_id::text)::uuid::text AS id, \
                e.service_version_id::text AS service_version_id, 'sbom'::text AS source, e.sbom_id::text AS sbom_id, \
                (extract(epoch FROM s.uploaded_at) * 1000000)::bigint AS created_micros, \
                s.uploaded_by_kind AS created_by_kind, s.uploaded_by_id AS created_by_id, s.uploaded_by_name AS created_by_name, \
-               EXISTS (SELECT 1 FROM package_edges g WHERE g.service_version_id = e.service_version_id \
-                       AND g.parent_package_id = e.child_package_id) AS has_children, \
+               (EXISTS (SELECT 1 FROM package_edges g WHERE g.service_version_id = e.service_version_id \
+                       AND g.parent_package_id = e.child_package_id) \
+                OR EXISTS (SELECT 1 FROM dependencies c WHERE c.service_version_id::text = r.sv AND r.n = 1)) AS has_children, \
                p.id::text AS p_id, p.key AS p_key, p.purl AS p_purl, p.purl_missing AS p_missing, p.name AS p_name, p.version AS p_version, \
                NULL::text AS t_id, NULL::text AS t_service_id, NULL::text AS t_service_name, \
-               NULL::text AS t_project_id, NULL::text AS t_version, NULL::boolean AS t_archived \
+               NULL::text AS t_project_id, NULL::text AS t_version, NULL::boolean AS t_archived, \
+               {RESOLVED}, {UNRESOLVED} \
              FROM package_edges e \
              JOIN sboms s ON s.tenant_id = e.tenant_id AND s.id = e.sbom_id \
              JOIN packages p ON p.tenant_id = e.tenant_id AND p.id = e.child_package_id \
+             {RESOLVE} \
              WHERE e.service_version_id = $1::uuid AND e.parent_package_id = $2::uuid) t \
-             WHERE ($3::text IS NULL OR t.id > $3) ORDER BY t.id LIMIT $4",
-        )
+             WHERE ($3::text IS NULL OR t.id > $3) ORDER BY t.id LIMIT $4"
+        ))
         .bind::<Text, _>(version)
         .bind::<Text, _>(parent)
         .bind::<Nullable<Text>, _>(&query.after)
         .bind::<BigInt, _>(i64::from(query.limit) + 1)
         .load(conn)
         .await?;
-        return Ok(Ok(rows.into_iter().filter_map(item).collect()));
+            return Ok(Ok(rows.into_iter().filter_map(item).collect()));
+        }
     }
     let pattern = query.q.as_deref().map(like_escape);
     let rows: Vec<Row> = diesel::sql_query(format!(
-        "{SELECT_ITEM} WHERE d.service_version_id = $1::uuid \
+        "{} WHERE d.service_version_id = $1::uuid \
          AND ($2::text IS NULL OR d.source = $2) \
          AND ($3::text IS NULL OR d.id > $3::uuid) \
          AND ($4::text IS NULL OR p.name ILIKE '%' || $4 || '%' OR p.purl ILIKE '%' || $4 || '%' \
               OR s.name ILIKE '%' || $4 || '%' OR t.version ILIKE '%' || $4 || '%') \
-         ORDER BY d.id LIMIT $5"
+         ORDER BY d.id LIMIT $5",
+        select_item()
     ))
     .bind::<Text, _>(version)
     .bind::<Nullable<Text>, _>(query.source.map(|s| s.as_str().to_owned()))
