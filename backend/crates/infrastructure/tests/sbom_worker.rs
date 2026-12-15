@@ -590,3 +590,98 @@ async fn a_failing_job_backs_off_and_ends_failed_after_its_attempts() -> TestRes
     f.db.drop().await?;
     Ok(())
 }
+
+/// Hostile documents: each is refused with a typed error, the worker goes on
+/// and the next good document still parses (task T7.5).
+#[tokio::test]
+async fn a_hostile_corpus_is_rejected_with_typed_errors_and_the_worker_survives() -> TestResult {
+    let f = fixture().await?;
+    let deep = |n: usize| format!("{}1{}", "[".repeat(n), "]".repeat(n));
+    let cdx = |components: &str| {
+        format!(r#"{{"bomFormat":"CycloneDX","specVersion":"1.5","components":[{components}]}}"#)
+    };
+    let many_cdx = cdx(&(0..100_001)
+        .map(|i| format!(r#"{{"type":"library","name":"c{i}","version":"1"}}"#))
+        .collect::<Vec<_>>()
+        .join(","));
+    let many_spdx = format!(
+        r#"{{"spdxVersion":"SPDX-2.3","SPDXID":"SPDXRef-DOCUMENT","packages":[{}]}}"#,
+        (0..100_001)
+            .map(|i| format!(r#"{{"SPDXID":"SPDXRef-p{i}","name":"p{i}","versionInfo":"1"}}"#))
+            .collect::<Vec<_>>()
+            .join(",")
+    );
+    let corpus: Vec<(&str, SbomFormat, Vec<u8>, &str)> = vec![
+        ("not json", SbomFormat::Cyclonedx, b"<xml/>".to_vec(), "The SBOM is not valid"),
+        ("truncated", SbomFormat::Cyclonedx, BOM.as_bytes()[..80].to_vec(), "The SBOM is not valid"),
+        ("not utf-8", SbomFormat::Cyclonedx, vec![0xff, 0xfe, 0x00, 0x7b], "The SBOM is not valid"),
+        ("wrong shape", SbomFormat::Cyclonedx, deep(10).into_bytes(), "The SBOM is not valid"),
+        (
+            "duplicate references",
+            SbomFormat::Cyclonedx,
+            cdx(r#"{"bom-ref":"x","type":"library","name":"a","version":"1"},{"bom-ref":"x","type":"library","name":"b","version":"1"}"#).into_bytes(),
+            "The SBOM is not valid",
+        ),
+        ("deep nesting (cyclonedx)", SbomFormat::Cyclonedx, deep(10_000).into_bytes(), "The SBOM exceeds a limit"),
+        ("deep nesting (spdx)", SbomFormat::Spdx, deep(9_000).into_bytes(), "The SBOM exceeds a limit"),
+        (
+            "huge string",
+            SbomFormat::Cyclonedx,
+            cdx(&format!(r#"{{"type":"library","name":"{}","version":"1"}}"#, "x".repeat(10_000))).into_bytes(),
+            "The SBOM exceeds a limit",
+        ),
+        ("too many components", SbomFormat::Cyclonedx, many_cdx.into_bytes(), "The SBOM exceeds a limit"),
+        ("too many packages", SbomFormat::Spdx, many_spdx.into_bytes(), "The SBOM exceeds a limit"),
+    ];
+
+    for (name, format, bytes, title) in corpus {
+        let (spec, media) = match format {
+            SbomFormat::Cyclonedx => ("1.5", CYCLONEDX),
+            SbomFormat::Spdx => ("SPDX-2.3", SPDX),
+        };
+        let (item, _) = f
+            .sboms
+            .upload(&f.acme, &f.v1, media, bytes, header(format, spec))
+            .await
+            .map_err(|e| format!("{name}: {e:?}"))?;
+        assert!(f.worker.run_once().await?, "{name}: a job was queued");
+        assert_eq!(
+            f.text(&format!(
+                "SELECT status AS v FROM sboms WHERE id = '{}'",
+                item.id
+            ))
+            .await?,
+            "failed",
+            "{name}"
+        );
+        assert_eq!(
+            f.text(&format!(
+                "SELECT error->>'title' AS v FROM sboms WHERE id = '{}'",
+                item.id
+            ))
+            .await?,
+            title,
+            "{name}"
+        );
+        assert_eq!(
+            f.text("SELECT status AS v FROM jobs ORDER BY updated_at DESC LIMIT 1")
+                .await?,
+            "done",
+            "{name}"
+        );
+    }
+
+    // The worker still parses a good document afterwards.
+    let (good, _) = f.upload(&f.acme, &f.v2, BOM.as_bytes()).await?;
+    assert!(f.worker.run_once().await?);
+    assert_eq!(
+        f.text(&format!(
+            "SELECT status AS v FROM sboms WHERE id = '{}'",
+            good.id
+        ))
+        .await?,
+        "parsed"
+    );
+    f.db.drop().await?;
+    Ok(())
+}
