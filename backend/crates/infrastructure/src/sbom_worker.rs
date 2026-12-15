@@ -23,6 +23,7 @@ use tracersaurus_domain::{TenantId, package_identity};
 use crate::{
     db::{self, DbError, Pool, TenantWork},
     sbom_cyclonedx::{ParseError, ParsedSbom, parse_cyclonedx},
+    sbom_spdx::parse_spdx,
 };
 
 const LEASE_SECONDS: i64 = 300;
@@ -162,9 +163,7 @@ impl SbomWorker {
         }
         let parsed = match revision.format.as_str() {
             "cyclonedx" => parse_cyclonedx(&revision.content),
-            _ => Err(ParseError::Unsupported(
-                "SPDX documents are parsed from task T7.4".to_owned(),
-            )),
+            _ => parse_spdx(&revision.content),
         };
         match parsed {
             Ok(sbom) => {

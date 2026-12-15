@@ -39,9 +39,9 @@ pub enum ParseError {
     Limit(String),
 }
 
-const MAX_DEPTH: usize = 64;
-const MAX_COMPONENTS: usize = 100_000;
-const MAX_STRING: usize = 4096;
+pub(crate) const MAX_DEPTH: usize = 64;
+pub(crate) const MAX_COMPONENTS: usize = 100_000;
+pub(crate) const MAX_STRING: usize = 4096;
 
 #[derive(Deserialize)]
 struct Document {
@@ -103,7 +103,7 @@ struct DependencyEntry {
 }
 
 /// The deepest nesting of arrays and objects, ignoring brackets inside strings.
-fn nesting_depth(bytes: &[u8]) -> usize {
+pub(crate) fn nesting_depth(bytes: &[u8]) -> usize {
     let (mut depth, mut deepest, mut in_string, mut escaped) = (0_usize, 0_usize, false, false);
     for &b in bytes {
         if in_string {
@@ -128,7 +128,7 @@ fn nesting_depth(bytes: &[u8]) -> usize {
     deepest
 }
 
-fn limited(value: &str, what: &str) -> Result<String, ParseError> {
+pub(crate) fn limited(value: &str, what: &str) -> Result<String, ParseError> {
     if value.chars().count() > MAX_STRING {
         return Err(ParseError::Limit(format!(
             "{what} is longer than {MAX_STRING} characters"

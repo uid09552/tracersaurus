@@ -15,7 +15,7 @@ use diesel_async::RunQueryDsl;
 use tracersaurus_application::{
     auth::{AuthContext, AuthMethod},
     projects::{Actor, ActorKind, ProjectRecord, ProjectRepository},
-    sboms::{CYCLONEDX, SbomFormat, SbomHeader, Sboms, StoreOutcome},
+    sboms::{CYCLONEDX, SPDX, SbomFormat, SbomHeader, Sboms, StoreOutcome},
     services::{ServiceRecord, ServiceRepository},
     tenants::{NewTenant, TenantRepository},
     versions::{VersionRecord, VersionRepository},
@@ -408,6 +408,46 @@ async fn only_a_worker_role_sees_jobs_of_every_tenant() -> TestResult {
     })?;
     assert!(SbomWorker::new(pool).claim().await?.is_none());
     plain.drop().await?;
+    f.db.drop().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_spdx_revision_is_parsed_too() -> TestResult {
+    let f = fixture().await?;
+    let doc = r#"{ "spdxVersion": "SPDX-2.3", "packages": [
+      { "SPDXID": "SPDXRef-app", "name": "shop", "versionInfo": "1.0.0" },
+      { "SPDXID": "SPDXRef-a", "name": "lodash", "versionInfo": "4.17.21",
+        "externalRefs": [ { "referenceType": "purl", "referenceLocator": "pkg:npm/lodash@4.17.21" } ] } ],
+      "relationships": [
+        { "spdxElementId": "SPDXRef-DOCUMENT", "relationshipType": "DESCRIBES", "relatedSpdxElement": "SPDXRef-app" },
+        { "spdxElementId": "SPDXRef-app", "relationshipType": "DEPENDS_ON", "relatedSpdxElement": "SPDXRef-a" } ] }"#;
+    let item = f
+        .sboms
+        .upload(
+            &f.acme,
+            &f.v1,
+            SPDX,
+            doc.as_bytes().to_vec(),
+            header(SbomFormat::Spdx, "SPDX-2.3"),
+        )
+        .await
+        .map_err(|e| format!("{e:?}"))?
+        .0;
+    assert!(f.worker.run_once().await?);
+    assert_eq!(
+        f.text(&format!(
+            "SELECT status AS v FROM sboms WHERE id = '{}'",
+            item.id
+        ))
+        .await?,
+        "parsed"
+    );
+    assert_eq!(
+        f.count("SELECT 1 FROM dependencies WHERE source = 'sbom'")
+            .await?,
+        1
+    );
     f.db.drop().await?;
     Ok(())
 }
