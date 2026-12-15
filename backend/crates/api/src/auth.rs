@@ -335,3 +335,15 @@ pub fn v1(authentication: Authentication, extra: Secured) -> Router {
             .route_layer(from_fn_with_state(authentication, authenticate)),
     )
 }
+
+/// Like [`v1`], and `POST /mcp` next to it (task T8b.1). Both sit behind the
+/// same authentication; an MCP tool call reaches the REST routes in process
+/// with the caller already established.
+pub fn v1_with_mcp(authentication: Authentication, extra: Secured) -> Router {
+    let inner = Router::new().nest("/api/v1", extra.with_builtin().router);
+    let layer = from_fn_with_state(authentication, authenticate);
+    inner
+        .clone()
+        .route_layer(layer.clone())
+        .merge(crate::mcp::router(inner).route_layer(layer))
+}
