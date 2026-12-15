@@ -140,6 +140,19 @@ pub(crate) struct VersionView {
     audit: Audit,
 }
 
+pub(crate) fn stage_status_view(
+    s: &tracersaurus_application::stage_events::StageStatusItem,
+) -> StageStatusView {
+    StageStatusView {
+        stage_id: s.stage_id.clone(),
+        stage_name: s.stage_name.clone(),
+        requirement: s.requirement.as_str().to_owned(),
+        state: s.state.as_str().to_owned(),
+        planned_date: s.planned_date.clone(),
+        actual_at: s.actual_at.map(time),
+    }
+}
+
 /// The version with its derived status per stage and its release time.
 pub(crate) async fn view(
     events: &StageEvents,
@@ -162,17 +175,7 @@ pub(crate) async fn view(
         version: version.version.clone(),
         release_notes: version.release_notes.clone(),
         tags: version.tags.clone(),
-        stages: stages
-            .into_iter()
-            .map(|s| StageStatusView {
-                stage_id: s.stage_id,
-                stage_name: s.stage_name,
-                requirement: s.requirement.as_str().to_owned(),
-                state: s.state.as_str().to_owned(),
-                planned_date: s.planned_date,
-                actual_at: s.actual_at.map(time),
-            })
-            .collect(),
+        stages: stages.iter().map(stage_status_view).collect(),
         current_sbom_id: None,
         released_at: released_at.map(time),
         archived: version.archived,
