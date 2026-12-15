@@ -284,6 +284,18 @@ interface BandSegment {
     .band-row td:first-child {
       border-top-left-radius: 0.5rem;
     }
+    .band-row .band:first-of-type {
+      border-top-left-radius: 0.6rem;
+    }
+    .band-row .band:last-of-type {
+      border-top-right-radius: 0.6rem;
+    }
+    tbody tr {
+      transition: background-color 120ms ease;
+    }
+    tbody tr:hover {
+      background: #f5f8fd;
+    }
     .band.tone-0,
     .tone-0 {
       background-color: #5ea2f5;
@@ -308,8 +320,13 @@ interface BandSegment {
       font-weight: 500;
       text-align: start;
       overflow: hidden;
-      border-radius: 0.4rem;
-      box-shadow: 0 1px 2px rgb(20 40 80 / 18%);
+      border-radius: 0.5rem;
+      box-shadow:
+        0 1px 3px rgb(20 40 80 / 20%),
+        inset 0 1px 0 rgb(255 255 255 / 35%);
+      transition:
+        transform 120ms ease,
+        box-shadow 120ms ease;
     }
     .stage-name,
     .stage-date {
@@ -318,6 +335,10 @@ interface BandSegment {
     .stage-date {
       font-size: 0.7rem;
       font-weight: 600;
+    }
+    .bar:hover {
+      transform: translateY(-1px);
+      box-shadow: 0 3px 8px rgb(20 40 80 / 25%);
     }
     .bar.planned {
       background-image: linear-gradient(rgb(255 255 255 / 0.55), rgb(255 255 255 / 0.55));

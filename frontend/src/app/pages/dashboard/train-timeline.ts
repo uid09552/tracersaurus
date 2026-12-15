@@ -229,6 +229,9 @@ function readHidden(): boolean {
     }
     .seg {
       all: unset;
+      transition:
+        background-color 120ms ease,
+        color 120ms ease;
       cursor: pointer;
       padding: 0.3rem 0.8rem;
       font-size: 0.85rem;
@@ -275,6 +278,12 @@ function readHidden(): boolean {
       align-items: center;
       min-height: 2.4rem;
       border-top: 1px solid #edf0f5;
+    }
+    .row {
+      transition: background-color 120ms ease;
+    }
+    .row:not(.head):hover {
+      background: #f5f8fd;
     }
     .row.selected {
       background: #e8f1ff;
@@ -346,8 +355,9 @@ function readHidden(): boolean {
       box-shadow: 0 1px 2px rgb(20 40 80 / 18%);
     }
     .bar.span {
-      border-radius: 0;
-      box-shadow: none;
+      border-radius: 0.35rem;
+      box-shadow: inset 0 1px 0 rgb(255 255 255 / 35%);
+      border-inline-end: 1px solid #fff;
     }
     .bar.tone-0 {
       background-color: #5ea2f5;

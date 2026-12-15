@@ -371,6 +371,7 @@ type Failure = { title: string; traceId?: string };
       margin-block: 1.25rem;
     }
     ix-button {
+      transition: box-shadow 120ms ease;
       --ix-button--background--primary: #1f6fe0;
       --ix-button--background--primary--hover: #1a5fc4;
       --ix-button--background--primary--active: #164fa5;
