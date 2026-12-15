@@ -1,0 +1,489 @@
+//! Dependents in Postgres (task T8.2): the reverse of the dependency graph,
+//! walked one level at a time like the forward graph (at most depth cap round
+//! trips). A step back from a service version finds the versions that link to
+//! it, and the versions and package edges that reach a package resolving to it
+//! (REQ-DEP-007). A step back from a package in the context of one service
+//! version finds that version's dependency on it, or the package that has an
+//! edge to it in that version's SBOM. Each node is visited once, in ID order,
+//! so a dependent's path is a shortest one with ties broken by ID.
+//!
+//! No flattened index yet: the walk uses the back indexes of `dependencies`
+//! and `package_edges`. A flattened lookup table needs its own approved
+//! migration and is added when this walk is measured to be too slow.
+
+use std::{
+    collections::{BTreeMap, HashMap},
+    future::Future,
+    pin::Pin,
+};
+
+use diesel::{
+    QueryableByName,
+    sql_types::{Array, Bool, Text},
+};
+use diesel_async::{AsyncPgConnection, RunQueryDsl};
+use tracersaurus_application::dependents::{
+    DEPTH_MAX, DependentError, DependentRepository, DependentRow, DependentSet, DependentTarget,
+    NODES_MAX,
+};
+use tracersaurus_domain::TenantId;
+
+use crate::{
+    db::{self, DbError, Pool, TenantWork},
+    dependency_graph::{RESOLVE, RESOLVED},
+};
+
+type Fut<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+type Done<T> = Result<Result<T, DependentError>, diesel::result::Error>;
+
+/// Dependents, from Postgres.
+#[derive(Clone)]
+pub struct PgDependentRepository {
+    pool: Pool,
+}
+
+impl PgDependentRepository {
+    pub fn new(pool: Pool) -> Self {
+        Self { pool }
+    }
+}
+
+/// A node of the reverse walk: a service version, or a package in the context
+/// of the service version whose SBOM it was reached through (an empty context
+/// is the package that was asked about, in every context).
+#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+enum Node {
+    Version(String),
+    Package { ctx: String, id: String },
+}
+
+#[derive(QueryableByName)]
+struct StepRow {
+    #[diesel(sql_type = Text)]
+    from_kind: String,
+    #[diesel(sql_type = Text)]
+    from_ctx: String,
+    #[diesel(sql_type = Text)]
+    from_id: String,
+    #[diesel(sql_type = Text)]
+    to_kind: String,
+    #[diesel(sql_type = Text)]
+    to_ctx: String,
+    #[diesel(sql_type = Text)]
+    to_id: String,
+}
+
+impl StepRow {
+    fn node(kind: &str, ctx: &str, id: &str) -> Node {
+        if kind == "sv" {
+            Node::Version(id.to_owned())
+        } else {
+            Node::Package {
+                ctx: ctx.to_owned(),
+                id: id.to_owned(),
+            }
+        }
+    }
+}
+
+/// One step back from every node of the frontier.
+async fn step(
+    conn: &mut AsyncPgConnection,
+    frontier: &[Node],
+) -> Result<Vec<(Node, Node)>, diesel::result::Error> {
+    let versions: Vec<String> = frontier
+        .iter()
+        .filter_map(|n| match n {
+            Node::Version(id) => Some(id.clone()),
+            Node::Package { .. } => None,
+        })
+        .collect();
+    let asked: Vec<String> = frontier
+        .iter()
+        .filter_map(|n| match n {
+            Node::Package { ctx, id } if ctx.is_empty() => Some(id.clone()),
+            _ => None,
+        })
+        .collect();
+    let (ctxs, packages): (Vec<String>, Vec<String>) = frontier
+        .iter()
+        .filter_map(|n| match n {
+            Node::Package { ctx, id } if !ctx.is_empty() => Some((ctx.clone(), id.clone())),
+            _ => None,
+        })
+        .unzip();
+    let mut rows: Vec<StepRow> = Vec::new();
+    if !versions.is_empty() {
+        // Who links to the version, directly or through a package that resolves to it.
+        rows.extend(
+            diesel::sql_query(
+                "SELECT 'sv'::text AS from_kind, ''::text AS from_ctx, d.target_service_version_id::text AS from_id, \
+                    'sv'::text AS to_kind, ''::text AS to_ctx, d.service_version_id::text AS to_id \
+                 FROM dependencies d \
+                 WHERE d.tenant_id = current_tenant_id() AND d.target_service_version_id = ANY($1::text[]::uuid[])",
+            )
+            .bind::<Array<Text>, _>(&versions)
+            .load::<StepRow>(conn)
+            .await?,
+        );
+        rows.extend(
+            diesel::sql_query(
+                "SELECT 'sv'::text AS from_kind, ''::text AS from_ctx, v.id::text AS from_id, \
+                    'sv'::text AS to_kind, ''::text AS to_ctx, d.service_version_id::text AS to_id \
+                 FROM service_versions v \
+                 JOIN services s ON s.tenant_id = v.tenant_id AND s.id = v.service_id \
+                 JOIN packages p ON p.tenant_id = v.tenant_id AND p.version = v.version \
+                   AND split_part(p.purl, '@', 1) = s.purl \
+                 JOIN dependencies d ON d.tenant_id = p.tenant_id AND d.target_package_id = p.id \
+                 WHERE v.tenant_id = current_tenant_id() AND v.id = ANY($1::text[]::uuid[]) \
+                   AND (SELECT count(*) FROM services s2 WHERE s2.tenant_id = s.tenant_id AND s2.purl = s.purl) = 1"
+            )
+            .bind::<Array<Text>, _>(&versions)
+            .load::<StepRow>(conn)
+            .await?,
+        );
+        // ... or an SBOM edge to a package that resolves to it: the parent, in that SBOM's context.
+        rows.extend(
+            diesel::sql_query(
+                "SELECT 'sv'::text AS from_kind, ''::text AS from_ctx, v.id::text AS from_id, \
+                    'pkg'::text AS to_kind, e.service_version_id::text AS to_ctx, e.parent_package_id::text AS to_id \
+                 FROM service_versions v \
+                 JOIN services s ON s.tenant_id = v.tenant_id AND s.id = v.service_id \
+                 JOIN packages p ON p.tenant_id = v.tenant_id AND p.version = v.version \
+                   AND split_part(p.purl, '@', 1) = s.purl \
+                 JOIN package_edges e ON e.tenant_id = p.tenant_id AND e.child_package_id = p.id \
+                 WHERE v.tenant_id = current_tenant_id() AND v.id = ANY($1::text[]::uuid[]) \
+                   AND (SELECT count(*) FROM services s2 WHERE s2.tenant_id = s.tenant_id AND s2.purl = s.purl) = 1",
+            )
+            .bind::<Array<Text>, _>(&versions)
+            .load::<StepRow>(conn)
+            .await?,
+        );
+    }
+    if !asked.is_empty() {
+        rows.extend(
+            diesel::sql_query(
+                "SELECT 'pkg'::text AS from_kind, ''::text AS from_ctx, d.target_package_id::text AS from_id, \
+                    'sv'::text AS to_kind, ''::text AS to_ctx, d.service_version_id::text AS to_id \
+                 FROM dependencies d \
+                 WHERE d.tenant_id = current_tenant_id() AND d.target_package_id = ANY($1::text[]::uuid[])",
+            )
+            .bind::<Array<Text>, _>(&asked)
+            .load::<StepRow>(conn)
+            .await?,
+        );
+        rows.extend(
+            diesel::sql_query(
+                "SELECT 'pkg'::text AS from_kind, ''::text AS from_ctx, e.child_package_id::text AS from_id, \
+                    'pkg'::text AS to_kind, e.service_version_id::text AS to_ctx, e.parent_package_id::text AS to_id \
+                 FROM package_edges e \
+                 WHERE e.tenant_id = current_tenant_id() AND e.child_package_id = ANY($1::text[]::uuid[])",
+            )
+            .bind::<Array<Text>, _>(&asked)
+            .load::<StepRow>(conn)
+            .await?,
+        );
+    }
+    if !packages.is_empty() {
+        rows.extend(
+            diesel::sql_query(
+                "SELECT 'pkg'::text AS from_kind, u.ctx AS from_ctx, u.id AS from_id, \
+                    'sv'::text AS to_kind, ''::text AS to_ctx, d.service_version_id::text AS to_id \
+                 FROM unnest($1::text[], $2::text[]) AS u(ctx, id) \
+                 JOIN dependencies d ON d.tenant_id = current_tenant_id() \
+                   AND d.service_version_id = u.ctx::uuid AND d.target_package_id = u.id::uuid",
+            )
+            .bind::<Array<Text>, _>(&ctxs)
+            .bind::<Array<Text>, _>(&packages)
+            .load::<StepRow>(conn)
+            .await?,
+        );
+        rows.extend(
+            diesel::sql_query(
+                "SELECT 'pkg'::text AS from_kind, u.ctx AS from_ctx, u.id AS from_id, \
+                    'pkg'::text AS to_kind, u.ctx AS to_ctx, e.parent_package_id::text AS to_id \
+                 FROM unnest($1::text[], $2::text[]) AS u(ctx, id) \
+                 JOIN package_edges e ON e.tenant_id = current_tenant_id() \
+                   AND e.service_version_id = u.ctx::uuid AND e.child_package_id = u.id::uuid",
+            )
+            .bind::<Array<Text>, _>(&ctxs)
+            .bind::<Array<Text>, _>(&packages)
+            .load::<StepRow>(conn)
+            .await?,
+        );
+    }
+    Ok(rows
+        .iter()
+        .map(|r| {
+            (
+                StepRow::node(&r.from_kind, &r.from_ctx, &r.from_id),
+                StepRow::node(&r.to_kind, &r.to_ctx, &r.to_id),
+            )
+        })
+        .collect())
+}
+
+#[derive(QueryableByName)]
+struct Name {
+    #[diesel(sql_type = Text)]
+    id: String,
+    #[diesel(sql_type = Text)]
+    name: String,
+}
+
+#[derive(QueryableByName)]
+struct VersionRow {
+    #[diesel(sql_type = Text)]
+    id: String,
+    #[diesel(sql_type = Text)]
+    service_id: String,
+    #[diesel(sql_type = Text)]
+    service_name: String,
+    #[diesel(sql_type = Text)]
+    project_id: String,
+    #[diesel(sql_type = Text)]
+    project_name: String,
+    #[diesel(sql_type = Text)]
+    version: String,
+    #[diesel(sql_type = Bool)]
+    archived: bool,
+    #[diesel(sql_type = Text)]
+    sort_key: String,
+}
+
+#[derive(QueryableByName)]
+struct ResolvedTo {
+    #[diesel(sql_type = diesel::sql_types::Nullable<Text>)]
+    resolved: Option<String>,
+}
+
+async fn read(
+    conn: &mut AsyncPgConnection,
+    target: &DependentTarget,
+    transitive: bool,
+) -> Done<Option<DependentSet>> {
+    diesel::sql_query("SET LOCAL statement_timeout = '5000ms'")
+        .execute(conn)
+        .await?;
+    // The asked-for node, its label, and the nodes it is the same as.
+    let (asked, asked_label, mut frontier) = match target {
+        DependentTarget::Package(id) => {
+            let names: Vec<Name> =
+                diesel::sql_query("SELECT id::text AS id, name FROM packages WHERE id = $1::uuid")
+                    .bind::<Text, _>(id)
+                    .load(conn)
+                    .await?;
+            let Some(found) = names.into_iter().next() else {
+                return Ok(Ok(None));
+            };
+            let asked = Node::Package {
+                ctx: String::new(),
+                id: id.clone(),
+            };
+            let mut start = vec![asked.clone()];
+            // A package that is a service version is also asked for as that version.
+            let resolved: Vec<ResolvedTo> = diesel::sql_query(format!(
+                "SELECT {RESOLVED} FROM packages p {RESOLVE} WHERE p.id = $1::uuid"
+            ))
+            .bind::<Text, _>(id)
+            .load(conn)
+            .await?;
+            if let Some(version) = resolved.into_iter().find_map(|r| r.resolved) {
+                start.push(Node::Version(version));
+            }
+            (asked, found.name, start)
+        }
+        DependentTarget::ServiceVersion(id) => {
+            let names: Vec<Name> = diesel::sql_query(
+                "SELECT v.id::text AS id, s.name AS name FROM service_versions v \
+                 JOIN services s ON s.id = v.service_id WHERE v.id = $1::uuid",
+            )
+            .bind::<Text, _>(id)
+            .load(conn)
+            .await?;
+            let Some(found) = names.into_iter().next() else {
+                return Ok(Ok(None));
+            };
+            let asked = Node::Version(id.clone());
+            (asked.clone(), found.name, vec![asked])
+        }
+    };
+    let starts = frontier.clone();
+
+    // Reverse breadth first: `reached` holds each node's depth and the node it was reached from.
+    let max_depth = if transitive { DEPTH_MAX } else { 1 };
+    let limit = usize::try_from(NODES_MAX).unwrap_or(usize::MAX);
+    let mut reached: BTreeMap<Node, (u32, Node)> = BTreeMap::new();
+    let mut truncated = false;
+    for depth in 1..=max_depth {
+        frontier.sort();
+        let mut steps = step(conn, &frontier).await?;
+        steps.sort();
+        let mut next = Vec::new();
+        for (from, to) in steps {
+            if starts.contains(&to) || reached.contains_key(&to) {
+                continue;
+            }
+            if reached.len() >= limit {
+                truncated = true;
+                break;
+            }
+            // A package that is the same as the asked version counts as the asked node.
+            let from = if starts.contains(&from) {
+                asked.clone()
+            } else {
+                from
+            };
+            reached.insert(to.clone(), (depth, from));
+            next.push(to);
+        }
+        if truncated || next.is_empty() {
+            break;
+        }
+        frontier = next;
+        if depth == max_depth && transitive {
+            // Something is cut when another step back would still find a node.
+            frontier.sort();
+            truncated = step(conn, &frontier)
+                .await?
+                .iter()
+                .any(|(_, to)| !starts.contains(to) && !reached.contains_key(to));
+        }
+    }
+
+    // Names for every node on a path.
+    let version_ids: Vec<String> = reached
+        .iter()
+        .flat_map(|(n, (_, p))| [n, p])
+        .filter_map(|n| match n {
+            Node::Version(id) => Some(id.clone()),
+            Node::Package { .. } => None,
+        })
+        .collect();
+    let package_ids: Vec<String> = reached
+        .iter()
+        .flat_map(|(n, (_, p))| [n, p])
+        .filter_map(|n| match n {
+            Node::Package { id, .. } => Some(id.clone()),
+            Node::Version(_) => None,
+        })
+        .collect();
+    let services: HashMap<String, String> = diesel::sql_query(
+        "SELECT v.id::text AS id, s.name AS name FROM service_versions v \
+         JOIN services s ON s.id = v.service_id WHERE v.id = ANY($1::text[]::uuid[])",
+    )
+    .bind::<Array<Text>, _>(&version_ids)
+    .load::<Name>(conn)
+    .await?
+    .into_iter()
+    .map(|r| (r.id, r.name))
+    .collect();
+    let packages: HashMap<String, String> = diesel::sql_query(
+        "SELECT id::text AS id, name FROM packages WHERE id = ANY($1::text[]::uuid[])",
+    )
+    .bind::<Array<Text>, _>(&package_ids)
+    .load::<Name>(conn)
+    .await?
+    .into_iter()
+    .map(|r| (r.id, r.name))
+    .collect();
+    let label = |node: &Node| match node {
+        Node::Version(id) => services.get(id).cloned().unwrap_or_default(),
+        Node::Package { id, .. } => packages.get(id).cloned().unwrap_or_default(),
+    };
+
+    let dependents: Vec<String> = reached
+        .keys()
+        .filter_map(|n| match n {
+            Node::Version(id) => Some(id.clone()),
+            Node::Package { .. } => None,
+        })
+        .collect();
+    let details: Vec<VersionRow> = diesel::sql_query(
+        "SELECT v.id::text AS id, v.service_id::text AS service_id, s.name AS service_name, \
+                pr.id::text AS project_id, pr.name AS project_name, v.version, v.archived, v.sort_key \
+         FROM service_versions v JOIN services s ON s.id = v.service_id \
+         JOIN projects pr ON pr.id = s.project_id WHERE v.id = ANY($1::text[]::uuid[])",
+    )
+    .bind::<Array<Text>, _>(&dependents)
+    .load(conn)
+    .await?;
+    let mut rows: Vec<(String, VersionRow)> = Vec::new();
+    for detail in details {
+        let node = Node::Version(detail.id.clone());
+        let Some((depth, _)) = reached.get(&node) else {
+            return Ok(Err(DependentError::Unavailable));
+        };
+        let direct = *depth == 1;
+        let mut path = Vec::new();
+        if !direct {
+            let mut at = node.clone();
+            path.push(label(&at));
+            while let Some((_, parent)) = reached.get(&at) {
+                path.push(label(parent));
+                at = parent.clone();
+            }
+            // The last parent is the asked-for node.
+            if path.last().is_none_or(|l| l != &asked_label) {
+                path.push(asked_label.clone());
+            }
+            path.truncate(10);
+        }
+        rows.push((path.join("\u{1f}"), detail));
+    }
+    // Project name, service name, version newest first, ID.
+    rows.sort_by(|(_, a), (_, b)| {
+        (
+            &a.project_name,
+            &a.service_name,
+            std::cmp::Reverse(&a.sort_key),
+            &a.id,
+        )
+            .cmp(&(
+                &b.project_name,
+                &b.service_name,
+                std::cmp::Reverse(&b.sort_key),
+                &b.id,
+            ))
+    });
+    let rows = rows
+        .into_iter()
+        .map(|(path, d)| {
+            let direct = path.is_empty();
+            DependentRow {
+                service_version_id: d.id,
+                service_id: d.service_id,
+                service_name: d.service_name,
+                project_id: d.project_id,
+                project_name: d.project_name,
+                version: d.version,
+                archived: d.archived,
+                direct,
+                path: if direct {
+                    Vec::new()
+                } else {
+                    path.split('\u{1f}').map(str::to_owned).collect()
+                },
+            }
+        })
+        .collect();
+    Ok(Ok(Some(DependentSet { rows, truncated })))
+}
+
+impl DependentRepository for PgDependentRepository {
+    fn find<'a>(
+        &'a self,
+        tenant: &'a TenantId,
+        target: &'a DependentTarget,
+        transitive: bool,
+    ) -> Fut<'a, Result<Option<DependentSet>, DependentError>> {
+        Box::pin(async move {
+            let target = target.clone();
+            db::with_tenant(&self.pool, tenant, move |conn| {
+                async move { read(conn, &target, transitive).await }.boxed()
+            })
+            .await
+            .map_err(|_: DbError| DependentError::Unavailable)?
+        })
+    }
+}

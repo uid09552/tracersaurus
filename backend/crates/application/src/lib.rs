@@ -8,6 +8,7 @@ pub mod api_keys;
 pub mod auth;
 pub mod dependencies;
 pub mod dependency_graph;
+pub mod dependents;
 pub mod package_search;
 pub mod package_tags;
 pub mod packages;
