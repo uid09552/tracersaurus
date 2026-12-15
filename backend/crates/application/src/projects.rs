@@ -21,6 +21,7 @@ use tracersaurus_domain::{
 use crate::{
     auth::AuthContext,
     ports::{AuditAction, AuditEvent, AuditLog, Clock},
+    quotas::{QuotaError, QuotaExceeded, Quotas, Resource},
 };
 
 type Fut<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
@@ -133,6 +134,8 @@ impl ProjectPatch {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ProjectError {
+    /// A per-tenant limit is reached (429, 413 for stored bytes).
+    QuotaExceeded(QuotaExceeded),
     /// A rule is broken; lists every field (422).
     Invalid(Vec<FieldProblem>),
     /// Unknown, or in another tenant: one answer (404).
@@ -149,6 +152,15 @@ pub enum ProjectError {
     BadCursor,
     /// The store could not be reached. The cause is in the log (503).
     Unavailable,
+}
+
+impl From<QuotaError> for ProjectError {
+    fn from(error: QuotaError) -> Self {
+        match error {
+            QuotaError::Exceeded(exceeded) => Self::QuotaExceeded(exceeded),
+            QuotaError::Unavailable => Self::Unavailable,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -254,6 +266,7 @@ pub trait ProjectRepository: Send + Sync {
 
 /// The project use cases.
 pub struct Projects {
+    quotas: Option<Arc<Quotas>>,
     repository: Arc<dyn ProjectRepository>,
     clock: Arc<dyn Clock>,
     audit: Arc<dyn AuditLog>,
@@ -298,12 +311,20 @@ fn check_patch(patch: &ProjectPatch) -> Vec<FieldProblem> {
 }
 
 impl Projects {
+    /// Enforces the per-tenant limits of task T1.15.
+    #[must_use]
+    pub fn with_quotas(mut self, quotas: Arc<Quotas>) -> Self {
+        self.quotas = Some(quotas);
+        self
+    }
+
     pub fn new(
         repository: Arc<dyn ProjectRepository>,
         clock: Arc<dyn Clock>,
         audit: Arc<dyn AuditLog>,
     ) -> Self {
         Self {
+            quotas: None,
             repository,
             clock,
             audit,
@@ -349,6 +370,12 @@ impl Projects {
         };
         if !problems.is_empty() {
             return Err(ProjectError::Invalid(problems));
+        }
+        if let Some(quotas) = &self.quotas {
+            quotas
+                .check(context, Resource::Projects, 1)
+                .await
+                .map_err(ProjectError::from)?;
         }
         let record = ProjectRecord {
             name: input.name,

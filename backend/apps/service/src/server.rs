@@ -20,19 +20,32 @@ use tracersaurus_api::{
 };
 
 use tracersaurus_application::{
-    api_keys::ApiKeys, dependencies::Dependencies, dependency_graph::DependencyGraphs,
-    dependents::Dependents, package_search::PackageSearch, package_tags::PackageTags,
-    packages::Packages, projects::Projects, sboms::Sboms, schedule::Schedule, services::Services,
-    stage_events::StageEvents, stage_rules::StageRules, stages::Stages,
-    staging_board::StagingBoard, trains::Trains, versions::Versions,
+    api_keys::ApiKeys,
+    dependencies::Dependencies,
+    dependency_graph::DependencyGraphs,
+    dependents::Dependents,
+    package_search::PackageSearch,
+    package_tags::PackageTags,
+    packages::Packages,
+    projects::Projects,
+    quotas::{QuotaLimits, Quotas},
+    sboms::Sboms,
+    schedule::Schedule,
+    services::Services,
+    stage_events::StageEvents,
+    stage_rules::StageRules,
+    stages::Stages,
+    staging_board::StagingBoard,
+    trains::Trains,
+    versions::Versions,
 };
 use tracersaurus_domain::Role;
 use tracersaurus_infrastructure::{
     OsKeyGenerator, PgApiKeyRepository, PgDependencyRepository, PgDependentRepository,
     PgGraphRepository, PgPackageRepository, PgPackageSearchRepository, PgProjectRepository,
-    PgSbomRepository, PgScheduleRepository, PgServiceRepository, PgStageEventRepository,
-    PgStageRepository, PgStageRuleRepository, PgStagingBoardRepository, PgTrainRepository,
-    PgVersionRepository, SystemClock, TracingAuditLog,
+    PgQuotaUsage, PgSbomRepository, PgScheduleRepository, PgServiceRepository,
+    PgStageEventRepository, PgStageRepository, PgStageRuleRepository, PgStagingBoardRepository,
+    PgTrainRepository, PgVersionRepository, SystemClock, TracingAuditLog,
 };
 
 use crate::{auth, config::Config, database, devmode};
@@ -84,6 +97,15 @@ pub async fn serve(config: Config, dev: Option<Role>) -> anyhow::Result<()> {
         auth::authentication(&config, database.pool.as_ref().map(|(p, _)| p), dev).await?;
     let extra = match database.pool.as_ref() {
         Some((pool, _)) => {
+            let quotas = Arc::new(Quotas::new(
+                Arc::new(PgQuotaUsage::new(pool.clone())),
+                QuotaLimits {
+                    projects: config.quota_projects,
+                    services: config.quota_services,
+                    sboms: config.quota_sboms,
+                    sbom_bytes: config.quota_sbom_bytes,
+                },
+            ));
             let events = Arc::new(StageEvents::new(
                 Arc::new(PgStageEventRepository::new(pool.clone())),
                 Arc::new(SystemClock),
@@ -106,21 +128,27 @@ pub async fn serve(config: Config, dev: Option<Role>) -> anyhow::Result<()> {
                 Arc::new(SystemClock),
                 Arc::new(TracingAuditLog),
             )))
-            .merge(project_routes(Arc::new(Projects::new(
-                Arc::new(PgProjectRepository::new(pool.clone())),
-                Arc::new(SystemClock),
-                Arc::new(TracingAuditLog),
-            ))))
+            .merge(project_routes(Arc::new(
+                Projects::new(
+                    Arc::new(PgProjectRepository::new(pool.clone())),
+                    Arc::new(SystemClock),
+                    Arc::new(TracingAuditLog),
+                )
+                .with_quotas(quotas.clone()),
+            )))
             .merge(stage_routes(Arc::new(Stages::new(
                 Arc::new(PgStageRepository::new(pool.clone())),
                 Arc::new(SystemClock),
                 Arc::new(TracingAuditLog),
             ))))
-            .merge(service_routes(Arc::new(Services::new(
-                Arc::new(PgServiceRepository::new(pool.clone())),
-                Arc::new(SystemClock),
-                Arc::new(TracingAuditLog),
-            ))))
+            .merge(service_routes(Arc::new(
+                Services::new(
+                    Arc::new(PgServiceRepository::new(pool.clone())),
+                    Arc::new(SystemClock),
+                    Arc::new(TracingAuditLog),
+                )
+                .with_quotas(quotas.clone()),
+            )))
             .merge(version_routes(versions.clone(), events.clone()))
             .merge(train_routes(TrainApi {
                 trains,
@@ -147,10 +175,13 @@ pub async fn serve(config: Config, dev: Option<Role>) -> anyhow::Result<()> {
                 Arc::new(PgPackageSearchRepository::new(pool.clone())),
                 Arc::new(TracingAuditLog),
             ))))
-            .merge(sbom_routes(Arc::new(Sboms::new(
-                Arc::new(PgSbomRepository::new(pool.clone())),
-                Arc::new(TracingAuditLog),
-            ))))
+            .merge(sbom_routes(Arc::new(
+                Sboms::new(
+                    Arc::new(PgSbomRepository::new(pool.clone())),
+                    Arc::new(TracingAuditLog),
+                )
+                .with_quotas(quotas.clone()),
+            )))
             .merge(dependency_graph_routes(Arc::new(DependencyGraphs::new(
                 Arc::new(PgGraphRepository::new(pool.clone())),
             ))))

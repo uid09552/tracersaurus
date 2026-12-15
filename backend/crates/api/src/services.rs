@@ -189,6 +189,7 @@ fn problem(error: ServiceError) -> ApiError {
         ),
         ServiceError::PreconditionFailed => ApiError::precondition_failed(),
         ServiceError::BadCursor => ApiError::invalid_cursor(),
+        ServiceError::QuotaExceeded(exceeded) => ApiError::quota_exceeded(exceeded),
         ServiceError::Unavailable => ApiError::from_status(StatusCode::SERVICE_UNAVAILABLE),
     }
 }

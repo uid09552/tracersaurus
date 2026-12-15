@@ -185,6 +185,22 @@ impl ApiError {
         Self::new(StatusCode::REQUEST_TIMEOUT, "timeout", "Request timed out")
     }
 
+    /// A per-tenant limit is reached: 413 for stored bytes, otherwise 429.
+    /// The detail names the limit.
+    pub fn quota_exceeded(exceeded: tracersaurus_application::quotas::QuotaExceeded) -> Self {
+        use tracersaurus_application::quotas::Resource;
+        let status = if exceeded.resource == Resource::SbomBytes {
+            StatusCode::PAYLOAD_TOO_LARGE
+        } else {
+            StatusCode::TOO_MANY_REQUESTS
+        };
+        Self::new(status, "quota-exceeded", "Quota exceeded").with_detail(format!(
+            "the tenant limit for {} is {}",
+            exceeded.resource.name(),
+            exceeded.limit
+        ))
+    }
+
     /// 429 with `Retry-After` in seconds.
     pub fn too_many_requests(retry_after_secs: u64) -> Self {
         let mut error = Self::new(

@@ -29,6 +29,10 @@ Keys are flat. The environment variable for a key is `TRACERSAURUS_` plus the ke
 | `max_concurrent_requests` | 512 | 1 to 100000 | Requests handled at once; more get a 503 problem with `Retry-After`. |
 | `shutdown_grace_secs` | 25 | 1 to 300 | After SIGTERM, in-flight requests get this long to finish before they are closed. |
 | `metrics_bind` | none (off) | socket address | Address of the Prometheus `/metrics` listener. Keep it off the public network: it is not authenticated. See `docs/guides/observability.md`. |
+| `quota_projects` | 1000 | 0 or more | Projects one tenant may have. Beyond it, creating one is a 429 problem naming the limit. 0 switches the limit off. |
+| `quota_services` | 10000 | 0 or more | Services one tenant may have (429). |
+| `quota_sboms` | 100000 | 0 or more | SBOM revisions one tenant may have (429). |
+| `quota_sbom_bytes` | 10737418240 | 0 or more | Bytes of SBOM files one tenant may store. An upload beyond it is a 413 problem. |
 
 The OIDC keys, claim names and token lifetime are used since T1.5. The database keys are used since T1.3, the limits since T1.6.
 
@@ -44,3 +48,5 @@ oidc_audience = "tracersaurus"
 ```
 
 Put the database URL in the environment (`TRACERSAURUS_DATABASE_URL`, from a Kubernetes Secret), not in a file that is committed.
+
+The quotas are checked before the write and are not atomic with it: concurrent writers can overshoot a count limit by their number. API keys per user are limited in the API key use case (25 active keys).

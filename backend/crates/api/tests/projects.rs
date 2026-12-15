@@ -16,6 +16,7 @@ use tracersaurus_application::{
     auth::{AuthContext, AuthMethod},
     ports::{AuditEvent, AuditLog, FixedClock, Readiness},
     projects::Projects,
+    quotas::{QuotaError, QuotaLimits, QuotaUsage, Quotas, Resource},
     testing::InMemoryProjects,
 };
 use tracersaurus_domain::{Role, TenantId, TenantName};
@@ -595,5 +596,57 @@ async fn req_proj_006_golden_project_search_cases() -> TestResult {
         checked += 1;
     }
     assert_eq!(checked, 6);
+    Ok(())
+}
+
+struct Used(u64);
+
+impl QuotaUsage for Used {
+    fn used<'a>(
+        &'a self,
+        _: &'a TenantId,
+        _: Resource,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<u64, QuotaError>> + Send + 'a>>
+    {
+        Box::pin(async move { Ok(self.0) })
+    }
+}
+
+#[tokio::test]
+async fn a_project_beyond_the_tenant_limit_is_429_and_names_the_limit() -> TestResult {
+    let store = Arc::new(InMemoryProjects::default());
+    let clock = Arc::new(FixedClock(
+        SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_800_000_000),
+    ));
+    let quotas = Quotas::new(
+        Arc::new(Used(3)),
+        QuotaLimits {
+            projects: 3,
+            ..QuotaLimits::default()
+        },
+    );
+    let world = World {
+        projects: Arc::new(
+            Projects::new(store, clock, Arc::new(Quiet)).with_quotas(Arc::new(quotas)),
+        ),
+    };
+    let reply = send(
+        app(&world, ACME, Role::User),
+        "POST",
+        "/projects",
+        &[],
+        Some(r#"{"name":"over the limit"}"#),
+    )
+    .await?;
+    assert_eq!(reply.status, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(
+        reply.body["type"],
+        "https://tracersaurus.dev/problems/quota-exceeded"
+    );
+    assert!(
+        reply.body["detail"]
+            .as_str()
+            .is_some_and(|d| d.contains("projects") && d.contains('3'))
+    );
     Ok(())
 }

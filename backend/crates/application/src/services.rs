@@ -21,6 +21,7 @@ use crate::{
     auth::AuthContext,
     ports::{AuditAction, AuditEvent, AuditLog, Clock},
     projects::{Actor, SortField, is_id, well_formed},
+    quotas::{QuotaError, QuotaExceeded, Quotas, Resource},
 };
 
 type Fut<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
@@ -81,6 +82,8 @@ pub struct ServicePatch {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ServiceError {
+    /// A per-tenant limit is reached (429).
+    QuotaExceeded(QuotaExceeded),
     /// A rule is broken; lists every field (422).
     Invalid(Vec<FieldProblem>),
     /// Unknown, or in another tenant: one answer (404).
@@ -94,6 +97,15 @@ pub enum ServiceError {
     BadCursor,
     /// The store could not be reached. The cause is in the log (503).
     Unavailable,
+}
+
+impl From<QuotaError> for ServiceError {
+    fn from(error: QuotaError) -> Self {
+        match error {
+            QuotaError::Exceeded(exceeded) => Self::QuotaExceeded(exceeded),
+            QuotaError::Unavailable => Self::Unavailable,
+        }
+    }
 }
 
 /// One tag filter: `key` (any value) or `key:value`.
@@ -227,18 +239,27 @@ fn check_patch(patch: &ServicePatch) -> Vec<FieldProblem> {
 
 /// The service use cases.
 pub struct Services {
+    quotas: Option<Arc<Quotas>>,
     repository: Arc<dyn ServiceRepository>,
     clock: Arc<dyn Clock>,
     audit: Arc<dyn AuditLog>,
 }
 
 impl Services {
+    /// Enforces the per-tenant limits of task T1.15.
+    #[must_use]
+    pub fn with_quotas(mut self, quotas: Arc<Quotas>) -> Self {
+        self.quotas = Some(quotas);
+        self
+    }
+
     pub fn new(
         repository: Arc<dyn ServiceRepository>,
         clock: Arc<dyn Clock>,
         audit: Arc<dyn AuditLog>,
     ) -> Self {
         Self {
+            quotas: None,
             repository,
             clock,
             audit,
@@ -278,6 +299,12 @@ impl Services {
         problems.extend(check_tags("/tags", &input.tags));
         if !problems.is_empty() {
             return Err(ServiceError::Invalid(problems));
+        }
+        if let Some(quotas) = &self.quotas {
+            quotas
+                .check(context, Resource::Services, 1)
+                .await
+                .map_err(ServiceError::from)?;
         }
         let record = ServiceRecord {
             project_id: project_id.to_owned(),

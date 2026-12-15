@@ -207,6 +207,7 @@ fn problem(error: SbomError) -> ApiError {
                 .collect(),
         ),
         SbomError::BadCursor => ApiError::invalid_cursor(),
+        SbomError::QuotaExceeded(exceeded) => ApiError::quota_exceeded(exceeded),
         SbomError::Unavailable => ApiError::from_status(StatusCode::SERVICE_UNAVAILABLE),
     }
 }
