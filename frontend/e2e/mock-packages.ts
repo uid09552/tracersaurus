@@ -1,0 +1,107 @@
+import type { Page } from '@playwright/test';
+
+/** `GET /packages`, `/packages/{id}` and `/packages/{id}/dependents` (T8.1, T8.2), in memory. */
+
+const ORDERS = '00000000-0000-4000-8000-0000000000a1';
+const CART = '00000000-0000-4000-8000-0000000000a2';
+const PROJECT = '00000000-0000-4000-8000-000000000001';
+
+export const LODASH = {
+  id: '00000000-0000-4000-8000-0000000000b1',
+  key: 'pkg:npm/lodash@4.17.21',
+  purl: 'pkg:npm/lodash@4.17.21',
+  purlMissing: false,
+  type: 'npm',
+  name: 'lodash',
+  version: '4.17.21',
+  licenses: ['MIT'],
+  tags: { source: 'github' },
+  dependentCount: 2,
+};
+
+export const LODASH_OLD = {
+  ...LODASH,
+  id: '00000000-0000-4000-8000-0000000000b2',
+  key: 'pkg:npm/lodash@4.17.15',
+  purl: 'pkg:npm/lodash@4.17.15',
+  version: '4.17.15',
+  licenses: [],
+  tags: {},
+  dependentCount: 0,
+};
+
+const ref = (id: string, serviceName: string, version: string) => ({
+  kind: 'serviceVersion',
+  serviceVersionId: id,
+  serviceId: `svc-${serviceName}`,
+  serviceName,
+  projectId: PROJECT,
+  version,
+});
+
+const stages = [
+  { stageId: 's1', stageName: 'dev', requirement: 'mandatory', state: 'released' },
+  { stageId: 's2', stageName: 'qa', requirement: 'mandatory', state: 'planned' },
+];
+
+const DIRECT = [
+  {
+    serviceVersion: ref(ORDERS, 'orders', '3.4.0'),
+    projectName: 'shop',
+    direct: true,
+    stages,
+  },
+  {
+    serviceVersion: ref(CART, 'cart', '2.0.0'),
+    projectName: 'shop',
+    direct: true,
+    stages,
+  },
+];
+
+const INDIRECT = {
+  serviceVersion: ref('00000000-0000-4000-8000-0000000000a3', 'checkout', '1.0.0'),
+  projectName: 'shop',
+  direct: false,
+  path: ['checkout 1.0.0', 'cart 2.0.0', 'lodash 4.17.21'],
+  stages,
+};
+
+export interface Packages {
+  /** The `transitive` flag of every dependents request. */
+  transitive: (string | null)[];
+}
+
+export async function mockPackages(
+  page: Page,
+  options: { archivedHidden?: number } = {},
+): Promise<Packages> {
+  const state: Packages = { transitive: [] };
+  await page.route(/\/api\/v1\/packages(\/.*)?(\?.*)?$/, async (route) => {
+    const url = new URL(route.request().url());
+    const path = url.pathname.replace('/api/v1/packages', '');
+    if (path === '') {
+      const q = (url.searchParams.get('q') ?? '').toLowerCase();
+      const items = [LODASH, LODASH_OLD].filter((p) => p.key.includes(q));
+      return route.fulfill({ json: { items } });
+    }
+    const [, id, tail] = path.split('/');
+    const found = [LODASH, LODASH_OLD].find((p) => p.id === id);
+    if (!found) return route.fulfill({ status: 404, json: { title: 'Not found', status: 404 } });
+    if (tail === 'dependents') {
+      const transitive = url.searchParams.get('transitive');
+      state.transitive.push(transitive);
+      const items =
+        found.id === LODASH.id ? (transitive === 'true' ? [...DIRECT, INDIRECT] : DIRECT) : [];
+      return route.fulfill({
+        json: {
+          items,
+          truncated: false,
+          ...(options.archivedHidden ? { archivedHidden: options.archivedHidden } : {}),
+        },
+      });
+    }
+    return route.fulfill({ json: found });
+  });
+  return state;
+}
