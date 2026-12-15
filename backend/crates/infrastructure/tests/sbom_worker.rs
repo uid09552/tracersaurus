@@ -14,6 +14,7 @@ use diesel::{QueryableByName, sql_query, sql_types::Text};
 use diesel_async::RunQueryDsl;
 use tracersaurus_application::{
     auth::{AuthContext, AuthMethod},
+    dependencies::{DependencyError, DependencyQuery, DependencyRepository, Target},
     projects::{Actor, ActorKind, ProjectRecord, ProjectRepository},
     sboms::{CYCLONEDX, SPDX, SbomFormat, SbomHeader, Sboms, StoreOutcome},
     services::{ServiceRecord, ServiceRepository},
@@ -22,8 +23,8 @@ use tracersaurus_application::{
 };
 use tracersaurus_domain::{Role, TenantId, TenantName, sort_key};
 use tracersaurus_infrastructure::{
-    PgProjectRepository, PgSbomRepository, PgServiceRepository, PgTenantRepository,
-    PgVersionRepository, SbomWorker, TracingAuditLog,
+    PgDependencyRepository, PgProjectRepository, PgSbomRepository, PgServiceRepository,
+    PgTenantRepository, PgVersionRepository, SbomWorker, TracingAuditLog,
     db::{self, DbSettings},
 };
 
@@ -36,6 +37,7 @@ const AT: u64 = 1_800_000_000_000_000;
 struct Fixture {
     db: TestDb,
     sboms: Sboms,
+    deps: PgDependencyRepository,
     worker: SbomWorker,
     other_worker: SbomWorker,
     acme: AuthContext,
@@ -151,6 +153,7 @@ async fn fixture() -> Result<Fixture, Box<dyn std::error::Error>> {
     let repository = Arc::new(PgSbomRepository::new(pool.clone()));
     Ok(Fixture {
         sboms: Sboms::new(repository, Arc::new(TracingAuditLog)),
+        deps: PgDependencyRepository::new(pool.clone()),
         worker: SbomWorker::new(pool.clone()),
         other_worker: SbomWorker::new(pool),
         acme: context(acme, "acme")?,
@@ -457,6 +460,89 @@ async fn an_spdx_revision_is_parsed_too() -> TestResult {
             .await?,
         1
     );
+    f.db.drop().await?;
+    Ok(())
+}
+
+fn everything() -> DependencyQuery {
+    DependencyQuery {
+        source: None,
+        q: None,
+        parent_package_id: None,
+        limit: 50,
+        after: None,
+    }
+}
+
+#[tokio::test]
+async fn the_packages_below_a_package_come_from_the_sbom_edges() -> TestResult {
+    let f = fixture().await?;
+    let tenant = f.acme.tenant_id.clone();
+    f.upload(&f.acme, &f.v1, BOM.as_bytes()).await?;
+    assert!(f.worker.run_once().await?);
+
+    let direct = f
+        .deps
+        .list(&tenant, &f.v1, &everything())
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    let mut lodash = None;
+    for item in &direct {
+        if let Target::Package { id, name, .. } = &item.target {
+            // Only lodash has a package below it.
+            assert_eq!(item.has_children, name == "lodash", "{name}");
+            if name == "lodash" {
+                lodash = Some(id.clone());
+            }
+        }
+    }
+    let lodash = lodash.ok_or("lodash is not a direct dependency")?;
+
+    let below = |parent: String, after: Option<String>| DependencyQuery {
+        parent_package_id: Some(parent),
+        after,
+        ..everything()
+    };
+    let children = f
+        .deps
+        .list(&tenant, &f.v1, &below(lodash.clone(), None))
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    assert_eq!(children.len(), 1);
+    let child = &children[0];
+    let Target::Package {
+        id: child_id, name, ..
+    } = &child.target
+    else {
+        return Err("not a package".into());
+    };
+    assert_eq!(name, "left-pad");
+    assert_eq!(child.source.as_str(), "sbom");
+    assert!(child.sbom_id.is_some());
+    assert!(!child.has_children);
+    assert_eq!(child.service_version_id, f.v1);
+
+    // A transitive package is a valid parent too; it has no children here.
+    let none = f
+        .deps
+        .list(&tenant, &f.v1, &below(child_id.clone(), None))
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    assert!(none.is_empty());
+    // Paging past the only child gives an empty page.
+    let rest = f
+        .deps
+        .list(
+            &tenant,
+            &f.v1,
+            &below(lodash.clone(), Some(child.id.clone())),
+        )
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    assert!(rest.is_empty());
+    // The same package under another version is unknown there.
+    let elsewhere = f.deps.list(&tenant, &f.v2, &below(lodash, None)).await;
+    assert_eq!(elsewhere.err(), Some(DependencyError::NotFound));
     f.db.drop().await?;
     Ok(())
 }

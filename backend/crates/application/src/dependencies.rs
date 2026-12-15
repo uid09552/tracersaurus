@@ -70,8 +70,7 @@ pub struct DependencyItem {
     pub target: Target,
     pub source: Source,
     pub sbom_id: Option<String>,
-    /// Package targets report `false` until the SBOM parser (T7.3) records
-    /// what packages depend on.
+    /// Package targets report whether the version's SBOM has packages below them.
     pub has_children: bool,
     pub created_at: SystemTime,
     pub created_by: Actor,
