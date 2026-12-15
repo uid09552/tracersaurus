@@ -1,14 +1,24 @@
 import { CUSTOM_ELEMENTS_SCHEMA, Component, input, output } from '@angular/core';
 import type { TrainInfo } from '../../api/trains-api';
-import type { StageProgress } from './overview.logic';
+import { Icon } from './icon';
+import { type StageProgress, type TrainStatus } from './overview.logic';
 
-/** The overview of the selected train: stage progress and the other trains of the project (REQ-DSH-022 to 024). */
+const LABEL: Record<TrainStatus, string> = {
+  released: 'Released',
+  delayed: 'Delayed',
+  'on-track': 'On Track',
+};
+
+/** The overview of the selected train: stage progress and the other trains of the project (REQ-DSH-022 to 024, 031, 032). */
 @Component({
   selector: 'app-train-overview',
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
+  imports: [Icon],
   template: `
     <section class="card" data-testid="train-overview" aria-labelledby="overview-title">
-      <h2 class="ix-text-h2" id="overview-title">Release train overview</h2>
+      <h2 id="overview-title">
+        <app-icon name="train" [size]="22" class="accent" /> Release Train Overview
+      </h2>
       @if (error(); as e) {
         <p role="alert" data-testid="overview-error">{{ e.title }}</p>
         @if (e.traceId) {
@@ -18,29 +28,56 @@ import type { StageProgress } from './overview.logic';
         }
       } @else {
         @if (trainName(); as name) {
-          <p class="ix-text-h3" data-testid="overview-train">{{ name }}</p>
+          <div class="title">
+            <p class="name" data-testid="overview-train" (contextmenu)="menuAt($event, trainId())">
+              {{ name }}
+            </p>
+            @if (status(); as s) {
+              <span [class]="'status ' + s" data-testid="train-status">
+                {{ label(s) }}
+                @if (s !== 'delayed') {
+                  <app-icon name="check" [size]="14" />
+                }
+              </span>
+            }
+          </div>
         }
-        <ix-workflow-steps vertical data-testid="overview-steps">
-          @for (p of progress(); track p.stage) {
-            <ix-workflow-step
+        <ol class="steps" data-testid="overview-steps">
+          @for (p of progress(); track p.stage; let i = $index) {
+            <li
               data-testid="progress-step"
               [attr.data-stage]="p.stage"
               [attr.data-state]="p.state"
-              [status]="p.state === 'done' ? 'done' : 'open'"
-              [clickable]="false"
+              [class]="'step tone-' + (i % 4) + ' ' + p.state"
             >
-              {{ p.stage }}: {{ text(p) }}
-            </ix-workflow-step>
+              <span class="dot">
+                @if (p.state === 'done') {
+                  <app-icon name="check" [size]="12" />
+                }
+              </span>
+              <span class="stage">{{ p.stage }}</span>
+              <span class="text">{{ text(p) }}</span>
+            </li>
           }
-        </ix-workflow-steps>
-        <h3 class="ix-text-h3">Related releases</h3>
+        </ol>
+        <div class="related-head">
+          <h3>Related Releases</h3>
+          <a
+            class="more"
+            href="#"
+            data-testid="view-all"
+            (click)="viewAll.emit(); $event.preventDefault()"
+            >View all <app-icon name="arrow" [size]="14"
+          /></a>
+        </div>
         <ul class="related">
           @for (t of related(); track t.id) {
-            <li data-testid="related-train">
+            <li data-testid="related-train" (contextmenu)="menuAt($event, t.id)">
+              <app-icon name="train" [size]="20" class="accent" />
               <button type="button" data-testid="related-choose" (click)="choose.emit(t.id)">
                 {{ t.name }}
               </button>
-              <span>{{ t.startDate }} to {{ t.endDate }}</span>
+              <span class="date">{{ t.startDate }} to {{ t.endDate }}</span>
             </li>
           } @empty {
             <li>No other release trains</li>
@@ -51,8 +88,145 @@ import type { StageProgress } from './overview.logic';
   `,
   styles: `
     .card {
-      border: 1px solid var(--si-sys-color-border-3);
-      padding: var(--theme-space-4, 1rem);
+      background: #fff;
+      border-radius: 0.9rem;
+      box-shadow:
+        0 2px 10px rgb(20 40 80 / 8%),
+        0 0 1px rgb(20 40 80 / 12%);
+      padding: 1.25rem;
+      color: #1b2a41;
+    }
+    h2 {
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+      margin: 0 0 1rem;
+      font-size: 1.05rem;
+      font-weight: 700;
+    }
+    h3 {
+      margin: 0;
+      font-size: 1rem;
+      font-weight: 700;
+    }
+    .accent {
+      color: #1f6fe0;
+    }
+    .title {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+      margin-bottom: 1.25rem;
+    }
+    .name {
+      margin: 0;
+      font-size: 1.4rem;
+      font-weight: 700;
+    }
+    .status {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.25rem;
+      border-radius: 999px;
+      padding: 0.15rem 0.7rem;
+      font-size: 0.8rem;
+      font-weight: 500;
+      background: #e3f6ea;
+      color: #1c7a43;
+      border: 1px solid #8fd3a9;
+    }
+    .status.delayed {
+      background: #fdeaea;
+      color: #b42318;
+      border-color: #f1a9a4;
+    }
+    .steps {
+      display: flex;
+      list-style: none;
+      margin: 0 0 1.5rem;
+      padding: 0;
+    }
+    .step {
+      position: relative;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 0.2rem;
+      padding-top: 1.5rem;
+      text-align: center;
+      font-size: 0.85rem;
+    }
+    .step::before {
+      content: '';
+      position: absolute;
+      top: 0.5rem;
+      left: 0;
+      right: 0;
+      height: 2px;
+      background: #3f8cf0;
+    }
+    .step.tone-1::before {
+      background: #f7a53a;
+    }
+    .step.tone-2::before {
+      background: #55c27e;
+    }
+    .step:first-child::before {
+      left: 50%;
+    }
+    .step:last-child::before {
+      right: 50%;
+    }
+    .dot {
+      position: absolute;
+      top: 0;
+      width: 1.1rem;
+      height: 1.1rem;
+      border-radius: 50%;
+      background: #3f8cf0;
+      border: 2px solid #fff;
+      box-shadow: 0 0 0 1px #3f8cf0;
+      color: #fff;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .tone-1 .dot {
+      background: #f7a53a;
+      box-shadow: 0 0 0 1px #f7a53a;
+    }
+    .tone-2 .dot {
+      background: #55c27e;
+      box-shadow: 0 0 0 1px #55c27e;
+    }
+    .step.expected .dot,
+    .step.open .dot {
+      background: #fff;
+    }
+    .stage {
+      font-weight: 500;
+      text-transform: capitalize;
+    }
+    .text {
+      color: #4b5b73;
+    }
+    .related-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 0.5rem;
+    }
+    .more {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.25rem;
+      color: #1f6fe0;
+      font-size: 0.875rem;
+      text-decoration: none;
+    }
+    .more:hover {
+      text-decoration: underline;
     }
     .related {
       list-style: none;
@@ -61,29 +235,60 @@ import type { StageProgress } from './overview.logic';
     }
     .related li {
       display: flex;
-      justify-content: space-between;
-      gap: var(--theme-space-3, 0.75rem);
-      padding-block: var(--theme-space-1, 0.25rem);
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 0.75rem;
+      padding: 0.65rem 0;
+      border-top: 1px solid #edf0f5;
     }
-    button {
+    .related button {
       all: unset;
       cursor: pointer;
+      font-weight: 500;
+      white-space: nowrap;
+    }
+    .related button:hover {
       text-decoration: underline;
     }
-    button:focus-visible {
-      outline: 2px solid var(--si-sys-color-text-primary);
+    .date {
+      margin-inline-start: auto;
+      color: #4b5b73;
+      font-size: 0.8rem;
+      white-space: nowrap;
+    }
+    button:focus-visible,
+    a:focus-visible {
+      outline: 2px solid #1f6fe0;
+      outline-offset: 2px;
     }
   `,
 })
 export class TrainOverview {
   readonly trainName = input<string>();
+  readonly trainId = input<string>();
   readonly progress = input<StageProgress[]>([]);
+  readonly status = input<TrainStatus>();
   readonly related = input<TrainInfo[]>([]);
   readonly error = input<{ title: string; traceId?: string } | null>(null);
   readonly choose = output<string>();
+  /** "View all" was chosen: the project's list of release trains. */
+  readonly viewAll = output<void>();
+  /** A context menu was asked for on a train (REQ-DSH-031). */
+  readonly menu = output<{ trainId: string; x: number; y: number }>();
+
+  protected label(status: TrainStatus): string {
+    return LABEL[status];
+  }
+
+  protected menuAt(event: MouseEvent, id: string | undefined): void {
+    if (!id) return;
+    event.preventDefault();
+    event.stopPropagation();
+    this.menu.emit({ trainId: id, x: event.clientX, y: event.clientY });
+  }
 
   protected text(p: StageProgress): string {
-    if (p.state === 'done') return 'Done';
+    if (p.state === 'done') return '✓ Done';
     return p.state === 'expected' ? `Expected ${p.date}` : 'No date yet';
   }
 }

@@ -155,7 +155,7 @@ describe('Cockpit shell', () => {
   it('every page has a heading', async () => {
     const harness = await RouterTestingHarness.create();
     for (const [url, heading] of [
-      ['/', 'Dashboard'],
+      ['/', 'Release Management'],
       ['/projects', 'Projects'],
       ['/releases', 'Releases'],
       ['/services', 'Services'],

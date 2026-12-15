@@ -1,4 +1,4 @@
-# Status: Approved in the session. Approver: max rgbg, in the session ("Approve the scenarios and build it"; REQ-DSH-009 to 012: "Approve the tree scenarios and build it"). Requirements: ../dashboard.md
+# Status: Approved in the session. Approver: max rgbg, in the session ("Approve the scenarios and build it"; REQ-DSH-009 to 012: "Approve the tree scenarios and build it"; REQ-DSH-013 to 027 and the use of Cytoscape: approved by the repo owner in the design session, as recorded in issue #161). Requirements: ../dashboard.md
 Feature: Main dashboard: release train status by stage
 
   Background:
@@ -93,4 +93,231 @@ Feature: Main dashboard: release train status by stage
     Then the dependency tree area shows the empty state "No dependencies"
     When loading the dependencies fails with status 500 and traceId "abc123"
     Then the dependency tree area shows the error state with traceId "abc123"
+
+  @REQ-DSH-013
+  Scenario: A user without projects can create one from the dashboard
+    Given the tenant "acme" has no projects
+    When I open the dashboard
+    Then the page shows the empty state "No projects yet"
+    And the empty state has the action "New project"
+    When I choose "New project"
+    Then the project dialog of the Projects page opens
+
+  @REQ-DSH-014
+  Scenario: A user without trains can create one from the dashboard
+    Given the project "shop" has no release trains
+    When I open the dashboard for "shop"
+    Then the page shows the empty state "No release trains yet"
+    And the empty state has the action "New release train"
+    When I create the release train "RTrain-2026.12" from "2026-12-01" to "2027-01-31" in the dialog
+    Then the dashboard shows "RTrain-2026.12" as the selected release train
+    And the URL contains the new train
+
+  @REQ-DSH-015
+  Scenario: A train without services offers to add some
+    Given the release train "RTrain-2027.01" in "shop" has no members
+    When I open the dashboard for "RTrain-2027.01" in "shop"
+    Then the page shows the empty state "No services in this release train yet"
+    And the empty state has the action "Add service versions" that opens the train page
+
+  @REQ-DSH-016
+  Scenario: A viewer sees the empty states without creation actions
+    Given I am a "viewer" of tenant "acme"
+    And the project "shop" has no release trains
+    When I open the dashboard for "shop"
+    Then the page shows the empty state "No release trains yet"
+    And the empty state has no action
+    And the empty state says "Ask a user of your tenant to create one"
+
+  @REQ-DSH-017
+  Scenario: The release table is a tree of service versions and their dependencies
+    Given "orders 2.16.0" is in "RTrain-2026.12" and depends on the service versions "payments 3.8.1" and "iam 1.0.0"
+    And "orders 2.16.0" depends on the package "pkg:npm/lodash@4.17.21"
+    When I open the dashboard for "RTrain-2026.12" in "shop"
+    Then the row "orders" has an expand control
+    When I expand the row "orders"
+    Then the rows "payments" and "iam" are shown below "orders", indented one level, with their versions
+    And no row is shown for the package "lodash"
+
+  @REQ-DSH-018
+  Scenario: A dependency row shows its own stage bars
+    Given "payments 3.8.1" was released to "dev" at "2026-12-04T09:00:00Z"
+    And "orders 2.16.0" depends on the service version "payments 3.8.1"
+    When I open the dashboard and expand the row "orders"
+    Then the "dev" bar of "payments" is shown as an actual date "2026-12-04"
+
+  @REQ-DSH-019
+  Scenario: Selecting a dependency row shows its details
+    Given "orders 2.16.0" depends on the service version "payments 3.8.1"
+    When I open the dashboard, expand the row "orders" and select the row "payments"
+    Then the details panel shows "payments" version "3.8.1"
+    And the URL contains the selected version
+
+  @REQ-DSH-020
+  Scenario: A dependency that is already on the path is not expanded again
+    Given "orders 2.16.0" depends on "payments 3.8.1", and "payments 3.8.1" depends on "orders 2.16.0"
+    When I open the dashboard and expand "orders", then "payments"
+    Then "orders" is shown below "payments" marked "already shown" and has no expand control
+
+  @REQ-DSH-021
+  Scenario: The timeline places each bar by its date within the train's window
+    Given the release train "RTrain-2026.12" runs from "2026-12-01" to "2027-01-31"
+    And "orders 2.16.0" has a planned date "2026-12-28" at "prod"
+    When I open the dashboard for "RTrain-2026.12" in "shop"
+    Then the timeline has one column per week from "2026-12-01" to "2027-01-31", labelled with the week number
+    And stage bands above the weeks name the selected stages
+    And the "prod" bar of "orders" lies in the week of "2026-12-28"
+    And the timeline marks today "2026-12-14"
+    And the table of stage dates stays available as the text alternative
+
+  @REQ-DSH-022
+  Scenario: The overview shows how far the train is, stage by stage
+    Given "orders 2.16.0" was released to "dev" and "qa", and has a planned date "2026-12-29" at "prod"
+    When I open the dashboard for "RTrain-2026.12" in "shop"
+    Then the overview names the train "RTrain-2026.12"
+    And "dev" and "qa" are shown as done
+    And "prod" is shown as expected on "2026-12-29"
+
+  @REQ-DSH-023
+  Scenario: Related releases list the other trains of the project
+    Given the project "shop" has the release trains "RTrain-2026.11" and "RTrain-2026.10"
+    When I open the dashboard for "RTrain-2026.12" in "shop"
+    Then the overview lists "RTrain-2026.11" and "RTrain-2026.10" with their dates
+    When I choose "RTrain-2026.11"
+    Then the dashboard shows "RTrain-2026.11" as the selected release train
+
+  @REQ-DSH-024
+  Scenario: A failed load of the overview shows the trace ID without hiding the table
+    Given listing the release trains fails with status 500 and traceId "abc123"
+    When I open the dashboard for "RTrain-2026.12" in "shop"
+    Then the overview shows the error state with traceId "abc123"
+    And the release table is still shown
+
+  @REQ-DSH-025
+  Scenario: The dependency graph shows the selected service version and its service dependencies
+    Given "orders 2.16.0" depends on the service versions "payments 3.8.1" and "iam 1.0.0"
+    And "payments 3.8.1" depends on "iam 1.0.0"
+    When I select the row "orders" on the dashboard
+    Then the dependency graph has the nodes "orders 2.16.0", "payments 3.8.1" and "iam 1.0.0"
+    And the graph has the edges "orders to payments", "orders to iam" and "payments to iam"
+    And the node "orders 2.16.0" is marked as selected
+
+  @REQ-DSH-026
+  Scenario: The component view adds the packages
+    Given "orders 2.16.0" depends on the service version "payments 3.8.1" and on the package "pkg:npm/lodash@4.17.21"
+    When I select the row "orders" and choose the "Component view" of the dependency graph
+    Then the graph has the node "lodash 4.17.21"
+    And the "Service view" has no package nodes
+
+  @REQ-DSH-027
+  Scenario: The graph is loaded on demand and has a text alternative
+    When I open the dashboard for "RTrain-2026.12" in "shop"
+    Then the graph code is not requested until a service version is selected
+    And the dependency tree stays available as the text alternative of the graph
+
+  # REQ-DSH-028 to 031 are proposed and need approval before they count as approved.
+  @REQ-DSH-028
+  Scenario: The details panel summarises the current SBOM
+    Given "orders 2.16.0" has a current SBOM with 42 components
+    When I select the row "orders" on the dashboard
+    Then the details panel shows the SBOM summary with "42" components
+    And the summary links to the version page
+    When I select a row whose version has no SBOM
+    Then the details panel shows no SBOM summary
+
+  @REQ-DSH-029
+  Scenario: A user opens a context menu on a release table row
+    When I open the dashboard for "RTrain-2026.12" in "shop"
+    And I right-click the row "orders"
+    Then a menu offers "Open version", "Edit service" and "Manage release train members"
+    When I choose "Edit service"
+    Then the service page of "orders" opens
+    When I press the context-menu key on the focused row "cart" and then Escape
+    Then the menu opens and closes again
+
+  @REQ-DSH-029
+  Scenario: A viewer's row menu has read-only actions
+    Given I am a "viewer" of tenant "acme"
+    When I open the dashboard for "RTrain-2026.12" in "shop" and right-click the row "orders"
+    Then a menu offers "Open version" and "Open service" and nothing that changes data
+
+  @REQ-DSH-030
+  Scenario: A context menu on the empty area offers to create things
+    When I open the dashboard for "RTrain-2026.12" in "shop" and right-click the empty area
+    Then a menu offers "New release train", "New release" and "New project"
+    When I choose "New release train"
+    Then the release train dialog opens
+
+  @REQ-DSH-031
+  Scenario: A context menu on a release train of the overview
+    Given the project "shop" has the release trains "RTrain-2026.11" and "RTrain-2026.10"
+    When I open the dashboard for "RTrain-2026.12" in "shop" and right-click "RTrain-2026.11" in the related releases
+    Then a menu offers "Open release train" and "Edit release train"
+    When I choose "Edit release train"
+    Then the release train page of "RTrain-2026.11" opens
+
+  @REQ-DSH-034
+  Scenario: The release trains are listed as bars and can be chosen
+    Given the project "shop" has the trains "RTrain-2026.12" and "RTrain-2027.01"
+    When I open the dashboard for "RTrain-2026.12" in "shop"
+    Then the train panel lists both trains with their status
+    When I choose "RTrain-2027.01" in the panel
+    Then the dashboard shows "RTrain-2027.01"
+
+  @REQ-DSH-035
+  Scenario: The date range of the train panel
+    Given the dashboard shows the train panel
+    When I choose "2W"
+    Then the range covers 14 days from the Monday of this week
+    When I choose "Custom" and set the range "2026-12-01" to "2026-12-31"
+    Then the range text reads "Dec 1 – Dec 31"
+
+  @REQ-DSH-036
+  Scenario: The train panel can be hidden, and the browser remembers it
+    Given the dashboard shows the train panel
+    When I hide the panel and reload the page
+    Then the panel stays hidden and names the selected train
+    When I show the panel
+    Then the trains are listed again
+
+  @REQ-DSH-037
+  Scenario: The train panel shows the stages of each train in color
+    Given "RTrain-2026.12" has members with "dev" done on "2026-12-02", "qa" done on "2026-12-09" and "prod" planned for "2026-12-28"
+    When I open the dashboard for "RTrain-2026.12" in "shop"
+    And I set the panel range to "2026-11-25" to "2026-12-31"
+    Then the row of "RTrain-2026.12" shows the spans "dev", "qa" and "prod" in their stage colors
+    And the span "prod" is lighter than "dev"
+
+  @REQ-DSH-038
+  Scenario: The shown train is remembered and preselected
+    Given I chose "RTrain-2026.11" in the project "shop"
+    When I open the dashboard for "shop" without a train in the URL
+    Then the dashboard shows "RTrain-2026.11"
+    When the URL names "RTrain-2026.12"
+    Then the dashboard shows "RTrain-2026.12"
+
+  @REQ-DSH-039
+  Scenario: A hidden train panel offers a drop-down
+    Given the dashboard shows the train panel
+    When I hide the panel
+    Then a drop-down lists the trains with the selected one chosen
+    When I choose "RTrain-2027.01" in the drop-down
+    Then the dashboard shows "RTrain-2027.01"
+
+  @REQ-DSH-033
+  Scenario: A stage bar shows its date
+    Given "orders 2.16.0" was released to "dev" on "2026-12-02" and has a planned date "2026-12-28" at "prod"
+    When I open the dashboard for "RTrain-2026.12" in "shop"
+    Then the "dev" bar of "orders" shows "12-02"
+    And the "prod" bar of "orders" shows "12-28"
+
+  @REQ-DSH-032
+  Scenario: The overview names the status of the train
+    Given "orders 2.16.0" was released to "dev" and "qa", and has a planned date "2026-12-29" at "prod"
+    When I open the dashboard for "RTrain-2026.12" in "shop"
+    Then the overview shows the status "On Track"
+    When the planned date of "prod" is "2026-12-10"
+    Then the overview shows the status "Delayed"
+    When every stage has an actual date
+    Then the overview shows the status "Released"
 

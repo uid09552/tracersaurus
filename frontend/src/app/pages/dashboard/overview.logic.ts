@@ -34,3 +34,18 @@ export function relatedTrains<T extends { id: string; startDate: string }>(
     .filter((t) => t.id !== selectedId)
     .sort((a, b) => b.startDate.localeCompare(a.startDate));
 }
+
+export type TrainStatus = 'released' | 'delayed' | 'on-track';
+
+/**
+ * The train as a whole (REQ-DSH-032): released when every stage is done,
+ * delayed when a stage is still expected on a date before `today` (YYYY-MM-DD),
+ * else on track.
+ */
+export function trainStatus(progress: StageProgress[], today: string): TrainStatus {
+  if (progress.length > 0 && progress.every((p) => p.state === 'done')) return 'released';
+  if (progress.some((p) => p.state === 'expected' && p.date !== undefined && p.date < today)) {
+    return 'delayed';
+  }
+  return 'on-track';
+}

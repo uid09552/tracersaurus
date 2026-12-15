@@ -13,6 +13,7 @@ import {
 import type { Core, ElementDefinition } from 'cytoscape';
 import { ApiError } from '../../api/api';
 import { DEPENDENCIES_API, DependencyInfo } from '../../api/dependencies-api';
+import { Icon } from './icon';
 import { GraphView, buildGraph, collectDependencies } from './graph.logic';
 import type { TreeRoot } from './dependency-tree';
 
@@ -24,10 +25,13 @@ import type { TreeRoot } from './dependency-tree';
  */
 @Component({
   selector: 'app-dependency-graph',
+  imports: [Icon],
   template: `
     <section class="graph" data-testid="dependency-graph" aria-labelledby="graph-title">
       <div class="head">
-        <h2 class="ix-text-h2" id="graph-title">Dependency graph</h2>
+        <h2 id="graph-title">
+          <app-icon name="graph" [size]="22" class="accent" /> Dependency Graph
+        </h2>
         <div class="controls">
           <div role="group" aria-label="Graph view" class="views">
             <button
@@ -36,7 +40,7 @@ import type { TreeRoot } from './dependency-tree';
               [attr.aria-pressed]="view() === 'service'"
               (click)="setView('service')"
             >
-              Service view
+              Service View
             </button>
             <button
               type="button"
@@ -44,12 +48,18 @@ import type { TreeRoot } from './dependency-tree';
               [attr.aria-pressed]="view() === 'component'"
               (click)="setView('component')"
             >
-              Component view
+              Component View
             </button>
           </div>
-          <button type="button" aria-label="Zoom in" (click)="zoom(1.25)">+</button>
-          <button type="button" aria-label="Zoom out" (click)="zoom(0.8)">−</button>
-          <button type="button" aria-label="Fit the graph" (click)="fit()">Fit</button>
+          <button type="button" class="icon" aria-label="Zoom in" (click)="zoom(1.25)">
+            <app-icon name="zoomIn" [size]="20" />
+          </button>
+          <button type="button" class="icon" aria-label="Zoom out" (click)="zoom(0.8)">
+            <app-icon name="zoomOut" [size]="20" />
+          </button>
+          <button type="button" class="icon" aria-label="Fit the graph" (click)="fit()">
+            <app-icon name="fit" [size]="20" />
+          </button>
         </div>
       </div>
       @if (!root()) {
@@ -78,39 +88,75 @@ import type { TreeRoot } from './dependency-tree';
     </section>
   `,
   styles: `
+    .graph {
+      background: #fff;
+      border-radius: 0.9rem;
+      box-shadow:
+        0 2px 10px rgb(20 40 80 / 8%),
+        0 0 1px rgb(20 40 80 / 12%);
+      padding: 1.25rem;
+      color: #1b2a41;
+      margin-bottom: 1.25rem;
+    }
+    h2 {
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+      margin: 0;
+      font-size: 1.15rem;
+      font-weight: 700;
+    }
+    .accent {
+      color: #1f6fe0;
+    }
     .head {
       display: flex;
       flex-wrap: wrap;
       justify-content: space-between;
       align-items: center;
-      gap: var(--theme-space-3, 0.75rem);
+      gap: 0.75rem;
     }
     .controls {
       display: flex;
-      gap: var(--theme-space-2, 0.5rem);
+      gap: 0.5rem;
       align-items: center;
     }
     .views {
       display: flex;
+      border: 1px solid #d3dbe8;
+      border-radius: 0.5rem;
+      overflow: hidden;
+      margin-inline-end: 0.75rem;
     }
     button {
       all: unset;
       cursor: pointer;
-      padding: var(--theme-space-1, 0.25rem) var(--theme-space-3, 0.75rem);
-      border: 1px solid var(--si-sys-color-border-3);
+      padding: 0.4rem 0.9rem;
+      font-size: 0.85rem;
+      color: #1b2a41;
     }
-    button[aria-pressed='true'] {
-      background: var(--si-sys-color-background-2);
-      font-weight: bold;
+    button.icon {
+      padding: 0.35rem;
+      border-radius: 0.4rem;
+      display: inline-flex;
+      color: #4b5b73;
+    }
+    button.icon:hover {
+      background: #eef2f8;
+    }
+    .views button[aria-pressed='true'] {
+      background: #1f6fe0;
+      color: #fff;
+      font-weight: 500;
     }
     button:focus-visible {
-      outline: 2px solid var(--si-sys-color-text-primary);
+      outline: 2px solid #1f6fe0;
+      outline-offset: 2px;
     }
     .canvas {
       height: 22rem;
       width: 100%;
-      border: 1px solid var(--si-sys-color-border-3);
-      margin-top: var(--theme-space-3, 0.75rem);
+      margin-top: 0.75rem;
     }
   `,
 })
@@ -203,7 +249,13 @@ export class DependencyGraph implements OnChanges, OnDestroy {
     const elements: ElementDefinition[] = [
       ...data.nodes.map((n) => ({
         group: 'nodes' as const,
-        data: { id: n.id, label: n.label, kind: n.kind, selected: n.selected ? 1 : 0 },
+        data: {
+          id: n.id,
+          label: n.label,
+          display: n.label.replace(/ (\S+)$/, '\nv$1'),
+          kind: n.kind,
+          selected: n.selected ? 1 : 0,
+        },
       })),
       ...data.edges.map((e) => ({
         group: 'edges' as const,
@@ -211,48 +263,68 @@ export class DependencyGraph implements OnChanges, OnDestroy {
       })),
     ];
     const text = this.token('--si-sys-color-text-primary', 'black');
-    const border = this.token('--si-sys-color-border-3', 'gray');
-    const accent = this.token('--si-ref-color-data-deep-blue-700', 'blue');
+    const accent = '#1f6fe0';
     this.cy = cytoscape({
       container: this.canvas().nativeElement,
       elements,
       minZoom: 0.3,
-      maxZoom: 2,
+      maxZoom: 1,
       layout: {
         name: 'breadthfirst',
         directed: true,
         roots: [`sv:${root.id}`],
         padding: 16,
-        spacingFactor: 1.2,
-      },
+        spacingFactor: 1.25,
+        // Left to right, like the reference: swap the axes of the top-down layout.
+        transform: (_node: unknown, position: { x: number; y: number }) => ({
+          x: position.y,
+          y: position.x,
+        }),
+      } as never,
       style: [
         {
           selector: 'node',
           style: {
-            label: 'data(label)',
+            label: 'data(display)',
             shape: 'round-rectangle',
-            width: 'label',
-            height: 'label',
-            padding: '10px',
+            width: 150,
+            height: 46,
+            'text-wrap': 'wrap',
             'text-valign': 'center',
             'text-halign': 'center',
             'font-size': 12,
+            'line-height': 1.3,
             color: text,
-            'background-color': this.token('--si-sys-color-background-1', 'white'),
-            'border-width': 1,
-            'border-color': border,
+            'background-color': '#eaf3ff',
+            'border-width': 1.5,
+            'border-color': '#9cc2f5',
+            'corner-radius': '10',
+            'underlay-color': '#1f3a68',
+            'underlay-opacity': 0.06,
+            'underlay-padding': 3,
+            'underlay-shape': 'round-rectangle',
           },
         },
-        { selector: 'node[selected = 1]', style: { 'border-width': 3, 'border-color': accent } },
-        { selector: 'node[kind = "package"]', style: { 'border-style': 'dashed' } },
+        {
+          selector: 'node[selected = 1]',
+          style: { 'border-width': 3, 'border-color': accent, 'background-color': '#dcebff' },
+        },
+        {
+          selector: 'node[kind = "package"]',
+          style: { 'border-style': 'dashed', 'background-color': '#ffffff' },
+        },
         {
           selector: 'edge',
           style: {
-            width: 1.5,
-            'curve-style': 'bezier',
-            'line-color': border,
-            'target-arrow-color': border,
+            width: 1.25,
+            'curve-style': 'taxi',
+            'taxi-direction': 'horizontal',
+            'taxi-radius': 28,
+            'taxi-turn': '50%',
+            'line-color': '#b4c2d8',
+            'target-arrow-color': '#b4c2d8',
             'target-arrow-shape': 'triangle',
+            'arrow-scale': 0.7,
           },
         },
       ],

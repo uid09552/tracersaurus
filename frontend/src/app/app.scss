@@ -2,3 +2,15 @@
 :host {
   display: block;
 }
+
+// The reference design has a dark navy side menu next to a light page. The
+// menu items take their colors from the text token, so it is set for the menu.
+ix-menu {
+  --ix-menu--background: #0b2a4a;
+  --si-sys-color-text-primary: #e8f0fb;
+}
+
+ix-menu-item {
+  --ix-menu-item--background--primary--selected: #17467a;
+  --ix-menu-item-icon--color--primary--selected: #fff;
+}

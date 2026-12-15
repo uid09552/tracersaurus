@@ -2,10 +2,11 @@ import { InjectionToken, Provider } from '@angular/core';
 import { RUNTIME_CONFIG, RuntimeConfig } from '../runtime-config';
 import { AuthService } from '../auth/auth.service';
 import { makeClient, toError } from './api';
-import type { Dependency, DependencyPage, ServiceVersion } from './generated/types.gen';
+import type { Dependency, DependencyPage, Sbom, ServiceVersion } from './generated/types.gen';
 
 export type DependencyInfo = Dependency;
 export type VersionInfo = ServiceVersion;
+export type SbomInfo = Sbom;
 
 /** The direct dependencies of a service version, for the dashboard's tree (REQ-DSH-009, REQ-DSH-010). */
 export interface DependenciesApi {
@@ -13,6 +14,8 @@ export interface DependenciesApi {
   list(versionId: string, parentPackageId?: string): Promise<DependencyInfo[]>;
   /** One service version, with its stage status: a dependency row of the dashboard needs its own bars. */
   version(versionId: string): Promise<VersionInfo>;
+  /** One SBOM revision, for the summary in the details panel (REQ-DSH-028). */
+  sbom(sbomId: string): Promise<SbomInfo>;
 }
 export const DEPENDENCIES_API = new InjectionToken<DependenciesApi>('DEPENDENCIES_API');
 
@@ -26,6 +29,14 @@ export function createDependenciesApi(
 ): DependenciesApi {
   const client = makeClient(config, token);
   return {
+    async sbom(sbomId) {
+      const result = await client.get<{ 200: SbomInfo }>({
+        url: '/sboms/{sbomId}',
+        path: { sbomId },
+      });
+      if (result.data === undefined) throw toError(result.error, result.response);
+      return result.data;
+    },
     async version(versionId) {
       const result = await client.get<{ 200: VersionInfo }>({
         url: '/service-versions/{serviceVersionId}',

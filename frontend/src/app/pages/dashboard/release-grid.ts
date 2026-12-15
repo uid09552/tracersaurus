@@ -9,6 +9,7 @@ import {
   output,
   signal,
 } from '@angular/core';
+import { Icon } from './icon';
 import { DEPENDENCIES_API, DependencyInfo } from '../../api/dependencies-api';
 import type { MemberInfo } from '../../api/trains-api';
 import { stageCell, type StageCell } from './dashboard.logic';
@@ -41,6 +42,7 @@ interface BandSegment {
 @Component({
   selector: 'app-release-grid',
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
+  imports: [Icon],
   template: `
     <div class="scroll">
       <table class="grid" data-testid="release-grid">
@@ -70,7 +72,7 @@ interface BandSegment {
             </tr>
           }
           <tr>
-            <th scope="col" class="name-head">Service / component</th>
+            <th scope="col" class="name-head">Service / Component</th>
             <th scope="col">Version</th>
             @for (w of weeks(); track w.index) {
               <th scope="col" class="week" [attr.data-week]="w.index">
@@ -93,6 +95,7 @@ interface BandSegment {
               [attr.data-service]="v.row.service"
               [attr.data-depth]="v.row.depth"
               [class.selected]="v.row.id === versionId()"
+              (contextmenu)="menuAt($event, v.row)"
             >
               <td class="name" [style.--depth]="v.row.depth">
                 @if (v.row.expandable) {
@@ -104,17 +107,23 @@ interface BandSegment {
                     [attr.aria-label]="(v.row.expanded ? 'Collapse ' : 'Expand ') + v.row.service"
                     (click)="toggle(v.row)"
                   >
-                    {{ v.row.expanded ? '▾' : '▸' }}
+                    <app-icon [name]="v.row.expanded ? 'down' : 'right'" [size]="14" />
                   </button>
                 } @else {
                   <span class="spacer"></span>
                 }
+                <app-icon
+                  name="cube"
+                  [size]="18"
+                  [class]="v.row.depth === 0 ? 'cube root' : 'cube'"
+                />
                 <button
                   type="button"
                   class="select"
                   data-testid="row-select"
                   [attr.aria-pressed]="v.row.id === versionId()"
                   (click)="choose.emit(v.row.id)"
+                  (keydown)="menuKey($event, v.row)"
                 >
                   {{ v.row.service }}
                 </button>
@@ -136,7 +145,10 @@ interface BandSegment {
                       [attr.title]="b.text"
                       [attr.class]="'bar ' + b.kind + ' tone-' + tone(b.stage)"
                     >
-                      <span aria-hidden="true">{{ b.stage }}</span>
+                      <span aria-hidden="true" class="stage-name">{{ b.stage }}</span>
+                      <span aria-hidden="true" class="stage-date" data-testid="bar-date">{{
+                        b.date.slice(5)
+                      }}</span>
                       <span class="visually-hidden">{{ b.text }}</span>
                     </span>
                   }
@@ -184,9 +196,17 @@ interface BandSegment {
     </details>
   `,
   styles: `
+    :host {
+      display: block;
+    }
     .scroll {
       overflow-x: auto;
-      border: 1px solid var(--si-sys-color-border-3);
+      background: #fff;
+      border-radius: 0.9rem;
+      box-shadow:
+        0 2px 10px rgb(20 40 80 / 8%),
+        0 0 1px rgb(20 40 80 / 12%);
+      padding: 0.25rem 0.25rem 0.5rem;
     }
     .grid,
     .dates-table {
@@ -195,68 +215,112 @@ interface BandSegment {
     }
     th,
     td {
-      padding: var(--theme-space-2, 0.5rem) var(--theme-space-3, 0.75rem);
+      padding: 0 0.75rem;
       text-align: start;
-      border-bottom: 1px solid var(--si-sys-color-border-3);
       white-space: nowrap;
+      color: #1b2a41;
+    }
+    .grid td {
+      height: 3rem;
+    }
+    .dates-table th,
+    .dates-table td {
+      padding: 0.35rem 0.75rem;
+      border-bottom: 1px solid #e6eaf0;
     }
     .name-head,
     .name {
-      min-width: 15rem;
+      min-width: 16rem;
+    }
+    .name-head,
+    th[scope='col'] {
+      font-weight: 600;
+    }
+    thead th[scope='col'] {
+      height: 2.75rem;
+      font-size: 0.9rem;
     }
     .name {
       display: flex;
       align-items: center;
-      gap: var(--theme-space-2, 0.5rem);
-      padding-inline-start: calc(var(--theme-space-3, 0.75rem) + var(--depth, 0) * 1.5rem);
+      gap: 0.5rem;
+      padding-inline-start: calc(0.75rem + var(--depth, 0) * 1.4rem);
+    }
+    .cube {
+      color: #8995a8;
+    }
+    .cube.root {
+      color: #1f6fe0;
     }
     .week {
       position: relative;
-      min-width: 4.5rem;
+      min-width: 3.75rem;
+      padding: 0;
       text-align: center;
-      border-inline-start: 1px solid var(--si-sys-color-border-3);
+    }
+    tbody .week {
+      border-inline-start: 1px dashed #edf0f5;
     }
     th.week {
-      font-weight: normal;
-      color: var(--si-sys-color-text-weak);
+      font-weight: 500;
+      color: #1b2a41;
+      background: #f3f6fb;
+      border-inline-start: 1px solid #fff;
     }
     .band-row th,
     .band-row td {
-      padding-block: var(--theme-space-1, 0.25rem);
-      border-bottom: 0;
+      padding-block: 0;
+      height: 2.5rem;
     }
     .band {
       text-align: center;
-      color: var(--si-sys-color-text-on-accent);
+      color: #0b2a4a;
+      font-weight: 600;
+      font-size: 0.95rem;
+      text-transform: capitalize;
+      letter-spacing: 0.01em;
     }
+    .band-row th:first-child,
+    .band-row td:first-child {
+      border-top-left-radius: 0.5rem;
+    }
+    .band.tone-0,
     .tone-0 {
-      background: var(--si-ref-color-data-deep-blue-700);
-      border-color: var(--si-ref-color-data-deep-blue-700);
+      background-color: #5ea2f5;
     }
     .tone-1 {
-      background: var(--si-ref-color-data-orange-700);
-      border-color: var(--si-ref-color-data-orange-700);
+      background-color: #f7a53a;
     }
     .tone-2 {
-      background: var(--si-ref-color-data-green-700);
-      border-color: var(--si-ref-color-data-green-700);
+      background-color: #55c27e;
     }
     .tone-3 {
-      background: var(--si-ref-color-data-purple-700);
-      border-color: var(--si-ref-color-data-purple-700);
+      background-color: #b79cf0;
     }
     .bar {
-      display: inline-block;
-      padding-inline: var(--theme-space-2, 0.5rem);
-      border-radius: var(--theme-border-radius-s, 4px);
-      border: 2px solid transparent;
-      color: var(--si-sys-color-text-on-accent);
-      font-size: var(--theme-font-size-small, 0.875rem);
+      display: block;
+      margin: 0.3rem 0;
+      height: 2.2rem;
+      line-height: 1.05rem;
+      padding: 0.1rem 0.5rem;
+      color: #0b2a4a;
+      font-size: 0.8rem;
+      font-weight: 500;
+      text-align: start;
+      overflow: hidden;
+      border-radius: 0.4rem;
+      box-shadow: 0 1px 2px rgb(20 40 80 / 18%);
+    }
+    .stage-name,
+    .stage-date {
+      display: block;
+    }
+    .stage-date {
+      font-size: 0.7rem;
+      font-weight: 600;
     }
     .bar.planned {
-      background: transparent;
-      color: var(--si-sys-color-text-primary);
-      border-style: dashed;
+      background-image: linear-gradient(rgb(255 255 255 / 0.55), rgb(255 255 255 / 0.55));
     }
     .today,
     .today-line {
@@ -264,30 +328,54 @@ interface BandSegment {
       top: 0;
       bottom: 0;
       width: 2px;
-      background: var(--si-sys-color-text-primary);
+      background: #1b2a41;
       pointer-events: none;
+      z-index: 1;
+    }
+    .today::after {
+      content: '';
+      position: absolute;
+      bottom: -5px;
+      left: -4px;
+      width: 10px;
+      height: 10px;
+      background: #1f6fe0;
+      transform: rotate(45deg);
     }
     button {
       all: unset;
       cursor: pointer;
     }
     .select {
+      font-weight: 500;
+    }
+    .select:hover {
       text-decoration: underline;
     }
     .toggle,
     .spacer {
-      display: inline-block;
-      width: 1.5rem;
-      text-align: center;
+      display: inline-flex;
+      justify-content: center;
+      align-items: center;
+      width: 1.25rem;
+      color: #5b6b82;
     }
     button:focus-visible {
-      outline: 2px solid var(--si-sys-color-text-primary);
+      outline: 2px solid #1f6fe0;
+      outline-offset: 2px;
+    }
+    tbody tr:hover td {
+      background: #f6f9fe;
     }
     tr.selected td {
-      background: var(--si-sys-color-background-2);
+      background: #e4effc;
+    }
+    tr.selected td.week {
+      background: #e4effc;
     }
     .dates {
-      margin-block: var(--theme-space-3, 0.75rem);
+      margin: 0.75rem 0.5rem;
+      color: #5b6b82;
     }
     .visually-hidden {
       position: absolute;
@@ -309,6 +397,22 @@ export class ReleaseGrid implements OnChanges {
   readonly trainEnd = input.required<string>();
   readonly versionId = input<string>();
   readonly choose = output<string>();
+  /** A context menu was asked for on a row, at a screen position (REQ-DSH-029). */
+  readonly menu = output<{ row: GridRow; x: number; y: number }>();
+
+  protected menuAt(event: MouseEvent, row: GridRow): void {
+    event.preventDefault();
+    event.stopPropagation();
+    this.menu.emit({ row, x: event.clientX, y: event.clientY });
+  }
+
+  /** The context-menu key and Shift+F10 open the menu of the focused row. */
+  protected menuKey(event: KeyboardEvent, row: GridRow): void {
+    if (event.key !== 'ContextMenu' && !(event.key === 'F10' && event.shiftKey)) return;
+    event.preventDefault();
+    const box = (event.currentTarget as HTMLElement).getBoundingClientRect();
+    this.menu.emit({ row, x: box.left, y: box.bottom });
+  }
 
   private readonly rows = signal<GridRow[]>([]);
   private readonly serviceDeps = new Map<string, DependencyInfo[]>();
@@ -332,20 +436,32 @@ export class ReleaseGrid implements OnChanges {
       })),
     })),
   );
+  /**
+   * One row of stage bands, like the reference: each stage starts in the week
+   * of its first date and runs until the next stage starts (the last one to
+   * its own last week). The weeks before the first stage and after the last
+   * are empty. A stage keeps at least one week.
+   */
   protected readonly bandRows = computed(() => {
     const count = this.weeks().length;
-    return bandsOf(
+    const bands = bandsOf(
       this.rows().map((r) => r.stages),
       this.selected(),
       this.weeks(),
-    ).map((band): { stage: string; segments: BandSegment[] } => ({
-      stage: band.stage,
-      segments: [
-        { span: band.from },
-        { stage: band.stage, span: band.to - band.from + 1 },
-        { span: count - band.to - 1 },
-      ].filter((s) => s.span > 0),
-    }));
+    ).sort((a, b) => a.from - b.from);
+    if (bands.length === 0) return [];
+    const segments: BandSegment[] = [];
+    let cursor = 0;
+    bands.forEach((band, i) => {
+      const start = Math.max(band.from, cursor);
+      const next = bands[i + 1];
+      const end = Math.min(count - 1, Math.max(start, next ? next.from - 1 : band.to));
+      if (start > cursor) segments.push({ span: start - cursor });
+      segments.push({ stage: band.stage, span: end - start + 1 });
+      cursor = end + 1;
+    });
+    if (cursor < count) segments.push({ span: count - cursor });
+    return [{ stage: 'all', segments }];
   });
 
   ngOnChanges(changes: SimpleChanges): void {

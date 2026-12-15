@@ -9,6 +9,8 @@ export interface GridRow {
   /** The service version ID. */
   id: string;
   service: string;
+  /** The service's ID, when known: the row menu opens the service page. */
+  serviceId?: string;
   version: string;
   depth: number;
   /** Service version IDs from the top row to this one, this one included. */
@@ -22,13 +24,14 @@ export interface GridRow {
 
 /** A top row: a member of the train. */
 export function memberRow(
-  m: { id: string; serviceName?: string; version: string; stages: StageLike[] },
+  m: { id: string; serviceId?: string; serviceName?: string; version: string; stages: StageLike[] },
   expandable: boolean,
 ): GridRow {
   return {
     key: m.id,
     id: m.id,
     service: m.serviceName ?? '',
+    serviceId: m.serviceId,
     version: m.version,
     depth: 0,
     path: [m.id],
@@ -52,6 +55,7 @@ export function childRow(
     key: `${parent.key}/${ref.id}`,
     id: ref.id,
     service: ref.name,
+    serviceId: ref.serviceId,
     version: ref.version,
     depth: parent.depth + 1,
     path: [...parent.path, ref.id],

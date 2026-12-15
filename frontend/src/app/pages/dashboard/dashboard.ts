@@ -7,11 +7,17 @@ import {
   computed,
   inject,
   signal,
+  viewChild,
 } from '@angular/core';
 import type { Subscription } from 'rxjs';
 import { ActivatedRoute, Params, Router } from '@angular/router';
 import { ApiError, FieldProblem } from '../../api/api';
-import { DEPENDENCIES_API, VersionInfo, provideDependenciesApi } from '../../api/dependencies-api';
+import {
+  DEPENDENCIES_API,
+  SbomInfo,
+  VersionInfo,
+  provideDependenciesApi,
+} from '../../api/dependencies-api';
 import {
   MemberInfo,
   NewTrain,
@@ -25,12 +31,16 @@ import { ProjectsService } from '../../shell/projects.service';
 import { fieldErrors } from '../projects/projects.logic';
 import { checkTrain } from '../trains/trains.logic';
 import { pickId, selectedStages, stagesParam } from './dashboard.logic';
+import { Icon } from './icon';
+import { ContextMenu, type MenuItem } from './context-menu';
+import type { GridRow } from './release-grid.logic';
 import { DependencyGraph } from './dependency-graph';
 import { DependencyTree } from './dependency-tree';
-import { progressOf, relatedTrains } from './overview.logic';
+import { progressOf, relatedTrains, trainStatus } from './overview.logic';
 import { ReleaseGrid } from './release-grid';
-import { windowOf } from './timeline.logic';
+import { windowOf, type StageLike } from './timeline.logic';
 import { TrainOverview } from './train-overview';
+import { TrainTimeline } from './train-timeline';
 
 interface Modal {
   showModal(): Promise<void>;
@@ -49,151 +59,242 @@ type Failure = { title: string; traceId?: string };
   selector: 'app-dashboard',
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   providers: [provideTrainsApi(), provideDependenciesApi()],
-  imports: [DependencyGraph, DependencyTree, ErrorState, ReleaseGrid, TrainOverview],
+  imports: [
+    ContextMenu,
+    Icon,
+    DependencyGraph,
+    DependencyTree,
+    ErrorState,
+    ReleaseGrid,
+    TrainOverview,
+    TrainTimeline,
+  ],
   template: `
-    <h1 class="ix-text-h1" data-testid="page-title">Dashboard</h1>
+    <div class="page" data-testid="dashboard-page" (contextmenu)="areaMenu($event)">
+      <header class="head">
+        <div>
+          <h1 data-testid="page-title">Release Management</h1>
+          <p class="sub">
+            Track, visualize and manage your release dependencies across services and components.
+          </p>
+        </div>
+      </header>
 
-    @if (failure(); as f) {
-      <app-error-state [title]="f.title" [traceId]="f.traceId" />
-    } @else {
-      <div class="toolbar">
-        @if (trains().length > 0) {
-          <ix-select
-            data-testid="train-select"
-            label="Release train"
-            [value]="trainId() ?? ''"
-            (valueChange)="chooseTrain($event.detail)"
-          >
-            @for (t of trains(); track t.id) {
-              <ix-select-item [value]="t.id">{{ t.name }}</ix-select-item>
-            }
-          </ix-select>
-        }
-        @if (stageNames().length > 0) {
-          <fieldset class="stages">
-            <legend>Stages</legend>
-            @for (name of stageNames(); track name) {
-              <ix-checkbox
-                [attr.data-testid]="'stage-filter-' + name"
-                [label]="name"
-                [checked]="selected().includes(name)"
-                (checkedChange)="toggleStage(name, $event.detail)"
-              ></ix-checkbox>
-            }
-          </fieldset>
-        }
-        @if (session.canWrite() && projectId()) {
-          <ix-button variant="secondary" data-testid="new-train" (click)="openCreate()"
-            >New release train</ix-button
-          >
-        }
-        @if (session.canWrite() && trainId()) {
-          <ix-button data-testid="new-release" (click)="newRelease()">New release</ix-button>
-        }
-      </div>
-
-      @if (projectsLoaded() && projects.projects().length === 0) {
-        <ix-empty-state
-          data-testid="empty-state"
-          header="No projects yet"
-          [description]="session.canWrite() ? undefined : askAUser"
-          [action]="session.canWrite() ? 'New project' : undefined"
-          (actionClick)="newProject()"
-        ></ix-empty-state>
-      } @else if (trainsLoaded() && !trainsError() && trains().length === 0 && !trainId()) {
-        <ix-empty-state
-          data-testid="empty-state"
-          header="No release trains yet"
-          [description]="session.canWrite() ? undefined : askAUser"
-          [action]="session.canWrite() ? 'New release train' : undefined"
-          (actionClick)="openCreate()"
-        ></ix-empty-state>
+      @if (failure(); as f) {
+        <app-error-state [title]="f.title" [traceId]="f.traceId" />
       } @else {
-        @if (membersLoaded() && members().length === 0) {
+        @if (projectId()) {
+          <app-train-timeline
+            [trains]="trains()"
+            [schedules]="schedules()"
+            [selectedId]="trainId() ?? undefined"
+            (choose)="chooseTrain($event)"
+            (menu)="trainRowMenu($event)"
+          />
+        }
+
+        <div class="toolbar">
+          @if (stageNames().length > 0) {
+            <fieldset class="stages">
+              <legend>Stages</legend>
+              @for (name of stageNames(); track name) {
+                <span [class]="'chip tone-' + toneOf(name)">
+                  <ix-checkbox
+                    [attr.data-testid]="'stage-filter-' + name"
+                    [label]="name"
+                    [checked]="selected().includes(name)"
+                    (checkedChange)="toggleStage(name, $event.detail)"
+                  ></ix-checkbox>
+                </span>
+              }
+            </fieldset>
+          }
+          @if (trainId()) {
+            <span class="range" data-testid="date-range">
+              <app-icon name="calendar" [size]="18" />
+              {{ rangeText() }}
+            </span>
+          }
+          <span class="grow"></span>
+          @if (session.canWrite() && projectId()) {
+            <ix-button variant="secondary" data-testid="new-train" (click)="openCreate()"
+              >New release train</ix-button
+            >
+          }
+          @if (session.canWrite() && trainId()) {
+            <ix-button data-testid="new-release" icon="plus" (click)="newRelease()"
+              >New Release</ix-button
+            >
+          }
+        </div>
+
+        @if (projectsLoaded() && projects.projects().length === 0) {
           <ix-empty-state
             data-testid="empty-state"
-            header="No services in this release train yet"
-            [action]="session.canWrite() ? 'Add service versions' : undefined"
-            (actionClick)="newRelease()"
+            header="No projects yet"
+            [description]="session.canWrite() ? undefined : askAUser"
+            [action]="session.canWrite() ? 'New project' : undefined"
+            (actionClick)="newProject()"
           ></ix-empty-state>
-        }
+        } @else if (trainsLoaded() && !trainsError() && trains().length === 0 && !trainId()) {
+          <ix-empty-state
+            data-testid="empty-state"
+            header="No release trains yet"
+            [description]="session.canWrite() ? undefined : askAUser"
+            [action]="session.canWrite() ? 'New release train' : undefined"
+            (actionClick)="openCreate()"
+          ></ix-empty-state>
+        } @else {
+          @if (membersLoaded() && members().length === 0) {
+            <ix-empty-state
+              data-testid="empty-state"
+              header="No services in this release train yet"
+              [action]="session.canWrite() ? 'Add service versions' : undefined"
+              (actionClick)="newRelease()"
+            ></ix-empty-state>
+          }
 
-        @if (members().length > 0) {
-          <div class="row">
-            <div class="wide">
-              <app-release-grid
-                [members]="members()"
-                [stageNames]="stageNames()"
-                [selected]="selected()"
-                [trainStart]="window().start"
-                [trainEnd]="window().end"
-                [versionId]="versionId()"
-                (choose)="selectVersion($event)"
-              />
-            </div>
-            @if (detail(); as d) {
-              <aside class="card side" data-testid="details" aria-label="Selected service version">
-                <h2 class="ix-text-h2">
-                  {{ d.serviceName }} – {{ d.version }}
-                  @if (d.releasedAt) {
-                    <span class="pill" data-testid="details-released">Released</span>
-                  }
-                </h2>
-                @if (tagList(d).length > 0) {
-                  <p class="pills">
-                    @for (tag of tagList(d); track tag) {
-                      <span class="pill">{{ tag }}</span>
-                    }
-                  </p>
-                }
-                <h3 class="ix-text-h3">General information</h3>
-                <dl>
-                  <dt>Version</dt>
-                  <dd>{{ d.version }}</dd>
-                  <dt>Release train</dt>
-                  <dd>{{ trainName() ?? '—' }}</dd>
-                  <dt>Stages</dt>
-                  <dd>
-                    @for (s of d.stages; track s.stageId) {
-                      <span class="stage">{{ s.stageName }}{{ s.actualAt ? ' ✓' : '' }}</span>
-                    }
-                  </dd>
-                  <dt>Released on</dt>
-                  <dd [attr.title]="d.releasedAt ?? null">{{ when(d.releasedAt) }}</dd>
-                </dl>
-                <a
-                  data-testid="details-version-link"
-                  [href]="'/projects/' + d.projectId + '/versions/' + d.id"
-                  (click)="openVersion($event, d)"
-                  >View version{{ d.currentSbomId ? ' and SBOM' : '' }}</a
-                >
-              </aside>
-            }
-          </div>
-        }
-
-        @if (projectId() && (members().length > 0 || trainsError() || trains().length > 0)) {
-          <div class="row">
-            @if (members().length > 0) {
+          @if (members().length > 0) {
+            <div class="row">
               <div class="wide">
-                <app-dependency-graph [root]="treeRoot()" />
-                <app-dependency-tree [root]="treeRoot()" />
+                <app-release-grid
+                  [members]="members()"
+                  [stageNames]="stageNames()"
+                  [selected]="selected()"
+                  [trainStart]="window().start"
+                  [trainEnd]="window().end"
+                  [versionId]="versionId()"
+                  (choose)="selectVersion($event)"
+                  (menu)="rowMenu($event)"
+                />
               </div>
-            }
-            <div class="side">
-              <app-train-overview
-                [trainName]="trainName()"
-                [progress]="progress()"
-                [related]="related()"
-                [error]="trainsError()"
-                (choose)="chooseTrain($event)"
-              />
+              @if (detail(); as d) {
+                <aside
+                  class="card side details"
+                  data-testid="details"
+                  aria-label="Selected service version"
+                >
+                  <div class="dhead">
+                    <app-icon name="cube" [size]="22" class="accent" />
+                    <p class="dlabel">Component Version Details</p>
+                    <button
+                      type="button"
+                      class="close"
+                      data-testid="details-close"
+                      aria-label="Close the details"
+                      (click)="selectVersion('')"
+                    >
+                      <app-icon name="close" [size]="18" />
+                    </button>
+                  </div>
+                  <h2 class="dtitle">
+                    {{ d.serviceName }} – {{ d.version }}
+                    @if (d.releasedAt) {
+                      <span class="pill ok" data-testid="details-released">Released</span>
+                    }
+                  </h2>
+                  @if (tagList(d).length > 0) {
+                    <p class="pills">
+                      @for (tag of tagList(d); track tag) {
+                        <span class="pill tag">{{ tag }}</span>
+                      }
+                    </p>
+                  }
+                  <div role="tablist" class="tabs" aria-label="Details">
+                    @for (t of tabs; track t.id) {
+                      <button
+                        type="button"
+                        role="tab"
+                        [attr.data-testid]="'tab-' + t.id"
+                        [attr.aria-selected]="tab() === t.id"
+                        (click)="tab.set(t.id)"
+                      >
+                        {{ t.label }}
+                      </button>
+                    }
+                  </div>
+                  @if (tab() === 'overview') {
+                    <h3 class="section">General Information</h3>
+                    <dl>
+                      <dt>Version</dt>
+                      <dd>{{ d.version }}</dd>
+                      <dt>Release Train</dt>
+                      <dd>{{ trainName() ?? '—' }}</dd>
+                      <dt>Stages</dt>
+                      <dd>
+                        @for (s of d.stages; track s.stageId) {
+                          <span class="stage"
+                            >{{ s.stageName }}
+                            @if (s.actualAt) {
+                              <app-icon name="check" [size]="14" class="done" />
+                            }
+                          </span>
+                        }
+                      </dd>
+                      <dt>Released On</dt>
+                      <dd [attr.title]="d.releasedAt ?? null">{{ when(d.releasedAt) }}</dd>
+                    </dl>
+                  }
+                  @if (sbom(); as b) {
+                    <section data-testid="sbom-summary" aria-label="SBOM summary">
+                      <div class="sbom-head">
+                        <h3 class="section"><app-icon name="doc" [size]="18" /> SBOM Summary</h3>
+                        <a
+                          class="more"
+                          [href]="'/projects/' + d.projectId + '/versions/' + d.id"
+                          (click)="openVersion($event, d)"
+                          >View full SBOM <app-icon name="arrow" [size]="14"
+                        /></a>
+                      </div>
+                      <dl>
+                        <dt>Components</dt>
+                        <dd>{{ b.componentCount ?? '—' }}</dd>
+                        <dt>Status</dt>
+                        <dd>{{ b.status }}</dd>
+                      </dl>
+                    </section>
+                  } @else if (tab() === 'sbom') {
+                    <p class="soft" data-testid="no-sbom">This version has no SBOM yet.</p>
+                  }
+                  <a
+                    class="more"
+                    data-testid="details-version-link"
+                    [href]="'/projects/' + d.projectId + '/versions/' + d.id"
+                    (click)="openVersion($event, d)"
+                    >View version{{ d.currentSbomId ? ' and SBOM' : '' }}</a
+                  >
+                </aside>
+              }
             </div>
-          </div>
+          }
+
+          @if (projectId() && (members().length > 0 || trainsError() || trains().length > 0)) {
+            <div class="row">
+              @if (members().length > 0) {
+                <div class="wide">
+                  <app-dependency-graph [root]="treeRoot()" />
+                  <app-dependency-tree [root]="treeRoot()" />
+                </div>
+              }
+              <div class="side">
+                <app-train-overview
+                  [trainName]="trainName()"
+                  [progress]="progress()"
+                  [status]="status()"
+                  (viewAll)="viewAllTrains()"
+                  [related]="related()"
+                  [error]="trainsError()"
+                  [trainId]="trainId()"
+                  (choose)="chooseTrain($event)"
+                  (menu)="trainMenu($event)"
+                />
+              </div>
+            </div>
+          }
         }
       }
-    }
-
+    </div>
+    <app-context-menu />
     <ix-modal data-testid="train-dialog">
       <ix-modal-header>New release train</ix-modal-header>
       <ix-modal-content>
@@ -244,62 +345,265 @@ type Failure = { title: string; traceId?: string };
     </ix-modal>
   `,
   styles: `
+    :host {
+      display: block;
+      background: #eef2f8;
+      min-height: 100%;
+      margin: calc(var(--theme-space-4, 1rem) * -1);
+      padding: 1.25rem 1.5rem 2rem;
+      color: #1b2a41;
+    }
+    .head h1 {
+      margin: 0;
+      font-size: 1.9rem;
+      font-weight: 700;
+      line-height: 1.2;
+    }
+    .sub {
+      margin: 0.25rem 0 0;
+      color: #4b5b73;
+    }
     .toolbar {
       display: flex;
       flex-wrap: wrap;
-      align-items: flex-end;
-      gap: var(--theme-space-4, 1rem);
-      margin-block: var(--theme-space-4, 1rem);
+      align-items: center;
+      gap: 1rem;
+      margin-block: 1.25rem;
+    }
+    ix-button {
+      --ix-button--background--primary: #1f6fe0;
+      --ix-button--background--primary--hover: #1a5fc4;
+      --ix-button--background--primary--active: #164fa5;
+      --ix-button--border-color--secondary: #1f6fe0;
+      --ix-button--color--secondary: #1f6fe0;
+    }
+    .chip.tone-0 ix-checkbox {
+      --ix-checkbox--background--checked: #3f8cf0;
+      --ix-checkbox--border-color--checked: #3f8cf0;
+    }
+    .chip.tone-1 ix-checkbox {
+      --ix-checkbox--background--checked: #f7a53a;
+      --ix-checkbox--border-color--checked: #f7a53a;
+    }
+    .chip.tone-2 ix-checkbox {
+      --ix-checkbox--background--checked: #55c27e;
+      --ix-checkbox--border-color--checked: #55c27e;
+    }
+    .chip.tone-3 ix-checkbox {
+      --ix-checkbox--background--checked: #8a63d2;
+      --ix-checkbox--border-color--checked: #8a63d2;
+    }
+    .toolbar > * {
+      background: #fff;
+      border-radius: 0.7rem;
+      box-shadow:
+        0 2px 10px rgb(20 40 80 / 8%),
+        0 0 1px rgb(20 40 80 / 12%);
+    }
+    .toolbar > .grow {
+      flex: 1;
+      background: none;
+      box-shadow: none;
+    }
+    .pick {
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+      padding: 0.25rem 0.9rem;
+      color: #1b2a41;
     }
     .stages {
       display: flex;
-      gap: var(--theme-space-3, 0.75rem);
+      align-items: center;
+      gap: 0.9rem;
       border: 0;
-      padding: 0;
+      margin: 0;
+      padding: 0.35rem 1rem;
     }
     .stages legend {
-      font-size: var(--theme-font-size-small, 0.875rem);
+      float: left;
+      padding: 0;
+      margin-inline-end: 0.9rem;
+      font-weight: 600;
+    }
+    .chip {
+      display: inline-flex;
+      align-items: center;
+      background: none;
+      box-shadow: none;
+    }
+    .chip::before {
+      content: '';
+      width: 0.6rem;
+      height: 0.6rem;
+      border-radius: 50%;
+      margin-inline-end: 0.25rem;
+      background: #8a63d2;
+    }
+    .chip.tone-0::before {
+      background: #3f8cf0;
+    }
+    .chip.tone-1::before {
+      background: #f7a53a;
+    }
+    .chip.tone-2::before {
+      background: #55c27e;
+    }
+    .range {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.5rem;
+      padding: 0.7rem 1rem;
     }
     .row {
       display: flex;
       flex-wrap: wrap;
-      gap: var(--theme-space-4, 1rem);
+      gap: 1.25rem;
       align-items: flex-start;
-      margin-block-end: var(--theme-space-4, 1rem);
+      margin-block-end: 1.25rem;
     }
     .wide {
       flex: 999 1 560px;
       min-width: 0;
     }
     .side {
-      flex: 1 1 300px;
+      flex: 1 1 320px;
       min-width: 0;
     }
     .card {
-      border: 1px solid var(--si-sys-color-border-3);
-      padding: var(--theme-space-4, 1rem);
+      background: #fff;
+      border-radius: 0.9rem;
+      box-shadow:
+        0 2px 10px rgb(20 40 80 / 8%),
+        0 0 1px rgb(20 40 80 / 12%);
+      padding: 1.25rem;
+    }
+    .details {
+      padding: 1.1rem 1.25rem 1.25rem;
+    }
+    .dhead {
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+    }
+    .dlabel {
+      flex: 1;
+      margin: 0;
+      font-weight: 600;
+    }
+    .accent {
+      color: #1f6fe0;
+    }
+    .close {
+      all: unset;
+      cursor: pointer;
+      padding: 0.25rem;
+      border-radius: 0.4rem;
+      display: inline-flex;
+    }
+    .close:hover {
+      background: #eef2f8;
+    }
+    .dtitle {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 0.75rem;
+      margin: 1rem 0 0.5rem;
+      font-size: 1.5rem;
+      font-weight: 700;
     }
     .pill {
       display: inline-block;
-      border: 1px solid var(--si-sys-color-border-3);
       border-radius: 999px;
-      padding-inline: var(--theme-space-3, 0.75rem);
-      margin-inline-end: var(--theme-space-2, 0.5rem);
-      font-size: var(--theme-font-size-small, 0.875rem);
+      padding: 0.1rem 0.75rem;
+      font-size: 0.8rem;
+      font-weight: 500;
+    }
+    .pill.ok {
+      background: #e3f6ea;
+      color: #1c7a43;
+      border: 1px solid #8fd3a9;
+    }
+    .pill.tag {
+      background: #eef2f8;
+      color: #1b2a41;
+      margin-inline-end: 0.5rem;
+    }
+    .pills {
+      margin: 0 0 0.75rem;
+    }
+    .tabs {
+      display: flex;
+      gap: 1.5rem;
+      border-bottom: 1px solid #dfe5ee;
+      margin-block: 0.75rem;
+    }
+    .tabs button {
+      all: unset;
+      cursor: pointer;
+      padding: 0.6rem 0.1rem;
+      color: #4b5b73;
+      border-bottom: 3px solid transparent;
+    }
+    .tabs button[aria-selected='true'] {
+      color: #1f6fe0;
+      font-weight: 600;
+      border-bottom-color: #1f6fe0;
+    }
+    .tabs button:focus-visible,
+    .close:focus-visible {
+      outline: 2px solid #1f6fe0;
+    }
+    .section {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      margin: 1rem 0 0.5rem;
+      font-size: 1.05rem;
+      font-weight: 700;
+    }
+    .sbom-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-top: 1rem;
+    }
+    .more {
+      color: #1f6fe0;
+      text-decoration: none;
+      font-size: 0.875rem;
+      display: inline-flex;
+      align-items: center;
+      gap: 0.25rem;
+    }
+    .more:hover {
+      text-decoration: underline;
     }
     dl {
       display: grid;
       grid-template-columns: max-content 1fr;
-      gap: var(--theme-space-2, 0.5rem) var(--theme-space-4, 1rem);
+      gap: 0.5rem 1.5rem;
+      margin: 0 0 0.5rem;
     }
     dt {
-      color: var(--si-sys-color-text-weak);
+      color: #4b5b73;
     }
     dd {
       margin: 0;
     }
     .stage {
-      margin-inline-end: var(--theme-space-3, 0.75rem);
+      display: inline-flex;
+      align-items: center;
+      gap: 0.2rem;
+      margin-inline-end: 1rem;
+      text-transform: capitalize;
+    }
+    .done {
+      color: #1c9a56;
+    }
+    .soft {
+      color: #4b5b73;
     }
   `,
 })
@@ -319,6 +623,8 @@ export class Dashboard implements OnInit, OnDestroy {
 
   protected readonly projectsLoaded = signal(false);
   protected readonly trains = signal<TrainInfo[]>([]);
+  /** The stage dates of the members of each listed train, for the stage spans of the train panel. */
+  protected readonly schedules = signal<Record<string, StageLike[][]>>({});
   protected readonly trainsLoaded = signal(false);
   /** A failed train list does not hide the table of a train named in the URL (REQ-DSH-024). */
   protected readonly trainsError = signal<Failure | null>(null);
@@ -327,6 +633,14 @@ export class Dashboard implements OnInit, OnDestroy {
   protected readonly failure = signal<Failure | null>(null);
   protected readonly detail = signal<VersionInfo | undefined>(undefined);
   protected readonly errors = signal<Record<string, string>>({});
+  protected readonly tabs = [
+    { id: 'overview', label: 'Overview' },
+    { id: 'sbom', label: 'SBOM' },
+  ] as const;
+  protected readonly tab = signal<'overview' | 'sbom'>('overview');
+  /** The current SBOM of the selected version, when it has one (REQ-DSH-028). */
+  protected readonly sbom = signal<SbomInfo | undefined>(undefined);
+  private readonly contextMenu = viewChild.required(ContextMenu);
 
   protected name = '';
   protected startDate = '';
@@ -338,8 +652,14 @@ export class Dashboard implements OnInit, OnDestroy {
   );
   /** The train in the URL, even when the list does not show it: the API answers 404 then (REQ-DSH-008). */
   protected readonly trainId = computed(() =>
-    pickId(this.trains(), this.params().get('train') ?? undefined),
+    pickId(this.trains(), this.params().get('train') ?? this.remembered()),
   );
+  /** The train this browser last showed in the project, when the list still has it. */
+  private readonly remembered = computed(() => {
+    const project = this.projectId();
+    const id = project ? readRemembered(project) : undefined;
+    return this.trains().some((t) => t.id === id) ? id : undefined;
+  });
   private readonly train = computed(() => this.trains().find((t) => t.id === this.trainId()));
   protected readonly trainName = computed(() => this.train()?.name);
 
@@ -369,6 +689,11 @@ export class Dashboard implements OnInit, OnDestroy {
       this.stageNames(),
     ),
   );
+  protected readonly status = computed(() =>
+    this.trainId()
+      ? trainStatus(this.progress(), new Date().toISOString().slice(0, 10))
+      : undefined,
+  );
   protected readonly related = computed(() => relatedTrains(this.trains(), this.trainId()));
   protected readonly treeRoot = computed(() => {
     const d = this.detail();
@@ -397,6 +722,22 @@ export class Dashboard implements OnInit, OnDestroy {
     return this.host.nativeElement.querySelector('ix-modal') as unknown as Modal;
   }
 
+  protected toneOf(stage: string): number {
+    return Math.max(0, this.stageNames().indexOf(stage)) % 4;
+  }
+
+  /** "Dec 2026 – Jan 2027": the months the train's window touches. */
+  protected rangeText(): string {
+    const { start, end } = this.window();
+    const month = (iso: string) =>
+      new Date(`${iso.slice(0, 10)}T00:00:00Z`).toLocaleDateString('en-US', {
+        month: 'short',
+        year: 'numeric',
+        timeZone: 'UTC',
+      });
+    return `${month(start)} – ${month(end)}`;
+  }
+
   protected tagList(version: VersionInfo): string[] {
     return Object.entries(version.tags ?? {}).map(([k, v]) => (v ? `${k}: ${v}` : k));
   }
@@ -408,6 +749,7 @@ export class Dashboard implements OnInit, OnDestroy {
   protected chooseTrain(value: string | string[]): void {
     const id = Array.isArray(value) ? value[0] : value;
     if (id && id !== this.trainId()) void this.go({ train: id, version: null });
+    this.remember(id);
   }
 
   protected toggleStage(name: string, on: boolean): void {
@@ -418,7 +760,12 @@ export class Dashboard implements OnInit, OnDestroy {
   }
 
   protected selectVersion(id: string): void {
-    void this.go({ version: id });
+    void this.go({ version: id || null });
+  }
+
+  protected viewAllTrains(): void {
+    const project = this.projectId();
+    if (project) void this.router.navigate(['/projects', project, 'trains']);
   }
 
   protected newProject(): void {
@@ -515,6 +862,7 @@ export class Dashboard implements OnInit, OnDestroy {
       const page = await this.trainsApi.trains(project, { includeArchived: false });
       this.trains.set(page.items);
       this.trainsError.set(null);
+      void this.loadSchedules(page.items);
     } catch (error) {
       this.trains.set([]);
       this.trainsError.set(failureOf(error));
@@ -523,7 +871,36 @@ export class Dashboard implements OnInit, OnDestroy {
     }
   }
 
+  /** One members call per listed train (at most 12); a train that fails keeps its plain bar. */
+  private async loadSchedules(trains: TrainInfo[]): Promise<void> {
+    const entries = await Promise.all(
+      trains.slice(0, 12).map(async (t) => {
+        try {
+          const members = await this.trainsApi.members(t.id);
+          return [t.id, members.map((m) => m.stages)] as const;
+        } catch {
+          return undefined;
+        }
+      }),
+    );
+    this.schedules.set(
+      Object.fromEntries(entries.filter((e): e is NonNullable<typeof e> => e !== undefined)),
+    );
+  }
+
+  /** Keeps the shown train for the project, so the next visit starts with it. */
+  private remember(train: string | undefined): void {
+    const project = this.projectId();
+    if (!project || !train || !this.trains().some((t) => t.id === train)) return;
+    try {
+      localStorage.setItem(TRAIN_KEY + project, train);
+    } catch {
+      // storage unavailable: nothing is remembered
+    }
+  }
+
   private async loadMembers(train: string): Promise<void> {
+    this.remember(train);
     this.membersLoaded.set(false);
     try {
       this.members.set(await this.trainsApi.members(train));
@@ -538,16 +915,99 @@ export class Dashboard implements OnInit, OnDestroy {
 
   /** The selected version: a member, or a dependency that is fetched. */
   private async loadDetail(version: string | undefined): Promise<void> {
+    this.sbom.set(undefined);
     if (!version) {
       this.detail.set(undefined);
       return;
     }
     const member = this.members().find((m) => m.id === version);
-    if (member) {
-      this.detail.set(member);
-      return;
+    const found = member ?? (await this.depsApi.version(version).catch(() => undefined));
+    this.detail.set(found);
+    const sbomId = found?.currentSbomId;
+    if (sbomId) {
+      const sbom = await this.depsApi.sbom(sbomId).catch(() => undefined);
+      if (this.detail()?.id === found.id) this.sbom.set(sbom);
     }
-    this.detail.set(await this.depsApi.version(version).catch(() => undefined));
+  }
+
+  /** What a context menu action does, set when the menu opens. */
+  private openMenu(event: { x: number; y: number }, items: MenuItem[], go: (id: string) => void) {
+    this.contextMenu().open(event.x, event.y, items, go);
+  }
+
+  /** A row of the release table (REQ-DSH-029). */
+  protected rowMenu(event: { row: GridRow; x: number; y: number }): void {
+    const project = this.projectId();
+    const train = this.trainId();
+    if (!project) return;
+    const row = event.row;
+    const write = this.session.canWrite();
+    const items: MenuItem[] = [{ id: 'version', label: 'Open version' }];
+    if (row.serviceId) {
+      items.push(
+        write ? { id: 'service', label: 'Edit service' } : { id: 'service', label: 'Open service' },
+      );
+    }
+    if (write && train) items.push({ id: 'members', label: 'Manage release train members' });
+    this.openMenu(event, items, (id) => {
+      const target: Record<string, string[] | undefined> = {
+        version: ['/projects', project, 'versions', row.id],
+        service: row.serviceId ? ['/projects', project, 'services', row.serviceId] : undefined,
+        members: train ? ['/projects', project, 'trains', train] : undefined,
+      };
+      const path = target[id];
+      if (path) void this.router.navigate(path);
+    });
+  }
+
+  /** The empty area of the page: create things (REQ-DSH-030). Other elements keep the browser's menu. */
+  protected areaMenu(event: MouseEvent): void {
+    if (event.defaultPrevented || !this.session.canWrite()) return;
+    const target = event.target as HTMLElement;
+    if (
+      target.closest(
+        'a, button, input, textarea, select, table, canvas, ix-select, ix-checkbox, ix-input, ix-textarea, ix-modal, app-dependency-graph, app-dependency-tree, app-train-overview, app-train-timeline, aside',
+      )
+    )
+      return;
+    const items: MenuItem[] = [];
+    if (this.projectId()) items.push({ id: 'train', label: 'New release train' });
+    if (this.trainId()) items.push({ id: 'release', label: 'New release' });
+    items.push({ id: 'project', label: 'New project' });
+    event.preventDefault();
+    this.openMenu({ x: event.clientX, y: event.clientY }, items, (id) => {
+      if (id === 'train') this.openCreate();
+      else if (id === 'release') this.newRelease();
+      else this.newProject();
+    });
+  }
+
+  /** A train row of the train panel: the same menu as a related release (REQ-DSH-031). */
+  protected trainRowMenu(event: { event: MouseEvent; id: string }): void {
+    event.event.preventDefault();
+    this.trainMenu({ trainId: event.id, x: event.event.clientX, y: event.event.clientY });
+  }
+
+  /** A train of the overview (REQ-DSH-031). */
+  protected trainMenu(event: { trainId: string; x: number; y: number }): void {
+    const project = this.projectId();
+    if (!project) return;
+    const items: MenuItem[] = [{ id: 'open', label: 'Open release train' }];
+    if (this.session.canWrite()) items.push({ id: 'edit', label: 'Edit release train' });
+    this.openMenu(event, items, () => {
+      void this.router.navigate(['/projects', project, 'trains', event.trainId]);
+    });
+  }
+}
+
+/** Where the browser keeps the last shown train, per project. */
+const TRAIN_KEY = 'tracersaurus.dashboard.train.';
+
+function readRemembered(project: string): string | undefined {
+  try {
+    return localStorage.getItem(TRAIN_KEY + project) ?? undefined;
+  } catch {
+    return undefined;
   }
 }
 
