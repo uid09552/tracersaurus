@@ -222,6 +222,7 @@ fn problem(error: ProjectError) -> ApiError {
         ),
         ProjectError::PreconditionFailed => ApiError::precondition_failed(),
         ProjectError::BadCursor => ApiError::invalid_cursor(),
+        ProjectError::QuotaExceeded(exceeded) => ApiError::quota_exceeded(exceeded),
         ProjectError::Unavailable => ApiError::from_status(StatusCode::SERVICE_UNAVAILABLE),
     }
 }

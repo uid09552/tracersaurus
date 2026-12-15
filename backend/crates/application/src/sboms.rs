@@ -15,6 +15,7 @@ use crate::{
     auth::AuthContext,
     ports::{AuditAction, AuditEvent, AuditLog},
     projects::{Actor, is_id},
+    quotas::{QuotaError, QuotaExceeded, Quotas, Resource},
 };
 
 type Fut<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
@@ -147,6 +148,8 @@ pub struct NewSbom {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SbomError {
+    /// A per-tenant limit is reached (429, 413 for stored bytes).
+    QuotaExceeded(QuotaExceeded),
     /// Unknown, or in another tenant (404).
     NotFound,
     /// The version is archived (409).
@@ -159,6 +162,15 @@ pub enum SbomError {
     BadCursor,
     /// The store could not be reached. The cause is in the log (503).
     Unavailable,
+}
+
+impl From<QuotaError> for SbomError {
+    fn from(error: QuotaError) -> Self {
+        match error {
+            QuotaError::Exceeded(exceeded) => Self::QuotaExceeded(exceeded),
+            QuotaError::Unavailable => Self::Unavailable,
+        }
+    }
 }
 
 /// Position in the list: the upload time in microseconds and the ID.
@@ -212,6 +224,7 @@ pub trait SbomRepository: Send + Sync {
 
 #[derive(Clone)]
 pub struct Sboms {
+    quotas: Option<Arc<Quotas>>,
     repository: Arc<dyn SbomRepository>,
     audit: Arc<dyn AuditLog>,
 }
@@ -232,8 +245,19 @@ fn supported(format: SbomFormat, version: &str) -> bool {
 }
 
 impl Sboms {
+    /// Enforces the per-tenant limits of task T1.15.
+    #[must_use]
+    pub fn with_quotas(mut self, quotas: Arc<Quotas>) -> Self {
+        self.quotas = Some(quotas);
+        self
+    }
+
     pub fn new(repository: Arc<dyn SbomRepository>, audit: Arc<dyn AuditLog>) -> Self {
-        Self { repository, audit }
+        Self {
+            quotas: None,
+            repository,
+            audit,
+        }
     }
 
     /// `read_header` looks at the document without building it; it returns
@@ -278,6 +302,16 @@ impl Sboms {
         }
         if archived {
             return Err(SbomError::Archived);
+        }
+        if let Some(quotas) = &self.quotas {
+            quotas
+                .check(context, Resource::Sboms, 1)
+                .await
+                .map_err(SbomError::from)?;
+            quotas
+                .check(context, Resource::SbomBytes, bytes.len() as u64)
+                .await
+                .map_err(SbomError::from)?;
         }
         let (item, outcome) = self
             .repository

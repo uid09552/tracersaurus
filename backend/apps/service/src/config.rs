@@ -24,7 +24,7 @@ use serde::Deserialize;
 const ENV_PREFIX: &str = "TRACERSAURUS";
 
 /// Every configuration key, in the order the documentation lists them.
-pub const KEYS: [&str; 16] = [
+pub const KEYS: [&str; 20] = [
     "bind",
     "max_body_bytes",
     "request_timeout_secs",
@@ -41,6 +41,10 @@ pub const KEYS: [&str; 16] = [
     "max_concurrent_requests",
     "shutdown_grace_secs",
     "metrics_bind",
+    "quota_projects",
+    "quota_services",
+    "quota_sboms",
+    "quota_sbom_bytes",
 ];
 
 /// A value that must never be printed. `Debug` shows a placeholder.
@@ -114,6 +118,18 @@ pub struct Config {
     /// off the public network: it is not authenticated.
     #[garde(skip)]
     pub metrics_bind: Option<SocketAddr>,
+    /// Projects one tenant may have. 0 switches the limit off.
+    #[garde(skip)]
+    pub quota_projects: u64,
+    /// Services one tenant may have. 0 switches the limit off.
+    #[garde(skip)]
+    pub quota_services: u64,
+    /// SBOM revisions one tenant may have. 0 switches the limit off.
+    #[garde(skip)]
+    pub quota_sboms: u64,
+    /// Bytes of SBOM files one tenant may store. 0 switches the limit off.
+    #[garde(skip)]
+    pub quota_sbom_bytes: u64,
 }
 
 impl Default for Config {
@@ -135,6 +151,10 @@ impl Default for Config {
             max_concurrent_requests: 512,
             shutdown_grace_secs: 25,
             metrics_bind: None,
+            quota_projects: 1_000,
+            quota_services: 10_000,
+            quota_sboms: 100_000,
+            quota_sbom_bytes: 10 * 1024 * 1024 * 1024,
         }
     }
 }
