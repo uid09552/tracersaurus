@@ -298,8 +298,8 @@ test.describe('release table tree and timeline', () => {
 
     const weeks = page.locator('th.week');
     await expect(weeks).toHaveCount(9);
-    await expect(weeks.first()).toContainText('W49');
-    await expect(weeks.last()).toContainText('W04');
+    await expect(weeks.first()).toContainText('11-30');
+    await expect(weeks.last()).toContainText('01-25');
     await expect(byId(page, 'stage-band').first()).toBeVisible();
     // 2026-12-28 is in the fifth week column (index 4).
     await expect(

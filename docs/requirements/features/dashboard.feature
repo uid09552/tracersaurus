@@ -164,7 +164,7 @@ Feature: Main dashboard: release train status by stage
     Given the release train "RTrain-2026.12" runs from "2026-12-01" to "2027-01-31"
     And "orders 2.16.0" has a planned date "2026-12-28" at "prod"
     When I open the dashboard for "RTrain-2026.12" in "shop"
-    Then the timeline has one column per week from "2026-12-01" to "2027-01-31", labelled with the week number
+    Then the timeline has one column per week from "2026-12-01" to "2027-01-31", labelled with the first day of the week as month-day, such as "11-30"
     And stage bands above the weeks name the selected stages
     And the "prod" bar of "orders" lies in the week of "2026-12-28"
     And the timeline marks today "2026-12-14"

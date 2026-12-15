@@ -29,7 +29,7 @@ The main dashboard is the first page after login. It shows the service versions 
 | REQ-DSH-018 | A dependency row shows its own stage bars, from its service version's stage status. |
 | REQ-DSH-019 | Selecting a dependency row shows its details and puts its version in the URL, like any row. |
 | REQ-DSH-020 | A service version already on the path to the root is shown marked "already shown" and does not expand again. |
-| REQ-DSH-021 | The timeline has one column per ISO week from the week of the train's start to the week of its end, with week labels, stage bands above the weeks for the selected stages, one bar per stage date in the week of that date (actual solid, planned outlined), and a marker for today. The table of stage dates stays available as the text alternative. |
+| REQ-DSH-021 | The timeline has one column per ISO week from the week of the train's start to the week of its end, with week labels (the first day of the week as month-day, such as `12-07`; changed from the week number at the owner's request in the session), stage bands above the weeks for the selected stages, one bar per stage date in the week of that date (actual solid, planned outlined), and a marker for today. The table of stage dates stays available as the text alternative. |
 | REQ-DSH-022 | The overview shows the train name and, per stage, whether it is done (every member that has the stage has an actual date) or expected on the latest planned date. |
 | REQ-DSH-023 | Related releases list the project's other release trains with their dates. Choosing one selects it. |
 | REQ-DSH-024 | A failed load of the train list shows the error state with the `traceId` in the overview, and the release table stays when the train is named in the URL. |

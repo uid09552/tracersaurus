@@ -41,7 +41,7 @@ export function weeksOf(start: string, end: string): Week[] {
   ) {
     weeks.push({
       index: weeks.length,
-      label: `W${String(isoWeek(format(m))).padStart(2, '0')}`,
+      label: format(m).slice(5),
       start: format(m),
     });
   }
