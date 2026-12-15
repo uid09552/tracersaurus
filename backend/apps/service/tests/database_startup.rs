@@ -110,7 +110,8 @@ fn start_server(env: &[(&str, &str)]) -> Result<Server, Box<dyn Error>> {
     let child = command(&["serve"], &vars).spawn()?;
     let server = Server { child, address };
     let deadline = Instant::now() + Duration::from_secs(10);
-    while TcpStream::connect(&server.address).is_err() {
+    // Ready means a real answer, not an accepted connection.
+    while get_status(&server, "/healthz").is_err() {
         if Instant::now() >= deadline {
             return Err("the server did not start listening".into());
         }
