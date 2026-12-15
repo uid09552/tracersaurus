@@ -31,6 +31,8 @@ pub enum GraphNode {
         purl_missing: bool,
         name: String,
         version: Option<String>,
+        /// The purl matches a registered service, but no single service version.
+        unresolved: bool,
     },
 }
 

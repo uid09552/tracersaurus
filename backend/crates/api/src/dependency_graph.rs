@@ -113,6 +113,7 @@ fn node(node: &GraphNode) -> GraphNodeView {
             purl_missing,
             name,
             version,
+            unresolved,
         } => GraphNodeView {
             id: node.node_id(),
             kind: "package",
@@ -123,7 +124,7 @@ fn node(node: &GraphNode) -> GraphNodeView {
             purl_missing: Some(*purl_missing),
             service_version_id: None,
             package_id: Some(id.clone()),
-            unresolved: None,
+            unresolved: Some(*unresolved),
         },
     }
 }

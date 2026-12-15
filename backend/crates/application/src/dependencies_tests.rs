@@ -59,6 +59,8 @@ impl DependencyRepository for Rows {
                     key: "k".to_owned(),
                     purl: None,
                     purl_missing: true,
+                    resolved_service_version_id: None,
+                    unresolved: false,
                     name: "n".to_owned(),
                     version: None,
                 },

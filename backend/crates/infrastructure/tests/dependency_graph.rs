@@ -14,7 +14,7 @@ use diesel::sql_query;
 use diesel_async::RunQueryDsl;
 use tracersaurus_application::{
     auth::{AuthContext, AuthMethod},
-    dependencies::{Dependencies, TargetInput},
+    dependencies::{Dependencies, DependencyQuery, Target, TargetInput},
     dependency_graph::{DependencyGraphs, Graph, GraphError, GraphNode, node_id_of_version},
     packages::Packages,
     ports::FixedClock,
@@ -43,6 +43,8 @@ struct Fixture {
     acme: AuthContext,
     globex: AuthContext,
     versions: PgVersionRepository,
+    services: PgServiceRepository,
+    project: String,
     service: String,
 }
 
@@ -105,11 +107,12 @@ async fn fixture() -> Result<Fixture, Box<dyn std::error::Error>> {
         .map_err(|e| format!("{e:?}"))?
         .project
         .id;
-    let service = PgServiceRepository::new(pool.clone())
+    let services = PgServiceRepository::new(pool.clone());
+    let service = services
         .create(
             &acme,
             ServiceRecord {
-                project_id: project,
+                project_id: project.clone(),
                 name: "shop".to_owned(),
                 description: None,
                 purl: None,
@@ -130,6 +133,8 @@ async fn fixture() -> Result<Fixture, Box<dyn std::error::Error>> {
         ),
         graphs: DependencyGraphs::new(Arc::new(PgGraphRepository::new(pool.clone()))),
         versions: PgVersionRepository::new(pool),
+        services,
+        project,
         acme: context(acme, "acme")?,
         globex: context(globex, "globex")?,
         service,
@@ -156,6 +161,64 @@ impl Fixture {
             .await
             .map_err(|e| format!("{e:?}"))?
             .id)
+    }
+
+    /// A service of the tenant with a purl, and one version of it.
+    async fn first_party(
+        &self,
+        name: &str,
+        purl: &str,
+        version: &str,
+    ) -> Result<(String, String), Box<dyn std::error::Error>> {
+        let service = self
+            .services
+            .create(
+                &self.acme.tenant_id,
+                ServiceRecord {
+                    project_id: self.project.clone(),
+                    name: name.to_owned(),
+                    description: None,
+                    purl: Some(purl.to_owned()),
+                    tags: BTreeMap::new(),
+                    actor: actor(),
+                    at: UNIX_EPOCH + Duration::from_micros(AT),
+                },
+            )
+            .await
+            .map_err(|e| format!("{e:?}"))?
+            .id;
+        let id = self
+            .versions
+            .create(
+                &self.acme.tenant_id,
+                VersionRecord {
+                    service_id: service.clone(),
+                    version: version.to_owned(),
+                    sort: sort_key(version),
+                    release_notes: None,
+                    tags: BTreeMap::new(),
+                    actor: actor(),
+                    at: UNIX_EPOCH + Duration::from_micros(AT),
+                },
+            )
+            .await
+            .map_err(|e| format!("{e:?}"))?
+            .id;
+        Ok((service, id))
+    }
+
+    async fn depend_on_package(&self, from: &str, purl: &str) -> TestResult {
+        self.deps
+            .add(
+                &self.acme,
+                from,
+                TargetInput::Package {
+                    purl: purl.to_owned(),
+                },
+            )
+            .await
+            .map_err(|e| format!("{e:?}"))?;
+        Ok(())
     }
 
     async fn link(&self, from: &str, to: &str) -> TestResult {
@@ -357,5 +420,180 @@ async fn five_thousand_nodes_come_back_fast() -> TestResult {
     assert_eq!(graph.nodes.len(), 5000);
     assert!(graph.truncated);
     assert!(took < Duration::from_secs(2), "took {took:?}");
+    f.db.drop().await
+}
+
+const AUTH: &str = "pkg:generic/acme/auth";
+
+#[tokio::test]
+async fn a_package_matching_a_service_version_resolves_and_the_walk_goes_on() -> TestResult {
+    let f = fixture().await?;
+    let root = f.version("3.5.0").await?;
+    let (_, auth) = f.first_party("auth", AUTH, "2.1.0").await?;
+    f.depend_on_package(&root, "pkg:generic/acme/auth@2.1.0")
+        .await?;
+    f.depend_on_package(&auth, "pkg:npm/jsonwebtoken@9.0.2")
+        .await?;
+
+    let graph = f.graph(&root, 5, 100).await?;
+    // The package is replaced by the service version, which has its own links.
+    assert!(graph.nodes.iter().any(|n| matches!(n, GraphNode::ServiceVersion { id, version, .. } if *id == auth && version == "2.1.0")));
+    assert!(
+        !graph
+            .nodes
+            .iter()
+            .any(|n| matches!(n, GraphNode::Package { name, .. } if name == "auth"))
+    );
+    assert!(
+        graph
+            .edges
+            .contains(&(node_id_of_version(&root), node_id_of_version(&auth)))
+    );
+    assert!(graph.nodes.iter().any(|n| matches!(n, GraphNode::Package { name, version, .. } if name == "jsonwebtoken" && version.as_deref() == Some("9.0.2"))));
+    f.db.drop().await
+}
+
+#[tokio::test]
+async fn a_package_without_a_matching_version_or_with_two_services_is_unresolved() -> TestResult {
+    let f = fixture().await?;
+    let root = f.version("3.5.0").await?;
+    f.first_party("auth", AUTH, "2.1.0").await?;
+    f.depend_on_package(&root, "pkg:generic/acme/auth@9.9.9")
+        .await?;
+    f.depend_on_package(&root, "pkg:npm/lodash@4.17.21").await?;
+    let unresolved = |graph: &Graph, name: &str| {
+        graph.nodes.iter().find_map(|n| match n {
+            GraphNode::Package {
+                name: n,
+                unresolved,
+                ..
+            } if n == name => Some(*unresolved),
+            _ => None,
+        })
+    };
+    let graph = f.graph(&root, 3, 100).await?;
+    assert_eq!(unresolved(&graph, "auth"), Some(true), "no such version");
+    assert_eq!(unresolved(&graph, "lodash"), Some(false), "third party");
+
+    // A second service with the same purl makes every match ambiguous.
+    f.first_party("auth-clone", AUTH, "2.1.0").await?;
+    f.depend_on_package(&root, "pkg:generic/acme/auth@2.1.0")
+        .await?;
+    let graph = f.graph(&root, 3, 100).await?;
+    assert_eq!(unresolved(&graph, "auth"), Some(true));
+    assert!(!graph.nodes.iter().any(|n| matches!(n, GraphNode::ServiceVersion { service_name, .. } if service_name.starts_with("auth"))));
+    f.db.drop().await
+}
+
+#[tokio::test]
+async fn an_archived_service_still_resolves() -> TestResult {
+    let f = fixture().await?;
+    let root = f.version("3.5.0").await?;
+    let (service, auth) = f.first_party("auth", AUTH, "2.1.0").await?;
+    let mut owner = f.db.owner().await?;
+    sql_query(format!(
+        "UPDATE services SET archived = true WHERE id = '{service}'"
+    ))
+    .execute(&mut owner)
+    .await?;
+    f.depend_on_package(&root, "pkg:generic/acme/auth@2.1.0")
+        .await?;
+    let graph = f.graph(&root, 3, 100).await?;
+    assert!(
+        graph
+            .nodes
+            .iter()
+            .any(|n| matches!(n, GraphNode::ServiceVersion { id, .. } if *id == auth))
+    );
+    f.db.drop().await
+}
+
+fn everything() -> DependencyQuery {
+    DependencyQuery {
+        source: None,
+        q: None,
+        parent_package_id: None,
+        limit: 50,
+        after: None,
+    }
+}
+
+#[tokio::test]
+async fn the_dependency_list_shows_the_resolution_and_expands_into_the_service_version()
+-> TestResult {
+    let f = fixture().await?;
+    let root = f.version("3.5.0").await?;
+    let (_, auth) = f.first_party("auth", AUTH, "2.1.0").await?;
+    f.depend_on_package(&root, "pkg:generic/acme/auth@2.1.0")
+        .await?;
+    f.depend_on_package(&root, "pkg:generic/acme/auth@9.9.9")
+        .await?;
+    f.depend_on_package(&root, "pkg:npm/lodash@4.17.21").await?;
+    f.depend_on_package(&auth, "pkg:npm/jsonwebtoken@9.0.2")
+        .await?;
+
+    let items = f
+        .deps
+        .list(&f.acme, &root, everything())
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    let find = |name: &str, version: &str| {
+        items.iter().find(|i| {
+            matches!(&i.target, Target::Package { name: n, version: v, .. }
+                if n == name && v.as_deref() == Some(version))
+        })
+    };
+    let resolved = find("auth", "2.1.0").ok_or("no auth 2.1.0")?;
+    let Target::Package {
+        id: package,
+        resolved_service_version_id,
+        unresolved,
+        ..
+    } = &resolved.target
+    else {
+        return Err("not a package".into());
+    };
+    assert_eq!(resolved_service_version_id.as_deref(), Some(auth.as_str()));
+    assert!(!unresolved);
+    assert!(
+        resolved.has_children,
+        "the service version has dependencies"
+    );
+
+    let missing = find("auth", "9.9.9").ok_or("no auth 9.9.9")?;
+    assert!(matches!(
+        &missing.target,
+        Target::Package {
+            unresolved: true,
+            resolved_service_version_id: None,
+            ..
+        }
+    ));
+    assert!(!missing.has_children);
+    let third_party = find("lodash", "4.17.21").ok_or("no lodash")?;
+    assert!(matches!(
+        &third_party.target,
+        Target::Package {
+            unresolved: false,
+            resolved_service_version_id: None,
+            ..
+        }
+    ));
+
+    // Expanding the resolved package gives the dependencies of the service version.
+    let below = f
+        .deps
+        .list(
+            &f.acme,
+            &root,
+            DependencyQuery {
+                parent_package_id: Some(package.clone()),
+                ..everything()
+            },
+        )
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    assert_eq!(below.len(), 1);
+    assert!(matches!(&below[0].target, Target::Package { name, .. } if name == "jsonwebtoken"));
     f.db.drop().await
 }

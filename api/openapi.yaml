@@ -2376,6 +2376,12 @@ components:
         purlMissing: { $ref: '#/components/schemas/PurlMissing' }
         name: { type: string }
         version: { type: string }
+        resolvedServiceVersionId:
+          description: Cross-product resolution (REQ-DEP-007). Set when the package is a registered service's version.
+          $ref: '#/components/schemas/Id'
+        unresolved:
+          type: boolean
+          description: The purl matches a registered service but no single service version.
     Dependency:
       type: object
       additionalProperties: false

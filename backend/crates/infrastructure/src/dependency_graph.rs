@@ -1,19 +1,22 @@
-//! The dependency graph in Postgres (task T6.3): one reviewed raw-SQL module.
+//! The dependency graph in Postgres (tasks T6.3 and T6.4): one reviewed raw-SQL module.
 //!
-//! The walk is a `WITH RECURSIVE` over service-version links only (packages are
-//! leaves until the SBOM parser records what they depend on, T7.3). It selects
-//! `(version, depth)` with `UNION`, not `UNION ALL`, so a node reached twice at
-//! one depth is expanded once, and the depth cap ends every cycle: the work is
-//! at most nodes times depth, never the number of paths. Both ends of a link
-//! are looked up through the `(tenant_id, service_version_id)` index, tenant
-//! first. The tenant filter is repeated in the SQL next to row-level security
-//! so the planner can use that index.
+//! The walk goes one level at a time, so there are at most `depth` plus one
+//! round trips, whatever the shape of the graph. A level reads the direct
+//! dependencies of the service versions on the frontier and the SBOM package
+//! edges below the packages on it (only the edges of the revision the package
+//! was reached through). A package that resolves to a registered service
+//! version (cross-product resolution, REQ-DEP-007) is replaced by that service
+//! version, and the walk continues into it. Each item is expanded once, so a
+//! cycle ends and the work is bounded by nodes times depth, never the number
+//! of paths. Both ends of a link are looked up through the tenant-first indexes;
+//! the tenant filter is repeated in the SQL next to row-level security so the
+//! planner can use them.
 //!
-//! The node cap is applied in Rust while reading the edges in breadth-first
+//! The node cap is applied in Rust while the links are read in breadth-first
 //! order. A statement timeout bounds the whole transaction.
 
 use std::{
-    collections::{BTreeSet, HashMap},
+    collections::{BTreeSet, HashMap, HashSet},
     future::Future,
     pin::Pin,
 };
@@ -52,25 +55,52 @@ fn error(_: DbError) -> GraphError {
     GraphError::Unavailable
 }
 
-/// The walk, shared by both statements: `first` is every reachable version with
-/// its shortest depth. `$1` root, `$2` depth cap.
-const WALK: &str = "WITH RECURSIVE walk(sv, depth) AS ( \
-        SELECT $1::uuid, 0 \
-        UNION \
-        SELECT d.target_service_version_id, w.depth + 1 \
-        FROM walk w \
-        JOIN dependencies d ON d.tenant_id = current_tenant_id() AND d.service_version_id = w.sv \
-        WHERE w.depth < $2 AND d.target_service_version_id IS NOT NULL \
-    ), first AS (SELECT sv, min(depth) AS depth FROM walk GROUP BY sv)";
+/// Cross-product resolution as a lateral join on the package alias `p`: `n`
+/// is the number of services with the package's purl (without its version),
+/// `sv` the version of that service with the package's version, if any. The
+/// package resolves only when exactly one service matches and has the version.
+pub(crate) const RESOLVE: &str = "LEFT JOIN LATERAL ( \
+        SELECT count(*) AS n, min(v.id::text) AS sv \
+        FROM services rs \
+        LEFT JOIN service_versions v ON v.service_id = rs.id AND v.version = p.version \
+        WHERE p.purl IS NOT NULL AND rs.purl = split_part(p.purl, '@', 1)) r ON true";
+pub(crate) const RESOLVED: &str = "CASE WHEN r.n = 1 THEN r.sv END AS resolved";
+pub(crate) const UNRESOLVED: &str =
+    "COALESCE(r.n >= 1 AND (r.n > 1 OR r.sv IS NULL), false) AS unresolved";
 
 #[derive(QueryableByName)]
-struct EdgeRow {
+struct LinkRow {
+    #[diesel(sql_type = Text)]
+    ctx: String,
+    #[diesel(sql_type = Text)]
+    from_kind: String,
     #[diesel(sql_type = Text)]
     from_id: String,
     #[diesel(sql_type = Text)]
     to_kind: String,
     #[diesel(sql_type = Text)]
     to_id: String,
+    #[diesel(sql_type = Nullable<Text>)]
+    resolved: Option<String>,
+    #[diesel(sql_type = Bool)]
+    unresolved: bool,
+}
+
+/// What the walk expands: a service version, or a package in the context of
+/// the service version whose SBOM it was reached through.
+#[derive(Clone, PartialEq, Eq, Hash)]
+enum Item {
+    Version(String),
+    Package { ctx: String, id: String },
+}
+
+impl Item {
+    fn node_id(&self) -> String {
+        match self {
+            Self::Version(id) => node_id_of_version(id),
+            Self::Package { id, .. } => node_id_of_package(id),
+        }
+    }
 }
 
 #[derive(QueryableByName)]
@@ -124,6 +154,61 @@ impl GraphRepository for PgGraphRepository {
     }
 }
 
+async fn links(
+    conn: &mut AsyncPgConnection,
+    frontier: &[Item],
+) -> Result<Vec<LinkRow>, diesel::result::Error> {
+    let versions: Vec<String> = frontier
+        .iter()
+        .filter_map(|i| match i {
+            Item::Version(id) => Some(id.clone()),
+            Item::Package { .. } => None,
+        })
+        .collect();
+    let (ctxs, parents): (Vec<String>, Vec<String>) = frontier
+        .iter()
+        .filter_map(|i| match i {
+            Item::Package { ctx, id } => Some((ctx.clone(), id.clone())),
+            Item::Version(_) => None,
+        })
+        .unzip();
+    let mut rows: Vec<LinkRow> = diesel::sql_query(format!(
+        "SELECT d.service_version_id::text AS ctx, 'sv'::text AS from_kind, d.service_version_id::text AS from_id, \
+            CASE WHEN d.target_package_id IS NULL THEN 'sv' ELSE 'pkg' END AS to_kind, \
+            COALESCE(d.target_service_version_id, d.target_package_id)::text AS to_id, \
+            {RESOLVED}, {UNRESOLVED} \
+         FROM dependencies d \
+         LEFT JOIN packages p ON p.tenant_id = d.tenant_id AND p.id = d.target_package_id \
+         {RESOLVE} \
+         WHERE d.tenant_id = current_tenant_id() AND d.service_version_id = ANY($1::text[]::uuid[]) \
+         ORDER BY from_id, to_kind, to_id LIMIT $2"
+    ))
+    .bind::<Array<Text>, _>(&versions)
+    .bind::<BigInt, _>(EDGE_LIMIT)
+    .load(conn)
+    .await?;
+    if !parents.is_empty() {
+        let more: Vec<LinkRow> = diesel::sql_query(format!(
+            "SELECT e.service_version_id::text AS ctx, 'pkg'::text AS from_kind, e.parent_package_id::text AS from_id, \
+                'pkg'::text AS to_kind, e.child_package_id::text AS to_id, \
+                {RESOLVED}, {UNRESOLVED} \
+             FROM unnest($1::text[], $2::text[]) AS u(ctx, parent) \
+             JOIN package_edges e ON e.tenant_id = current_tenant_id() \
+               AND e.service_version_id = u.ctx::uuid AND e.parent_package_id = u.parent::uuid \
+             JOIN packages p ON p.tenant_id = e.tenant_id AND p.id = e.child_package_id \
+             {RESOLVE} \
+             ORDER BY from_id, to_id LIMIT $3"
+        ))
+        .bind::<Array<Text>, _>(&ctxs)
+        .bind::<Array<Text>, _>(&parents)
+        .bind::<BigInt, _>(EDGE_LIMIT)
+        .load(conn)
+        .await?;
+        rows.extend(more);
+    }
+    Ok(rows)
+}
+
 async fn read(conn: &mut AsyncPgConnection, root: &str, depth: u32, max_nodes: u32) -> Done<Graph> {
     diesel::sql_query("SET LOCAL statement_timeout = '5000ms'")
         .execute(conn)
@@ -136,61 +221,77 @@ async fn read(conn: &mut AsyncPgConnection, root: &str, depth: u32, max_nodes: u
     if !exists.iter().any(|row| row.one == 1) {
         return Ok(Err(GraphError::NotFound));
     }
-    let cap = i32::try_from(depth).unwrap_or(10);
-    let edges: Vec<EdgeRow> = diesel::sql_query(format!(
-        "{WALK} SELECT DISTINCT f.depth AS depth, d.service_version_id::text AS from_id, \
-            CASE WHEN d.target_package_id IS NULL THEN 'sv' ELSE 'pkg' END AS to_kind, \
-            COALESCE(d.target_service_version_id, d.target_package_id)::text AS to_id \
-         FROM first f \
-         JOIN dependencies d ON d.tenant_id = current_tenant_id() AND d.service_version_id = f.sv \
-         WHERE f.depth < $2 \
-         ORDER BY depth, from_id, to_kind, to_id \
-         LIMIT $3"
-    ))
-    .bind::<Text, _>(root)
-    .bind::<Integer, _>(cap)
-    .bind::<BigInt, _>(EDGE_LIMIT)
-    .load(conn)
-    .await?;
-    let mut truncated = i64::try_from(edges.len()).is_ok_and(|n| n >= EDGE_LIMIT);
-    // Something below the depth cap is cut when a version at the cap links further.
-    let beyond: Vec<Found> = diesel::sql_query(format!(
-        "{WALK} SELECT 1 AS one FROM first f \
-         JOIN dependencies d ON d.tenant_id = current_tenant_id() AND d.service_version_id = f.sv \
-         WHERE f.depth = $2 LIMIT 1"
-    ))
-    .bind::<Text, _>(root)
-    .bind::<Integer, _>(cap)
-    .load(conn)
-    .await?;
-    truncated |= beyond.iter().any(|row| row.one == 1);
-
-    // Breadth first, the root first; stop adding nodes at the cap.
+    let cap = usize::try_from(depth).unwrap_or(10);
     let limit = usize::try_from(max_nodes).unwrap_or(usize::MAX);
-    let root_id = node_id_of_version(root);
+
+    let root_item = Item::Version(root.to_owned());
+    let root_id = root_item.node_id();
+    let mut truncated = false;
+    // Breadth first, the root first; no node is added past the cap.
     let mut order: Vec<(bool, String)> = vec![(false, root.to_owned())];
     let mut seen: BTreeSet<String> = BTreeSet::from([root_id.clone()]);
+    let mut expanded: HashSet<Item> = HashSet::from([root_item.clone()]);
     let mut kept: BTreeSet<(String, String)> = BTreeSet::new();
-    for edge in &edges {
-        let from = node_id_of_version(&edge.from_id);
-        if !seen.contains(&from) {
-            continue;
+    let mut unresolved: HashMap<String, bool> = HashMap::new();
+    let mut frontier = vec![root_item];
+    for level in 0..=cap {
+        if frontier.is_empty() {
+            break;
         }
-        let is_package = edge.to_kind == "pkg";
-        let to = if is_package {
-            node_id_of_package(&edge.to_id)
-        } else {
-            node_id_of_version(&edge.to_id)
-        };
-        if !seen.contains(&to) {
-            if seen.len() >= limit {
-                truncated = true;
+        let mut rows = links(conn, &frontier).await?;
+        truncated |= rows.len() >= usize::try_from(EDGE_LIMIT).unwrap_or(usize::MAX);
+        if level == cap {
+            // Something below the depth cap is cut when an item at the cap links further.
+            truncated |= !rows.is_empty();
+            break;
+        }
+        rows.sort_by(|a, b| {
+            (&a.from_kind, &a.from_id, &a.to_kind, &a.to_id).cmp(&(
+                &b.from_kind,
+                &b.from_id,
+                &b.to_kind,
+                &b.to_id,
+            ))
+        });
+        let mut next = Vec::new();
+        for link in &rows {
+            let from = if link.from_kind == "sv" {
+                node_id_of_version(&link.from_id)
+            } else {
+                node_id_of_package(&link.from_id)
+            };
+            if !seen.contains(&from) {
                 continue;
             }
-            seen.insert(to.clone());
-            order.push((is_package, edge.to_id.clone()));
+            let item = match (&link.resolved, link.to_kind.as_str()) {
+                (Some(version), _) => Item::Version(version.clone()),
+                (None, "sv") => Item::Version(link.to_id.clone()),
+                (None, _) => Item::Package {
+                    ctx: link.ctx.clone(),
+                    id: link.to_id.clone(),
+                },
+            };
+            let to = item.node_id();
+            if !seen.contains(&to) {
+                if seen.len() >= limit {
+                    truncated = true;
+                    continue;
+                }
+                seen.insert(to.clone());
+                match &item {
+                    Item::Version(id) => order.push((false, id.clone())),
+                    Item::Package { id, .. } => {
+                        order.push((true, id.clone()));
+                        unresolved.insert(id.clone(), link.unresolved);
+                    }
+                }
+            }
+            kept.insert((from, to));
+            if expanded.insert(item.clone()) {
+                next.push(item);
+            }
         }
-        kept.insert((from, to));
+        frontier = next;
     }
 
     let version_ids: Vec<String> = order.iter().filter(|n| !n.0).map(|n| n.1.clone()).collect();
@@ -227,6 +328,7 @@ async fn read(conn: &mut AsyncPgConnection, root: &str, depth: u32, max_nodes: u
                 purl_missing: p.purl_missing,
                 name: p.name.clone(),
                 version: Some(p.version.clone()).filter(|v| !v.is_empty()),
+                unresolved: unresolved.get(id).copied().unwrap_or(false),
             })
         } else {
             versions.get(id).map(|v| GraphNode::ServiceVersion {

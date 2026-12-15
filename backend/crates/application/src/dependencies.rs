@@ -52,6 +52,10 @@ pub enum Target {
         purl_missing: bool,
         name: String,
         version: Option<String>,
+        /// The service version this package is (REQ-DEP-007).
+        resolved_service_version_id: Option<String>,
+        /// The purl matches a registered service but no single service version.
+        unresolved: bool,
     },
     ServiceVersion {
         id: String,

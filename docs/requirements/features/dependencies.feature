@@ -112,6 +112,32 @@ Feature: Dependencies, drill-down and graph
     When I get the dependency graph of "orders 3.5.0"
     Then the node "auth 9.9.9" is a package marked unresolved
 
+  @REQ-DEP-007
+  Scenario: A package matching the purl of two services is unresolved
+    Given two services have the purl "pkg:generic/acme/auth"
+    And "orders 3.5.0" has a current SBOM listing "pkg:generic/acme/auth@2.1.0"
+    When I get the dependency graph of "orders 3.5.0"
+    Then the node "auth 2.1.0" is a package marked unresolved
+
+  @REQ-DEP-007
+  Scenario: A package matching an archived service still resolves
+    Given the service "auth" is archived
+    And "orders 3.5.0" has a current SBOM listing "pkg:generic/acme/auth@2.1.0"
+    When I get the dependency graph of "orders 3.5.0"
+    Then the graph links "orders 3.5.0" to the service version "auth 2.1.0"
+
+  @REQ-DEP-007
+  Scenario: A package that matches no service purl is not marked unresolved
+    Given "orders 3.5.0" has a current SBOM listing "pkg:npm/lodash@4.17.21"
+    When I get the dependency graph of "orders 3.5.0"
+    Then the node "lodash 4.17.21" is a package that is not marked unresolved
+
+  @REQ-DEP-006
+  Scenario: The graph follows the package edges of the SBOM
+    Given "orders 3.4.0" has a current SBOM stating "express 4.18.2" depends on "qs 6.11.0"
+    When I get the dependency graph of "orders 3.4.0" with depth 5
+    Then the graph links "express 4.18.2" to "qs 6.11.0"
+
   @REQ-DEP-008 @ui
   Scenario: Drilling down through the tree
     Given "orders 3.4.0" has a current SBOM stating "express 4.18.2" depends on "qs 6.11.0"
