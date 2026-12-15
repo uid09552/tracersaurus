@@ -436,3 +436,79 @@ async fn send(
 fn link(path_version: &str) -> String {
     format!("/service-versions/{path_version}/dependencies")
 }
+
+#[derive(Clone, Default)]
+struct Captured(Arc<Mutex<Vec<u8>>>);
+
+struct Sink(Captured);
+
+impl std::io::Write for Sink {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        if let Ok(mut bytes) = (self.0).0.lock() {
+            bytes.extend_from_slice(buf);
+        }
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for Captured {
+    type Writer = Sink;
+
+    fn make_writer(&'a self) -> Sink {
+        Sink(self.clone())
+    }
+}
+
+fn captured() -> &'static Captured {
+    static CAPTURED: std::sync::OnceLock<Captured> = std::sync::OnceLock::new();
+    CAPTURED.get_or_init(|| {
+        let captured = Captured::default();
+        let subscriber = tracing_subscriber::fmt()
+            .json()
+            .with_writer(captured.clone())
+            .finish();
+        let _ = tracing::subscriber::set_global_default(subscriber);
+        captured
+    })
+}
+
+#[tokio::test]
+async fn every_tool_call_is_logged_without_secrets() -> TestResult {
+    let log = captured();
+    let rows = Arc::new(Rows::default());
+    let (_, ok) = rpc(app(rows.clone(), Role::Viewer), call("get_me", json!({}))).await?;
+    assert_eq!(ok["result"]["structuredContent"]["status"], 200);
+    let (_, denied) = rpc(
+        app(rows, Role::Viewer),
+        call("create_project", json!({"body": {"name": "secret-name"}})),
+    )
+    .await?;
+    assert_eq!(denied["error"]["data"]["status"], 403);
+
+    let text =
+        String::from_utf8_lossy(&log.0.lock().map(|b| b.clone()).unwrap_or_default()).into_owned();
+    let lines: Vec<&str> = text
+        .lines()
+        .filter(|l| l.contains("mcp tool call"))
+        .collect();
+    let read = lines
+        .iter()
+        .find(|l| l.contains("\"tool\":\"get_me\""))
+        .ok_or("no log line for get_me")?;
+    assert!(read.contains(ACME) && read.contains("user-1") && read.contains("\"outcome\":\"ok\""));
+    assert!(read.contains("result_bytes"));
+    let refused = lines
+        .iter()
+        .find(|l| l.contains("\"tool\":\"create_project\""))
+        .ok_or("no log line for create_project")?;
+    assert!(refused.contains("\"outcome\":\"denied\""));
+    assert!(
+        !text.contains("secret-name"),
+        "arguments must not be logged"
+    );
+    Ok(())
+}
