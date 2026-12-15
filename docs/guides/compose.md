@@ -27,7 +27,7 @@ Only the gateway (9443, and 9080 for the redirect) and Keycloak (8180) are publi
 * The gateway fetches the key set from `http://keycloak:8180` (`KC_HOSTNAME_BACKCHANNEL_DYNAMIC`), while tokens keep the issuer above.
 * The backend, the gateway and the UI run as in the chart: non-root, read-only root file system, no capabilities. The gateway keeps its generated configuration in a volume that a one-shot service prepares.
 * The tenant `globex` of the example realm is not created, so `globex-user` shows what an unknown tenant gets (403). Create it with `docker compose -f deploy/compose/compose.yaml run --rm --no-deps backend tenant create globex`.
-* There is **no worker** yet (T7.2) and no development-mode flag in the file: the backend validates real tokens.
+* The `worker` service parses uploaded SBOMs. There is no development-mode flag in the file: the backend validates real tokens.
 
 ## Test
 

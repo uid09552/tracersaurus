@@ -50,6 +50,20 @@ backend:
     limits: { cpu: "1", memory: 512Mi }
   extraEnv: []         # more TRACERSAURUS_* settings (never secrets in plain text)
 
+# Parses uploaded SBOMs. Without it, uploads stay pending. Its login role needs
+# `GRANT tracersaurus_worker TO <role>`; by default it uses the backend's secret,
+# so grant that role, or point `database` at a Secret with a separate login.
+worker:
+  enabled: true
+  replicas: 1
+  database:
+    existingSecret: ""   # default: database.existingSecret
+    key: ""              # default: database.key
+  resources:
+    requests: { cpu: 100m, memory: 128Mi }
+    limits: { cpu: "1", memory: 512Mi }
+  extraEnv: []
+
 frontend:
   replicas: 2
   resources:
