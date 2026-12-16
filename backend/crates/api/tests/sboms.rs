@@ -19,6 +19,7 @@ use tracersaurus_application::{
     auth::{AuthContext, AuthMethod},
     ports::{AuditEvent, AuditLog, Readiness},
     projects::Actor,
+    quotas::{QuotaError, QuotaLimits, QuotaUsage, Quotas, Resource},
     sboms::{
         NewSbom, SbomAfter, SbomContent, SbomError, SbomItem, SbomRepository, SbomStatus, Sboms,
         StoreOutcome,
@@ -155,6 +156,10 @@ impl SbomRepository for Store {
 }
 
 fn app(role: Role, store: Arc<Store>) -> Router {
+    app_with(role, Sboms::new(store, Arc::new(Quiet)))
+}
+
+fn app_with(role: Role, sboms: Sboms) -> Router {
     let context = AuthContext {
         method: AuthMethod::Dev,
         tenant_id: TenantId::new(ACME).unwrap_or_else(|e| unreachable!("{e}")),
@@ -170,7 +175,7 @@ fn app(role: Role, store: Arc<Store>) -> Router {
         Arc::new(Ready),
         v1(
             Authentication::Dev(Box::new(context)),
-            sbom_routes(Arc::new(Sboms::new(store, Arc::new(Quiet)))),
+            sbom_routes(Arc::new(sboms)),
         ),
         Arc::new(Metrics::new()),
     )
@@ -483,5 +488,84 @@ async fn the_list_is_newest_first_and_pages() -> TestResult {
     )
     .await?;
     assert_eq!(bad.status, StatusCode::BAD_REQUEST);
+    Ok(())
+}
+
+struct Used(u64);
+
+impl QuotaUsage for Used {
+    fn used<'a>(&'a self, _: &'a TenantId, _: Resource) -> Fut<'a, Result<u64, QuotaError>> {
+        Box::pin(async move { Ok(self.0) })
+    }
+}
+
+async fn upload_with(
+    limits: QuotaLimits,
+    used: u64,
+    body: String,
+) -> Result<Reply, Box<dyn std::error::Error>> {
+    let store = Arc::new(Store::default());
+    let quotas = Quotas::new(Arc::new(Used(used)), limits);
+    let sboms = Sboms::new(store.clone(), Arc::new(Quiet)).with_quotas(Arc::new(quotas));
+    let request = Request::builder()
+        .method("POST")
+        .uri(format!("/api/v1/service-versions/{V1}/sboms"))
+        .header(header::CONTENT_TYPE, CYCLONEDX)
+        .body(Body::from(body))?;
+    let reply = send(app_with(Role::User, sboms), request).await?;
+    assert!(
+        store.0.lock().map_err(|e| e.to_string())?.is_empty(),
+        "a refused upload stores nothing"
+    );
+    Ok(reply)
+}
+
+/// The tenant limits on SBOMs (task T1.15): the count answers 429, the stored
+/// bytes 413, and each problem names its limit.
+#[tokio::test]
+async fn an_sbom_beyond_the_count_limit_is_429_and_names_the_limit() -> TestResult {
+    let reply = upload_with(
+        QuotaLimits {
+            sboms: 5,
+            ..QuotaLimits::default()
+        },
+        5,
+        cyclonedx(""),
+    )
+    .await?;
+    assert_eq!(reply.status, StatusCode::TOO_MANY_REQUESTS);
+    let body = reply.json();
+    assert_eq!(
+        body["type"],
+        "https://tracersaurus.dev/problems/quota-exceeded"
+    );
+    assert!(
+        body["detail"]
+            .as_str()
+            .is_some_and(|d| d.contains("sboms") && d.contains('5')),
+        "{body}"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_sbom_beyond_the_stored_bytes_limit_is_413_and_names_the_limit() -> TestResult {
+    let reply = upload_with(
+        QuotaLimits {
+            sbom_bytes: 1_000,
+            ..QuotaLimits::default()
+        },
+        990,
+        cyclonedx(""),
+    )
+    .await?;
+    assert_eq!(reply.status, StatusCode::PAYLOAD_TOO_LARGE);
+    let body = reply.json();
+    assert!(
+        body["detail"]
+            .as_str()
+            .is_some_and(|d| d.contains("sbom-bytes")),
+        "{body}"
+    );
     Ok(())
 }
