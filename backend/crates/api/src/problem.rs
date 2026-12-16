@@ -218,6 +218,12 @@ impl ApiError {
             .with_detail("the tenant write limit is reached".to_owned())
     }
 
+    /// 429 when one caller makes MCP calls faster than its limit.
+    pub fn mcp_rate_limited(retry_after_secs: u64) -> Self {
+        Self::too_many_requests(retry_after_secs)
+            .with_detail("the MCP call limit of this caller is reached".to_owned())
+    }
+
     /// 503 when the service sheds load.
     pub fn overloaded() -> Self {
         let mut error = Self::new(

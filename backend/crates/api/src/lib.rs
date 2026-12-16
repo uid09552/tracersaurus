@@ -49,7 +49,10 @@ use tower_http::{
 use tracersaurus_application::ports::Readiness;
 
 pub use api_keys::routes as api_key_routes;
-pub use auth::{Authentication, Operation, Secured, builtin_operations, v1, v1_with_mcp};
+pub use auth::{
+    Authentication, McpOptions, Operation, Secured, builtin_operations, v1, v1_with_mcp,
+    v1_with_mcp_options,
+};
 pub use dependencies::routes as dependency_routes;
 pub use dependency_graph::routes as dependency_graph_routes;
 pub use dependents::routes as dependents_routes;

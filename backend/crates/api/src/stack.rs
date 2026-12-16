@@ -293,6 +293,31 @@ pub async fn limit_writes(
     next.run(request).await
 }
 
+/// Counts the calls to `/mcp` of one caller: the API key when one was used,
+/// else the user (task T8b.6). It sits inside the authentication layer; a
+/// runaway agent gets 429 with `Retry-After` and does not slow other callers.
+pub async fn limit_mcp_calls(
+    State(limiter): State<Arc<RateLimiter<String>>>,
+    request: Request,
+    next: Next,
+) -> Response {
+    let caller = request
+        .extensions()
+        .get::<tracersaurus_application::auth::AuthContext>()
+        .map(|context| {
+            context.api_key_id.as_ref().map_or_else(
+                || format!("user:{}:{}", context.tenant_id, context.user_id),
+                |key| format!("key:{key}"),
+            )
+        });
+    if let Some(caller) = caller
+        && let Err(retry_after) = limiter.check(caller, Instant::now())
+    {
+        return ApiError::mcp_rate_limited(retry_after).into_response();
+    }
+    next.run(request).await
+}
+
 #[cfg(test)]
 mod write_limit_tests {
     use std::time::{Duration, Instant};

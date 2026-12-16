@@ -353,10 +353,41 @@ pub fn v1(authentication: Authentication, extra: Secured) -> Router {
 /// same authentication; an MCP tool call reaches the REST routes in process
 /// with the caller already established.
 pub fn v1_with_mcp(authentication: Authentication, extra: Secured) -> Router {
+    v1_with_mcp_options(authentication, extra, McpOptions::default())
+}
+
+/// What `/mcp` does differently from the REST routes.
+#[derive(Default)]
+pub struct McpOptions {
+    /// Who is let in on `/mcp`, when that differs from REST: the same
+    /// credentials, but tokens for the audience of the MCP clients.
+    pub authentication: Option<Authentication>,
+    /// Calls per minute and caller (the API key, or else the user); 0 is no limit.
+    pub rate_per_minute: u32,
+}
+
+/// Like [`v1_with_mcp`], with the [`McpOptions`] applied to `/mcp` only.
+pub fn v1_with_mcp_options(
+    authentication: Authentication,
+    extra: Secured,
+    options: McpOptions,
+) -> Router {
     let inner = Router::new().nest("/api/v1", extra.with_builtin().router);
-    let layer = from_fn_with_state(authentication, authenticate);
+    let rest_layer = from_fn_with_state(authentication.clone(), authenticate);
+    let mcp_layer = from_fn_with_state(
+        options.authentication.unwrap_or(authentication),
+        authenticate,
+    );
+    let mut mcp = crate::mcp::router(inner.clone());
+    if options.rate_per_minute > 0 {
+        mcp = mcp.route_layer(from_fn_with_state(
+            std::sync::Arc::new(crate::stack::RateLimiter::<String>::new(
+                options.rate_per_minute,
+            )),
+            crate::stack::limit_mcp_calls,
+        ));
+    }
     inner
-        .clone()
-        .route_layer(layer.clone())
-        .merge(crate::mcp::router(inner).route_layer(layer))
+        .route_layer(rest_layer)
+        .merge(mcp.route_layer(mcp_layer))
 }
