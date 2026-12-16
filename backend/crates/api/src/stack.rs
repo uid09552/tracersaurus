@@ -157,15 +157,15 @@ pub async fn limit_body(State(limit): State<usize>, request: Request, next: Next
 }
 
 /// A token bucket per source address: `per_minute` tokens, refilled evenly.
-pub struct RateLimiter {
+pub struct RateLimiter<K = IpAddr> {
     per_minute: f64,
-    buckets: Mutex<HashMap<IpAddr, (f64, Instant)>>,
+    buckets: Mutex<HashMap<K, (f64, Instant)>>,
 }
 
 /// Idle buckets are dropped once the table grows past this.
 const MAX_TRACKED_SOURCES: usize = 10_000;
 
-impl RateLimiter {
+impl<K: std::hash::Hash + Eq> RateLimiter<K> {
     pub fn new(per_minute: u32) -> Self {
         Self {
             per_minute: f64::from(per_minute.max(1)),
@@ -174,7 +174,7 @@ impl RateLimiter {
     }
 
     /// `Ok` when the request may proceed, else the seconds to wait.
-    pub fn check(&self, source: IpAddr, now: Instant) -> Result<(), u64> {
+    pub fn check(&self, source: K, now: Instant) -> Result<(), u64> {
         let per_second = self.per_minute / 60.0;
         let mut buckets = self.buckets.lock().unwrap_or_else(PoisonError::into_inner);
         if buckets.len() > MAX_TRACKED_SOURCES {
@@ -200,7 +200,7 @@ impl RateLimiter {
 /// address, so the gateway should rate limit per client too; per-principal
 /// limits arrive with authentication (T1.5).
 pub async fn limit_rate(
-    State(limiter): State<Arc<RateLimiter>>,
+    State(limiter): State<Arc<RateLimiter<IpAddr>>>,
     request: Request,
     next: Next,
 ) -> Response {
@@ -265,4 +265,54 @@ pub async fn observe(
         );
     }
     response
+}
+
+/// Counts the writes (every method but GET, HEAD and OPTIONS) of the caller's
+/// tenant, one bucket per tenant (task T1.15). It sits inside the
+/// authentication layer, so the caller is known; a tenant that writes too
+/// fast gets 429 with `Retry-After` and does not slow another tenant.
+pub async fn limit_writes(
+    State(limiter): State<Arc<RateLimiter<String>>>,
+    request: Request,
+    next: Next,
+) -> Response {
+    use axum::http::Method;
+    let write = !matches!(
+        *request.method(),
+        Method::GET | Method::HEAD | Method::OPTIONS
+    );
+    let tenant = request
+        .extensions()
+        .get::<tracersaurus_application::auth::AuthContext>()
+        .map(|context| context.tenant_id.to_string());
+    if let (true, Some(tenant)) = (write, tenant)
+        && let Err(retry_after) = limiter.check(tenant, Instant::now())
+    {
+        return ApiError::write_rate_limited(retry_after).into_response();
+    }
+    next.run(request).await
+}
+
+#[cfg(test)]
+mod write_limit_tests {
+    use std::time::{Duration, Instant};
+
+    use super::RateLimiter;
+
+    #[test]
+    fn each_tenant_has_its_own_bucket() {
+        let limiter = RateLimiter::<String>::new(60);
+        let now = Instant::now();
+        for _ in 0..60 {
+            assert!(limiter.check("acme".to_owned(), now).is_ok());
+        }
+        assert!(limiter.check("acme".to_owned(), now).is_err());
+        assert!(limiter.check("globex".to_owned(), now).is_ok());
+        assert!(
+            limiter
+                .check("acme".to_owned(), now + Duration::from_secs(2))
+                .is_ok(),
+            "the bucket refills"
+        );
+    }
 }

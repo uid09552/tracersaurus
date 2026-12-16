@@ -54,6 +54,7 @@ let query = SPEC.parse(&uri)?; // limit, cursor, sort, filters
 | Request time | `request_timeout_secs` | 408 |
 | Requests in flight | `max_concurrent_requests` | 503 with `Retry-After` |
 | Requests per minute per source address | `rate_limit_per_minute` | 429 with `Retry-After` |
+| Writes per minute per tenant | `write_rate_per_minute` | 429 with `Retry-After`; reads are not counted |
 
 `/healthz` and `/readyz` are exempt from the concurrency and rate limits. The rate limit keys on the TCP peer; `X-Forwarded-For` is never trusted. Behind a gateway every request shares the gateway's address, so the gateway should also limit per client; per-principal limits arrive with authentication (T1.5).
 
