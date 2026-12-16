@@ -1,0 +1,150 @@
+import AxeBuilder from '@axe-core/playwright';
+import { expect, test, type Page } from '@playwright/test';
+import { mockBackend } from './mock-backend';
+
+const byId = (page: Page, id: string) => page.locator(`[data-testid="${id}"]`);
+const names = (page: Page) => byId(page, 'service-name').allTextContents();
+
+const SHOP = '00000000-0000-4000-8000-000000000001';
+const WEB = '00000000-0000-4000-8000-000000000002';
+const audit = {
+  createdAt: '2027-01-05T10:00:00Z',
+  createdBy: { id: 'u', displayName: 'U' },
+  updatedAt: '2027-01-05T10:00:00Z',
+  updatedBy: { id: 'u', displayName: 'U' },
+};
+const service = (
+  id: string,
+  projectId: string,
+  name: string,
+  extra: Record<string, unknown> = {},
+) => ({
+  id: `00000000-0000-4000-8000-00000000${id}`,
+  projectId,
+  name,
+  tags: {},
+  archived: false,
+  audit,
+  ...extra,
+});
+
+const PROJECTS = [
+  { id: SHOP, name: 'shop', labels: [], archived: false, audit },
+  { id: WEB, name: 'web', labels: [], archived: false, audit },
+];
+const SERVICES: Record<string, unknown[]> = {
+  [SHOP]: [
+    service('0a01', SHOP, 'payments', {
+      latestVersion: '2.10.0',
+      purl: 'pkg:generic/acme/payments',
+      tags: { team: 'checkout' },
+      description: 'Takes the money',
+    }),
+    service('0a02', SHOP, 'orders', { latestVersion: '2.9.0' }),
+    service('0a03', SHOP, 'old-billing', { archived: true }),
+  ],
+  [WEB]: [service('0b01', WEB, 'cart', { latestVersion: '0.9.0' })],
+};
+
+async function open(page: Page, path: string, fail = false) {
+  await mockBackend(page, { roles: ['viewer'] });
+  await page.route(/\/api\/v1\/projects(\?.*)?$/, (route) =>
+    route.fulfill({ json: { items: PROJECTS } }),
+  );
+  await page.route(/\/api\/v1\/projects\/([0-9a-f-]+)\/services(\?.*)?$/, (route) => {
+    if (fail) {
+      return route.fulfill({
+        status: 503,
+        contentType: 'application/problem+json',
+        json: {
+          type: 'about:blank',
+          title: 'Service unavailable',
+          status: 503,
+          traceId: 'trace-5',
+        },
+      });
+    }
+    const id = /projects\/([0-9a-f-]+)\/services/.exec(route.request().url())?.[1] ?? '';
+    return route.fulfill({ json: { items: SERVICES[id] ?? [] } });
+  });
+  await page.goto(path);
+}
+
+test.describe('services table', () => {
+  test('lists the services of every project in one table, archived ones hidden', async ({
+    page,
+  }) => {
+    await open(page, '/services');
+    await expect(byId(page, 'service-row')).toHaveCount(3);
+    expect(await names(page)).toEqual(['cart', 'orders', 'payments']);
+    const payments = byId(page, 'service-row').filter({ hasText: 'payments' });
+    await expect(payments).toContainText('shop');
+    await expect(payments).toContainText('2.10.0');
+    await expect(payments).toContainText('pkg:generic/acme/payments');
+    await expect(payments).toContainText('team=checkout');
+    await expect(byId(page, 'row-count')).toHaveText('3 of 3 services');
+  });
+
+  test('the service name opens the service, the project name the project', async ({ page }) => {
+    await open(page, '/services');
+    const payments = byId(page, 'service-row').filter({ hasText: 'payments' });
+    expect(await payments.locator('[data-testid="service-name"]').getAttribute('href')).toBe(
+      `/projects/${SHOP}/services/00000000-0000-4000-8000-00000000` + '0a01',
+    );
+    expect(await payments.locator('[data-testid="project-link"]').getAttribute('href')).toBe(
+      `/projects/${SHOP}`,
+    );
+  });
+
+  test('a header click sorts, the second click reverses, the order is in the URL', async ({
+    page,
+  }) => {
+    await open(page, '/services');
+    await byId(page, 'sort-name').click();
+    expect(await names(page)).toEqual(['payments', 'orders', 'cart']);
+    await expect(page).toHaveURL(/sort=-name/);
+    await byId(page, 'sort-latestVersion').click();
+    await expect(page.locator('th[aria-sort="ascending"]')).toContainText('Latest version');
+    expect(await names(page)).toEqual(['cart', 'orders', 'payments']);
+    await expect(page.locator('th[aria-sort="ascending"]')).toContainText('Latest version');
+  });
+
+  test('a text filter, the project filter and the archived switch narrow the rows', async ({
+    page,
+  }) => {
+    await open(page, '/services');
+    await byId(page, 'filter-q').locator('input').fill('checkout');
+    await expect(byId(page, 'service-row')).toHaveCount(1);
+    await expect(page).toHaveURL(/q=checkout/);
+    await expect(byId(page, 'row-count')).toHaveText('1 of 3 services');
+    await byId(page, 'filter-q').locator('input').fill('');
+    await byId(page, 'filter-archived').locator('input').check();
+    await expect(byId(page, 'service-row')).toHaveCount(4);
+    await expect(byId(page, 'service-row').filter({ hasText: 'old-billing' })).toContainText(
+      'archived',
+    );
+  });
+
+  test('filters from the URL are applied on load', async ({ page }) => {
+    await open(page, `/services?project=${WEB}&sort=-name`);
+    await expect(byId(page, 'service-row')).toHaveCount(1);
+    expect(await names(page)).toEqual(['cart']);
+  });
+
+  test('no services and a failed load each have a state', async ({ page }) => {
+    await open(page, '/services?q=nothing-like-this');
+    await expect(byId(page, 'empty-state')).toBeVisible();
+    const failing = await page.context().newPage();
+    await open(failing, '/services', true);
+    await expect(byId(failing, 'error-state')).toContainText('trace-5');
+  });
+
+  test('has no accessibility violations', async ({ page }) => {
+    await open(page, '/services');
+    await expect(byId(page, 'service-row')).toHaveCount(3);
+    const result = await new AxeBuilder({ page })
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
+      .analyze();
+    expect(result.violations.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
+  });
+});

@@ -12,7 +12,11 @@ export const routes: Routes = [
     loadComponent: () => import('./pages/dashboard/dashboard').then((m) => m.Dashboard),
     title: 'Dashboard',
   },
-  { path: 'services', component: Page, title: 'Services' },
+  {
+    path: 'services',
+    loadComponent: () => import('./pages/services/services-table').then((m) => m.ServicesTable),
+    title: 'Services',
+  },
   { path: 'profile', component: Page, title: 'User Profile' },
   { path: 'auth/callback', component: Page, title: 'Signing in' },
   { path: 'signed-out', component: Page, title: 'Signed out' },
