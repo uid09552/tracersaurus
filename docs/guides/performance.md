@@ -6,19 +6,21 @@ Scale 1 is the stated size of one tenant: 20 projects with 100 services each, 5 
 
 | Question | Limit (p95) | Scale 1 | Scale 10 |
 | --- | --- | --- | --- |
-| Which service versions contain a package, direct | 500 ms | 121 ms | 169 ms |
-| The same, with indirect dependents | 2 s | 258 ms | 477 ms |
-| Which service versions depend on a service version, with indirect | 3 s | 207 ms | 307 ms |
-| Dependency graph below a version, depth 5 | 1 s | 65 ms | 449 ms |
-| The same transitive lookup, three other tenants asking at the same time | 3 s | 701 ms | **3.04 s (limit missed)** |
-| Schedule of one project for one month | 2 s | 94 ms | 865 ms |
-| Staging board of one project (first page) | 1 s | 86 ms | 26 ms |
+| Which service versions contain a package, direct | 500 ms | 143 ms | 156 ms |
+| The same, with indirect dependents (direct links and SBOM edges) | 2 s | 389 ms | 572 ms |
+| The same, three other tenants asking at the same time | 3 s | 778 ms | 996 ms |
+| Which service versions depend on a service version, with indirect | 3 s | 248 ms | 480 ms |
+| Dependency graph below a version, depth 5 | 1 s | 98 ms | 806 ms |
+| Schedule of one project for one month | 2 s | 37 ms | 348 ms |
+| Staging board of one project (first page) | 1 s | 31 ms | 23 ms |
 
 Measured on a developer container with Postgres 16 and no tuning beyond the indexes of the migrations. The numbers are a record, not a promise: the limits are what the test enforces.
 
-**Package edges (SBOM-sourced).** Each version has one current SBOM revision and two to three `package_edges`; every fifth version has an edge to package 1, so the transitive lookup of package 1 walks edges as well as direct links. With these edges the transitive package lookup measured 2.46 s at scale 10 against the 2 s limit (the numbers in the table above for that row were measured before the edges were added), and 3.04 s with three other tenants asking at the same time against 3 s. The other limits are met at ten times the scale.
+**Package edges (SBOM-sourced).** Each version has one current SBOM revision and two to three `package_edges`; every fifth version has an edge to package 1, so the transitive lookup of package 1 walks edges as well as direct links.
 
-**Result.** At scale 1 every limit is met. At scale 10 the transitive package lookup misses its limit once SBOM edges are in the data. T9.1 asks for index and query tuning first, and for the pgGraph and Apache AGE comparison only if tuning does not help; a person decides which comes first. The nightly workflow stays red until then, which is the point of the check. The generated data (about 100,000 versions with edges, three neighbour tenants) takes about 15 minutes to build at scale 10.
+**Result.** All limits are met at ten times the scale, so there is no need for a flattened reverse index (T8.2), and the pgGraph and Apache AGE comparison that T9.1 asks for only when limits are missed is not needed.
+
+**What tuning found.** With the SBOM edges in the data the transitive package lookup first measured 2.46 s at scale 10 (limit 2 s) and 3.04 s with three busy neighbours (limit 3 s). The cause was not the indexes but one query shape: `unnest(text[], text[]) JOIN dependencies ON d.service_version_id = u.ctx::uuid`. The service connects as a role under row-level security. Measured, not proven: under that role the planner stopped using the forward index for the join (probably because the `text`-to-`uuid` cast can raise an error and is not leakproof, so it may not be pushed below the policy) and read about 900,000 rows through the package index (246 ms for a frontier of 20 pairs; as the table owner, which bypasses the policies, the same query took 4 ms, which is why it did not show in earlier checks). Casting the arrays first (`unnest($1::text[]::uuid[], $2::text[]::uuid[])`) keeps the join on uuid columns and uses the forward index again (4 ms). The same change is made in the dependency graph. The rule for new queries: join on uuid columns, cast the arrays, not the columns.
 
 The schedule refuses a request that would examine more than 20,000 entries (`SCAN_MAX`); a whole tenant for a quarter exceeds that at scale 10, so the measured request names a project and a month. Callers of the whole tenant must narrow the range or add a filter.
 
