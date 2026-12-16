@@ -8,7 +8,9 @@ import {
   CalendarParams,
   View,
   cellsFor,
+  DayMilestone,
   groupByDay,
+  milestonesByDay,
   paramsFor,
   rangeFor,
   readParams,
@@ -136,6 +138,12 @@ const MAX_PAGES = 5;
           Not all entries are shown. Narrow the filters or use the table.
         </p>
       }
+      @if (milestonesError(); as m) {
+        <p role="alert" class="soft" data-testid="calendar-milestones-error">
+          Milestones could not be loaded: {{ m.title
+          }}{{ m.traceId ? ' (trace ' + m.traceId + ')' : '' }}
+        </p>
+      }
       <table class="grid" data-testid="calendar-grid" [attr.aria-busy]="loading()">
         <caption class="visually-hidden">
           {{
@@ -167,6 +175,28 @@ const MAX_PAGES = 5;
                     ><span class="visually-hidden">{{ c.iso }}</span></span
                   >
                   <ul class="entries">
+                    @for (m of milestonesOn(c.iso); track m.id) {
+                      <li
+                        class="milestone"
+                        data-testid="calendar-milestone"
+                        [attr.data-state]="m.state"
+                        [class.late]="m.late"
+                      >
+                        <span aria-hidden="true">◆</span>
+                        <a
+                          [href]="'/projects/' + m.projectId + '/trains/' + m.trainId"
+                          (click)="openTrain($event, m)"
+                          >{{ m.name }}</a
+                        >
+                        <span class="meta"
+                          >{{ m.trainName }} ·
+                          {{ m.state === 'reached' ? 'Reached' : 'Open' }}</span
+                        >
+                        @if (m.late) {
+                          <strong class="flag">Late</strong>
+                        }
+                      </li>
+                    }
                     @for (e of shown(c.iso); track e.serviceVersionId + e.stageId) {
                       <li
                         class="entry"
@@ -277,6 +307,17 @@ const MAX_PAGES = 5;
       border-inline-start-style: solid;
       border-inline-start-color: var(--si-sys-color-text-weak);
     }
+    .milestone {
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--theme-space-1, 0.25rem);
+      margin-block-start: var(--theme-space-1, 0.25rem);
+      overflow-wrap: anywhere;
+    }
+    .milestone[data-state='open'] > span[aria-hidden] {
+      opacity: 0.5;
+    }
+    .milestone.late .flag,
     .entry.late .flag {
       color: var(--si-sys-color-text-error, inherit);
     }
@@ -309,6 +350,8 @@ export class ScheduleCalendar implements OnInit {
   protected readonly loading = signal(true);
   protected readonly cut = signal(false);
   protected readonly error = signal<ApiError | null>(null);
+  protected readonly milestonesError = signal<ApiError | null>(null);
+  private readonly milestones = signal<Map<string, DayMilestone[]>>(new Map());
   protected readonly label = stateLabel;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private load = 0;
@@ -339,6 +382,15 @@ export class ScheduleCalendar implements OnInit {
   protected shown(day: string): ScheduleEntryInfo[] {
     const all = this.byDay().get(day) ?? [];
     return this.params().view === 'week' ? all : all.slice(0, PER_CELL);
+  }
+
+  protected milestonesOn(day: string): DayMilestone[] {
+    return this.milestones().get(day) ?? [];
+  }
+
+  protected openTrain(event: Event, m: DayMilestone): void {
+    event.preventDefault();
+    void this.router.navigate(['/projects', m.projectId, 'trains', m.trainId]);
   }
 
   protected hidden(day: string): number {
@@ -420,6 +472,7 @@ export class ScheduleCalendar implements OnInit {
     const { from, to } = rangeFor(this.params());
     const f = this.query();
     this.loading.set(true);
+    void this.loadMilestones(ticket, from, to);
     try {
       const all: ScheduleEntryInfo[] = [];
       let cursor: string | undefined;
@@ -451,6 +504,27 @@ export class ScheduleCalendar implements OnInit {
       this.error.set(e instanceof ApiError ? e : new ApiError(0, 'Request failed'));
     } finally {
       if (ticket === this.load) this.loading.set(false);
+    }
+  }
+
+  /** The milestones of the range; a failure is reported next to the grid and never hides the entries. */
+  private async loadMilestones(ticket: number, from: string, to: string): Promise<void> {
+    const f = this.query();
+    try {
+      const timeline = await this.api.timeline(from, to, f.get('includeArchived') === 'true');
+      if (ticket !== this.load) return;
+      this.milestones.set(
+        milestonesByDay(
+          timeline.items,
+          { from, to },
+          { q: f.get('q') ?? '', late: f.get('late') ?? '', state: f.get('state') ?? '' },
+        ),
+      );
+      this.milestonesError.set(null);
+    } catch (e) {
+      if (ticket !== this.load) return;
+      this.milestones.set(new Map());
+      this.milestonesError.set(e instanceof ApiError ? e : new ApiError(0, 'Request failed'));
     }
   }
 }

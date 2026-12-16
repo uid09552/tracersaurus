@@ -1,7 +1,15 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import { mockBackend } from './mock-backend';
-import { ENTRIES, mockSchedule, type MockEntry, type Schedule } from './mock-schedule';
+import {
+  ENTRIES,
+  MILESTONES,
+  TRAIN,
+  mockSchedule,
+  type MockEntry,
+  type MockMilestone,
+  type Schedule,
+} from './mock-schedule';
 
 const byId = (page: Page, id: string) => page.locator(`[data-testid="${id}"]`);
 const cell = (page: Page, date: string) =>
@@ -12,10 +20,12 @@ async function open(
   path: string,
   entries: MockEntry[] = ENTRIES,
   fail = false,
+  milestones: MockMilestone[] = [],
+  timelineFails = false,
 ): Promise<Schedule> {
   await page.clock.setFixedTime(new Date('2027-01-20T10:00:00Z'));
   await mockBackend(page, { roles: ['viewer'] });
-  const schedule = await mockSchedule(page, entries, { fail });
+  const schedule = await mockSchedule(page, entries, { fail, milestones, timelineFails });
   await page.goto(path);
   return schedule;
 }
@@ -128,9 +138,44 @@ test.describe('release calendar (REQ-SCH-005)', () => {
     await expect(byId(failing, 'error-state')).toContainText('trace-77');
   });
 
-  test('has no accessibility violations', async ({ page }) => {
-    await open(page, '/calendar?date=2027-01-16');
+  test('milestones of the release trains sit on their planned day, late and reached told apart', async ({
+    page,
+  }) => {
+    const schedule = await open(page, '/calendar?date=2027-01-16', ENTRIES, false, MILESTONES);
+    const reached = cell(page, '2027-01-12').locator('[data-testid="calendar-milestone"]');
+    await expect(reached).toContainText('code freeze');
+    await expect(reached).toContainText(TRAIN.name);
+    await expect(reached).toHaveAttribute('data-state', 'reached');
+    const late = cell(page, '2027-01-18').locator('[data-testid="calendar-milestone"]');
+    await expect(late).toContainText('go/no-go');
+    await expect(late).toContainText('Late');
+    expect(await late.locator('a').getAttribute('href')).toBe(
+      `/projects/${TRAIN.projectId}/trains/${TRAIN.id}`,
+    );
+    // The same range as the schedule.
+    await expect.poll(() => schedule.timelines.length).toBeGreaterThan(0);
+    expect(schedule.timelines[0].get('from')).toBe('2026-12-28');
+    expect(schedule.timelines[0].get('to')).toBe('2027-01-31');
+  });
+
+  test('the late filter keeps only late milestones, a stage state hides them', async ({ page }) => {
+    await open(page, '/calendar?date=2027-01-16&late=true', ENTRIES, false, MILESTONES);
+    await expect(byId(page, 'calendar-milestone')).toHaveCount(1);
+    await expect(byId(page, 'calendar-milestone')).toContainText('go/no-go');
+    await open(page, '/calendar?date=2027-01-16&state=planned', ENTRIES, false, MILESTONES);
+    await expect(byId(page, 'calendar-entry')).not.toHaveCount(0);
+    await expect(byId(page, 'calendar-milestone')).toHaveCount(0);
+  });
+
+  test('milestones that cannot be loaded are reported and the entries stay', async ({ page }) => {
+    await open(page, '/calendar?date=2027-01-16', ENTRIES, false, [], true);
     await expect(byId(page, 'calendar-entry')).toHaveCount(3);
+    await expect(byId(page, 'calendar-milestones-error')).toContainText('trace-88');
+  });
+
+  test('has no accessibility violations', async ({ page }) => {
+    await open(page, '/calendar?date=2027-01-16', ENTRIES, false, MILESTONES);
+    await expect(byId(page, 'calendar-milestone')).toHaveCount(2);
     const result = await new AxeBuilder({ page })
       .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
       .analyze();

@@ -29,4 +29,4 @@ The Gantt-like timeline stays what it is on the dashboard; no library is introdu
 * No new dependency, no licence or advisory review, no change to `package.json`.
 * The date rules (weeks start on Monday, UTC days, month-end clipping) are tested in `calendar.logic.spec.ts`, so they do not depend on the browser's time zone.
 * Month cells show three entries and count the rest; the full day is one click away in the week view. Entries cannot be moved in the calendar; dates are changed on the version page.
-* Milestones of release trains are not yet drawn in the calendar (they have no `getSchedule` entries); that part of T5.5 stays open.
+* Milestones of release trains are not `getSchedule` entries. The calendar reads them from `getTimeline` for the same range and draws them in their day cells (T5.5); if that call fails, the entries stay and the failure is shown.

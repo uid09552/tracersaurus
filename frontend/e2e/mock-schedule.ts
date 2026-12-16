@@ -51,9 +51,48 @@ export const ENTRIES: MockEntry[] = [
 
 export const RANGE = '/releases?from=2027-01-01&to=2027-03-31';
 
+export interface MockMilestone {
+  id: string;
+  trainId: string;
+  name: string;
+  plannedDate: string;
+  state: 'open' | 'reached';
+  late: boolean;
+}
+
+export const TRAIN = {
+  id: '00000000-0000-4000-8000-0000000000c1',
+  projectId: '00000000-0000-4000-8000-000000000001',
+  name: '2027.01',
+  startDate: '2027-01-04',
+  endDate: '2027-01-29',
+  archived: false,
+};
+
+export const MILESTONES: MockMilestone[] = [
+  {
+    id: 'm1',
+    trainId: TRAIN.id,
+    name: 'code freeze',
+    plannedDate: '2027-01-12',
+    state: 'reached',
+    late: false,
+  },
+  {
+    id: 'm2',
+    trainId: TRAIN.id,
+    name: 'go/no-go',
+    plannedDate: '2027-01-18',
+    state: 'open',
+    late: true,
+  },
+];
+
 export interface Schedule {
   /** The query string of every request, in order. */
   requests: URLSearchParams[];
+  /** The query string of every timeline request, in order. */
+  timelines: URLSearchParams[];
 }
 
 const dateOf = (e: MockEntry) => (e.actualAt ?? e.plannedDate ?? '').slice(0, 10);
@@ -68,9 +107,35 @@ const sorters: Record<string, (e: MockEntry) => string> = {
 export async function mockSchedule(
   page: Page,
   entries: MockEntry[] = ENTRIES,
-  options: { fail?: boolean } = {},
+  options: { fail?: boolean; milestones?: MockMilestone[]; timelineFails?: boolean } = {},
 ): Promise<Schedule> {
-  const state: Schedule = { requests: [] };
+  const state: Schedule = { requests: [], timelines: [] };
+  await page.route(/\/api\/v1\/timeline\?/, async (route) => {
+    state.timelines.push(new URL(route.request().url()).searchParams);
+    if (options.timelineFails) {
+      return route.fulfill({
+        status: 503,
+        contentType: 'application/problem+json',
+        json: {
+          type: 'about:blank',
+          title: 'Service unavailable',
+          status: 503,
+          traceId: 'trace-88',
+        },
+      });
+    }
+    const milestones = options.milestones ?? [];
+    const items = milestones.length
+      ? [
+          {
+            train: { ...TRAIN, audit: {} },
+            milestones: milestones.map((m) => ({ ...m, audit: {} })),
+            stageWindows: [],
+          },
+        ]
+      : [];
+    return route.fulfill({ json: { items, truncated: false } });
+  });
   await page.route(/\/api\/v1\/schedule(\?.*)?$/, async (route) => {
     const q = new URL(route.request().url()).searchParams;
     state.requests.push(q);

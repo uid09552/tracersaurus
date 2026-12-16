@@ -2,7 +2,7 @@ import { InjectionToken, Provider } from '@angular/core';
 import { RUNTIME_CONFIG, RuntimeConfig } from '../runtime-config';
 import { AuthService } from '../auth/auth.service';
 import { makeClient, toError } from './api';
-import type { SchedulePage } from './generated/types.gen';
+import type { SchedulePage, Timeline } from './generated/types.gen';
 
 export type ScheduleResult = SchedulePage;
 export type ScheduleEntryInfo = SchedulePage['items'][number];
@@ -21,8 +21,12 @@ export interface ScheduleQuery {
   limit?: number;
 }
 
+export type TimelineResult = Timeline;
+
 export interface ScheduleApi {
   search(query: ScheduleQuery): Promise<ScheduleResult>;
+  /** Trains of the tenant that overlap the range, with their milestones (the calendar shows the milestones). */
+  timeline(from: string, to: string, includeArchived: boolean): Promise<TimelineResult>;
 }
 export const SCHEDULE_API = new InjectionToken<ScheduleApi>('SCHEDULE_API');
 
@@ -47,6 +51,14 @@ export function createScheduleApi(
           cursor: query.cursor,
           limit: query.limit ?? 50,
         },
+      });
+      if (result.data === undefined) throw toError(result.error, result.response);
+      return result.data;
+    },
+    async timeline(from, to, includeArchived) {
+      const result = await client.get<{ 200: TimelineResult }>({
+        url: '/timeline',
+        query: { from, to, includeArchived: includeArchived || undefined },
       });
       if (result.data === undefined) throw toError(result.error, result.response);
       return result.data;
