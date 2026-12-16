@@ -79,7 +79,7 @@ Created per person, in the settings page of the UI (and through `POST /me/api-ke
 * **Identical failures.** A malformed key, an unknown `id`, a wrong secret, an expired or revoked key, a wrong tenant and an owner without a role all return the same 401 body. Unknown ids compare against a dummy hash so timing does not reveal them.
 * The hash is computed and compared by Postgres (not constant time; the attacker cannot choose hash bits, and unknown ids do a dummy hash). Failed attempts are rate-limited per source address (and per `id` plus source), not per `id` alone, so someone who knows a key's public `id` cannot lock the pipeline out.
 * Keys are never logged. The prefix `trsk_<id>` is the only part that appears in logs and the UI list.
-* Sent as `X-API-Key: <key>` on REST; `Authorization: Bearer` on REST carries only a JWT. MCP clients may also send a key as `Authorization: Bearer trsk_...` (the `trsk_` prefix tells a key from a JWT). A request with both `X-API-Key` and `Authorization` is rejected with 400.
+* Sent as `X-API-Key: <key>` on REST; `Authorization: Bearer` on REST carries only a JWT. MCP clients send a key the same way: `Authorization: Bearer` never carries a key (decided in T8b.2). A request with both `X-API-Key` and `Authorization` is rejected with 400.
 * The audit trail records the key `id` and the owner for every write (source `apiKey`, as in the contract; [ADR 0007](../decisions/0007-api-keys.md) says `ci` and is corrected in the same change).
 
 **Endpoints and answers** (all under a JWT session or dev mode; a key gets 403)
@@ -126,7 +126,7 @@ An adapter, like REST. It calls the same application use cases and gets no datab
 
 **Transport.** Streamable HTTP at `/mcp` on the same service. Stdio is not offered in v1, because API keys and tenants make a networked service the normal case (open question 4).
 
-**Authentication.** `Authorization: Bearer <JWT>` or an API key (`X-API-Key` or `Authorization: Bearer trsk_...`). Dev mode applies here too. Role checks use the same central code as REST, **on every request**: nothing about the caller is cached in the MCP session, so a revoked key or a demoted owner stops working at once. The server validates the `Origin` header. In v1, MCP clients authenticate with API keys (a JWT also works for tooling). The OAuth discovery flow of the MCP specification (protected-resource metadata, audience-bound tokens) is **deferred**: it needs per-client registration at the identity provider, and API keys already give every client a path in. If JWTs are accepted on `/mcp`, they need their own audience (`mcp_audience`) so a token for the REST API cannot be replayed there.
+**Authentication.** `Authorization: Bearer <JWT>` or an API key (`X-API-Key`). Dev mode applies here too. Role checks use the same central code as REST, **on every request**: nothing about the caller is cached in the MCP session, so a revoked key or a demoted owner stops working at once. The server validates the `Origin` header. In v1, MCP clients authenticate with API keys (a JWT also works for tooling). The OAuth discovery flow of the MCP specification (protected-resource metadata, audience-bound tokens) is **deferred**: it needs per-client registration at the identity provider, and API keys already give every client a path in. If JWTs are accepted on `/mcp`, they can have their own audience (`oidc_mcp_audience`, T8b.2) so a token for the REST API cannot be replayed there.
 
 **Tool design**
 
