@@ -1,0 +1,53 @@
+# Operations: backup, restore and alerts
+
+Task T9.3.
+
+## What to protect
+
+All state is in PostgreSQL: tenants, users, projects, services, versions, stage events, trains, dependencies, packages, API keys (as hashes) and the stored SBOM files (`sbom_files`, the largest table). Nothing else needs a backup: the service, the worker and the frontend are stateless, and the identity provider has its own backup.
+
+## Objectives
+
+These are the targets this guide is written for. An installation can set its own; the mechanisms below support them.
+
+| | Target | How it is met |
+| --- | --- | --- |
+| **RPO** (data lost at most) | 24 hours with the nightly dump; 5 minutes if WAL archiving or a managed database with point-in-time recovery is used | Nightly `pg_dump`, optionally continuous archiving |
+| **RTO** (time to be serving again) | 1 hour for a database up to 100 GB | Restore into a new database, run `tracersaurus migrate`, start the service |
+
+## Backup
+
+A custom-format dump of the application database, from a role that may read every table (the owner or a superuser; row-level security does not apply to the owner):
+
+```sh
+pg_dump --format=custom --no-owner --file "tracersaurus-$(date +%F).dump" "$DATABASE_URL_OWNER"
+```
+
+* Run it at least nightly, copy it off the database host, encrypt it at rest (it holds SBOMs and key hashes), and keep a few generations.
+* Roles (`tracersaurus_app`, `tracersaurus_worker`, your login roles) belong to the cluster, not to the database. Keep the statements that create them with the installation (the migrations create the two group roles; login roles and `GRANT tracersaurus_worker TO ...` are yours).
+* With a managed PostgreSQL service, use its snapshots and point-in-time recovery instead and test them the same way.
+
+## Restore
+
+1. Create an empty database and make sure the group roles exist (`tracersaurus migrate` on the empty database creates them, or create them first).
+2. `pg_restore --exit-on-error --no-owner --dbname "$NEW_DATABASE_URL_OWNER" tracersaurus-YYYY-MM-DD.dump`
+3. Recreate the login roles and the grants of your installation.
+4. `tracersaurus migrate` against the restored database. It must do nothing if the dump is current, and it brings an older dump up to date.
+5. Point the service and the worker at the new database, check `/readyz`, and open the UI.
+
+### Restore test
+
+`backend/crates/infrastructure/tests/restore.rs` runs steps 1 to 4 on a disposable database in every `make verify`: it dumps a database with data of two tenants, restores it into an empty one, checks the row counts, checks that migrating again changes nothing, and checks that the application role sees each tenant's own rows only (row-level security and grants survived). Do the same with a real dump of your installation at least every quarter, and write down the time it took: that is your measured RTO.
+
+## Alerts
+
+`deploy/alerts/tracersaurus.rules.yaml` holds Prometheus rules for bursts of 401, 403 and 429 answers, for a 5xx rate over 2 %, and for the worker (failed or retried jobs, missing metrics). The worker serves its metrics on `metrics_bind` (see `docs/guides/observability.md`, which lists the `worker_jobs_*` counters); scrape it as well as the service. The queue depth itself is not exported yet; failed and retried counters stand in for it.
+
+### What to do when an alert fires {#alerts}
+
+* **401 burst.** Check the identity provider (is it up, did keys rotate: the service refreshes the key set on an unknown `kid`, see `docs/decisions/0017-https-for-identity-provider-keys.md`). A burst from one address with API keys is a guesser; the service already blocks it per address and key. Look at the request log by `route` and `trace_id`.
+* **403 burst.** A client uses a `viewer` key or token for writes, or roles in the tokens changed. Compare with the role claim configuration.
+* **429 burst.** Either the per-address request limit (`rate_limit_per_minute`) or a tenant quota (`quota_*`): the problem body names which. Raise the limit for a legitimate pipeline, or find the runaway job.
+* **5xx rate.** Check `/readyz`, the database (connections, disk, locks) and the log by `trace_id`.
+* **Jobs failing or retrying.** Open the failed SBOM in the UI or `GET /sboms/{id}`: the `error` explains the reason. A file the parser rejects needs a corrected upload. Many retries without a bad file mean the worker cannot reach the database or lacks the grant `GRANT tracersaurus_worker TO <login role>`.
+* **Worker silent.** Check the worker deployment and its `metrics_bind`; uploads stay `pending` while it is down and are picked up when it returns.

@@ -22,6 +22,7 @@ Set `metrics_bind` (for example `127.0.0.1:9090`) to start a separate listener t
 | `http_request_duration_seconds` | histogram | `method`, `route` (duration) |
 | `db_pool_connections`, `db_pool_in_use`, `db_pool_max` | gauge | none |
 | `db_pool_saturation` | gauge | none; share of the pool in use, 1 means requests wait for a connection |
+| `worker_jobs_parsed_total`, `worker_jobs_rejected_total`, `worker_jobs_skipped_total`, `worker_jobs_retried_total`, `worker_jobs_failed_total` | gauge | none; counts since the worker started (`tracersaurus worker` with `metrics_bind`), reset by a restart: use `increase()` in alerts |
 
 `route` is the template, or `unmatched` for requests no route handled, so a client cannot create labels by choosing paths. `method` is one of the standard methods or `OTHER`.
 

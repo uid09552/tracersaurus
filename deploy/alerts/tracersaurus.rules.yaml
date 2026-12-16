@@ -1,0 +1,61 @@
+# Prometheus alert rules (task T9.3). Metric names: docs/guides/observability.md.
+# Thresholds are starting points; tune them to the traffic of the installation.
+groups:
+  - name: tracersaurus-access
+    rules:
+      - alert: TracersaurusUnauthorizedBurst
+        # A burst of 401 answers: expired tokens everywhere, a broken identity provider
+        # or a key guesser.
+        expr: sum(rate(http_requests_total{status="401"}[5m])) > 1
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "More than one 401 per second for 10 minutes"
+          runbook: "docs/guides/operations.md#alerts"
+      - alert: TracersaurusForbiddenBurst
+        # 403: a role that does not match what clients do, or probing.
+        expr: sum(rate(http_requests_total{status="403"}[5m])) > 0.5
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "More than 0.5 403 answers per second for 10 minutes"
+          runbook: "docs/guides/operations.md#alerts"
+      - alert: TracersaurusRateLimited
+        # 429: a client over the rate limit or a tenant over a quota.
+        expr: sum(rate(http_requests_total{status="429"}[5m])) > 0.5
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "More than 0.5 429 answers per second for 10 minutes"
+          runbook: "docs/guides/operations.md#alerts"
+      - alert: TracersaurusServerErrors
+        expr: sum(rate(http_requests_total{status=~"5.."}[5m])) / sum(rate(http_requests_total[5m])) > 0.02
+        for: 10m
+        labels: { severity: critical }
+        annotations:
+          summary: "More than 2 % of requests fail with 5xx"
+          runbook: "docs/guides/operations.md#alerts"
+  - name: tracersaurus-worker
+    rules:
+      - alert: TracersaurusJobsFailing
+        # The worker's counters are gauges of the totals since its start (docs/guides/observability.md).
+        expr: increase(worker_jobs_failed_total[15m]) > 0
+        labels: { severity: warning }
+        annotations:
+          summary: "SBOM parse jobs ended as failed (all retries used)"
+          runbook: "docs/guides/operations.md#alerts"
+      - alert: TracersaurusJobsRetrying
+        expr: increase(worker_jobs_retried_total[30m]) > 10
+        labels: { severity: warning }
+        annotations:
+          summary: "Many SBOM parse jobs are being retried"
+          runbook: "docs/guides/operations.md#alerts"
+      - alert: TracersaurusWorkerSilent
+        # No job of any outcome for a day while the worker reports in is normal at night; this
+        # only fires if the worker's own metrics disappear.
+        expr: absent(worker_jobs_parsed_total)
+        for: 15m
+        labels: { severity: critical }
+        annotations:
+          summary: "The worker exports no metrics: it is down or not scraped"
+          runbook: "docs/guides/operations.md#alerts"
