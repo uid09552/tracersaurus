@@ -16,6 +16,8 @@ mod packages;
 mod projects;
 mod quotas;
 mod sbom_cyclonedx;
+#[cfg(test)]
+mod sbom_hostile;
 mod sbom_spdx;
 mod sbom_worker;
 mod sboms;
