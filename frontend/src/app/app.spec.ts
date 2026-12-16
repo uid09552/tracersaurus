@@ -106,7 +106,7 @@ describe('Cockpit shell', () => {
   it('has a side menu with the main sections, in order', async () => {
     const { el } = await render();
     const labels = all(el, '[data-testid="side-menu"] ix-menu-item').map((i) => prop(i, 'label'));
-    expect(labels).toEqual(['Dashboard', 'Projects', 'Releases', 'Search', 'Services']);
+    expect(labels).toEqual(['Dashboard', 'Projects', 'Releases', 'Calendar', 'Search', 'Services']);
   });
 
   it('marks the menu item of the current page as active', async () => {

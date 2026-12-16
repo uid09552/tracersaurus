@@ -17,6 +17,8 @@ export interface ScheduleQuery {
   includeArchived: boolean;
   sort: string;
   cursor?: string;
+  /** Entries per page, 1 to 200; 50 when omitted. */
+  limit?: number;
 }
 
 export interface ScheduleApi {
@@ -43,7 +45,7 @@ export function createScheduleApi(
           includeArchived: query.includeArchived || undefined,
           sort: query.sort,
           cursor: query.cursor,
-          limit: 50,
+          limit: query.limit ?? 50,
         },
       });
       if (result.data === undefined) throw toError(result.error, result.response);
