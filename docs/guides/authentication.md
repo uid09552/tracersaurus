@@ -6,7 +6,7 @@ Every route under `/api/v1` needs a caller. `/healthz`, `/readyz` and the metric
 
 ## Configuration
 
-`oidc_issuer`, `oidc_audience`, `tenant_claim`, `role_claim`, `token_max_lifetime_secs`, `jwks_url` (see [configuration.md](configuration.md)). Without `oidc_issuer` and outside dev mode every request to `/api/v1` is 401. The key set is fetched over HTTPS and the certificate is always verified against the system trust store ([ADR 0017](../decisions/0017-https-for-identity-provider-keys.md)); plain `http://` works only for loopback. The image needs CA certificates.
+`oidc_issuer`, `oidc_audience`, `oidc_mcp_audience` (an optional second audience for `/mcp`; the gateway pre-validates tokens against `OIDC_AUDIENCE` for both routes, so with a separate MCP audience the gateway's `/mcp` check must be changed by hand, see [gateway.md](gateway.md)), `tenant_claim`, `role_claim`, `token_max_lifetime_secs`, `jwks_url` (see [configuration.md](configuration.md)). Without `oidc_issuer` and outside dev mode every request to `/api/v1` is 401. The key set is fetched over HTTPS and the certificate is always verified against the system trust store ([ADR 0017](../decisions/0017-https-for-identity-provider-keys.md)); plain `http://` works only for loopback. The image needs CA certificates.
 
 ## What a token must be
 

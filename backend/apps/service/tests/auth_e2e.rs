@@ -297,6 +297,78 @@ async fn a_valid_token_authenticates_and_every_invalid_one_is_refused() -> TestR
     Ok(())
 }
 
+/// `POST /mcp` with a `tools/list` call; the status.
+fn mcp_status(address: &str, token: &str) -> Result<u16, Box<dyn Error>> {
+    let body = r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#;
+    let mut stream = TcpStream::connect(address)?;
+    stream.set_read_timeout(Some(Duration::from_secs(10)))?;
+    stream.write_all(
+        format!(
+            "POST /mcp HTTP/1.1\r\nhost: localhost\r\nconnection: close\r\nauthorization: Bearer {token}\r\ncontent-type: application/json\r\naccept: application/json\r\ncontent-length: {}\r\n\r\n{body}",
+            body.len()
+        )
+        .as_bytes(),
+    )?;
+    let mut response = String::new();
+    stream.read_to_string(&mut response)?;
+    Ok(response
+        .split_whitespace()
+        .nth(1)
+        .ok_or("no status line")?
+        .parse()?)
+}
+
+/// With `oidc_mcp_audience` the two audiences are kept apart (task T8b.2): a
+/// token for the REST API is refused on `/mcp` and the other way round.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_separate_mcp_audience_keeps_the_two_apart() -> TestResult {
+    let db = TestDb::create().await?;
+    assert!(run(&["migrate"], &db.url)?.status.success());
+    assert!(
+        run(&["tenant", "create", "acme"], &db.url)?
+            .status
+            .success()
+    );
+    let issuer = idp().await?;
+    let server = start(
+        &[],
+        &[
+            ("TRACERSAURUS_DATABASE_URL", &db.url),
+            ("TRACERSAURUS_OIDC_ISSUER", &issuer),
+            ("TRACERSAURUS_OIDC_AUDIENCE", AUD),
+            ("TRACERSAURUS_OIDC_MCP_AUDIENCE", "tracersaurus-mcp"),
+        ],
+    )?;
+    let rest = token(KEY_A, "a", &issuer, |_| {});
+    let mcp = token(KEY_A, "a", &issuer, |c| {
+        c["aud"] = json!("tracersaurus-mcp")
+    });
+    assert_eq!(
+        me(&server.address, Some(&rest))?.0,
+        200,
+        "REST token on REST"
+    );
+    assert_eq!(me(&server.address, Some(&mcp))?.0, 401, "MCP token on REST");
+    assert_eq!(mcp_status(&server.address, &mcp)?, 200, "MCP token on MCP");
+    assert_eq!(
+        mcp_status(&server.address, &rest)?,
+        401,
+        "REST token on MCP"
+    );
+    db.drop().await?;
+    Ok(())
+}
+
+/// Without it `/mcp` takes the tokens of the one audience, as before.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn without_a_separate_audience_mcp_takes_the_same_tokens() -> TestResult {
+    let r = rig().await?;
+    let token = token(KEY_A, "a", &r.issuer, |_| {});
+    assert_eq!(mcp_status(&r.server.address, &token)?, 200);
+    r.db.drop().await?;
+    Ok(())
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn no_token_reaches_the_logs() -> TestResult {
     let mut r = rig().await?;

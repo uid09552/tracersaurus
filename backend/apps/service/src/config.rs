@@ -24,7 +24,7 @@ use serde::Deserialize;
 const ENV_PREFIX: &str = "TRACERSAURUS";
 
 /// Every configuration key, in the order the documentation lists them.
-pub const KEYS: [&str; 21] = [
+pub const KEYS: [&str; 23] = [
     "bind",
     "max_body_bytes",
     "request_timeout_secs",
@@ -33,12 +33,14 @@ pub const KEYS: [&str; 21] = [
     "db_connect_timeout_secs",
     "oidc_issuer",
     "oidc_audience",
+    "oidc_mcp_audience",
     "tenant_claim",
     "role_claim",
     "token_max_lifetime_secs",
     "jwks_url",
     "rate_limit_per_minute",
     "write_rate_per_minute",
+    "mcp_rate_per_minute",
     "max_concurrent_requests",
     "shutdown_grace_secs",
     "metrics_bind",
@@ -93,6 +95,11 @@ pub struct Config {
     /// Expected token audience. Needs `oidc_issuer`.
     #[garde(custom(check_audience))]
     pub oidc_audience: Option<String>,
+    /// Token audience for `/mcp`, when MCP clients get tokens of their own.
+    /// Without it `/mcp` takes the tokens of `oidc_audience`. With it, a token
+    /// for one audience is refused on the other's routes. Needs `oidc_issuer`.
+    #[garde(custom(check_audience))]
+    pub oidc_mcp_audience: Option<String>,
     /// Name of the token claim that holds the tenant.
     #[garde(custom(check_claim_name))]
     pub tenant_claim: String,
@@ -113,6 +120,10 @@ pub struct Config {
     /// are answered with 429. 0 switches the limit off.
     #[garde(range(max = 1_000_000))]
     pub write_rate_per_minute: u32,
+    /// MCP calls per minute allowed for one caller (an API key, or a user);
+    /// more are answered with 429. 0 switches the limit off.
+    #[garde(range(max = 1_000_000))]
+    pub mcp_rate_per_minute: u32,
     /// Requests handled at once; more are answered with 503.
     #[garde(range(min = 1, max = 100_000))]
     pub max_concurrent_requests: usize,
@@ -148,12 +159,14 @@ impl Default for Config {
             db_connect_timeout_secs: 5,
             oidc_issuer: None,
             oidc_audience: None,
+            oidc_mcp_audience: None,
             tenant_claim: "tenant".to_owned(),
             role_claim: "roles".to_owned(),
             token_max_lifetime_secs: 3600,
             jwks_url: None,
             rate_limit_per_minute: 600,
             write_rate_per_minute: 300,
+            mcp_rate_per_minute: 600,
             max_concurrent_requests: 512,
             shutdown_grace_secs: 25,
             metrics_bind: None,
@@ -337,6 +350,9 @@ pub fn load(sources: Sources) -> Result<Config, ConfigError> {
     }
     if config.jwks_url.is_some() && config.oidc_issuer.is_none() {
         problems.push("oidc_issuer: required when jwks_url is set".to_owned());
+    }
+    if config.oidc_mcp_audience.is_some() && config.oidc_audience.is_none() {
+        problems.push("oidc_audience: required when oidc_mcp_audience is set".to_owned());
     }
     if config.oidc_audience.is_some() && config.oidc_issuer.is_none() {
         problems.push("oidc_issuer: required when oidc_audience is set".to_owned());
@@ -639,6 +655,19 @@ mod tests {
     }
 
     #[test]
+    fn the_mcp_audience_needs_the_audience_and_the_mcp_rate_defaults_on() {
+        let alone = problems(load_env(&[(
+            "TRACERSAURUS_OIDC_MCP_AUDIENCE",
+            "tracersaurus-mcp",
+        )]));
+        assert!(alone.contains("oidc_audience"), "{alone}");
+        let config = load_env(&[]).unwrap();
+        assert_eq!(config.mcp_rate_per_minute, 600);
+        assert!(config.oidc_mcp_audience.is_none());
+        assert!(load_env(&[("TRACERSAURUS_MCP_RATE_PER_MINUTE", "1000001")]).is_err());
+    }
+
+    #[test]
     fn issuer_and_audience_go_together() {
         let only_issuer = problems(load_env(&[(
             "TRACERSAURUS_OIDC_ISSUER",
@@ -681,7 +710,10 @@ mod tests {
         for key in KEYS {
             let value = match key {
                 "bind" | "metrics_bind" => "\"127.0.0.1:8080\"",
-                "database_url" | "oidc_issuer" | "oidc_audience" | "jwks_url" => continue,
+                "database_url" | "oidc_issuer" | "oidc_audience" | "oidc_mcp_audience"
+                | "jwks_url" => {
+                    continue;
+                }
                 "token_max_lifetime_secs" => "600",
                 "tenant_claim" | "role_claim" => "\"x\"",
                 _ => "5",

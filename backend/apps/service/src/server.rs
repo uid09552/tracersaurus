@@ -12,11 +12,11 @@ use anyhow::Context;
 use axum::{Router, extract::connect_info::IntoMakeServiceWithConnectInfo};
 use tokio::{net::TcpListener, signal, sync::oneshot};
 use tracersaurus_api::{
-    Limits, Metrics, Secured, TrainApi, api_key_routes, dependency_graph_routes, dependency_routes,
-    dependents_routes, metrics_router, package_routes, package_tag_routes, project_routes,
-    router_dev_mode, router_observed, sbom_routes, schedule_routes, service_routes,
-    stage_event_routes, stage_routes, stage_rule_routes, staging_routes, train_routes, v1_with_mcp,
-    version_routes,
+    Limits, McpOptions, Metrics, Secured, TrainApi, api_key_routes, dependency_graph_routes,
+    dependency_routes, dependents_routes, metrics_router, package_routes, package_tag_routes,
+    project_routes, router_dev_mode, router_observed, sbom_routes, schedule_routes, service_routes,
+    stage_event_routes, stage_routes, stage_rule_routes, staging_routes, train_routes,
+    v1_with_mcp_options, version_routes,
 };
 
 use tracersaurus_application::{
@@ -93,7 +93,7 @@ pub async fn serve(config: Config, dev: Option<Role>) -> anyhow::Result<()> {
         .with_context(|| format!("cannot bind {}", config.bind))?;
     tracing::info!(address = %config.bind, "server started");
 
-    let authentication =
+    let (authentication, mcp_authentication) =
         auth::authentication(&config, database.pool.as_ref().map(|(p, _)| p), dev).await?;
     let extra = match database.pool.as_ref() {
         Some((pool, _)) => {
@@ -198,9 +198,13 @@ pub async fn serve(config: Config, dev: Option<Role>) -> anyhow::Result<()> {
         }
         None => Secured::new(),
     };
-    let routes = v1_with_mcp(
+    let routes = v1_with_mcp_options(
         authentication,
         extra.with_write_limit(config.write_rate_per_minute),
+        McpOptions {
+            authentication: mcp_authentication,
+            rate_per_minute: config.mcp_rate_per_minute,
+        },
     );
     let router = if dev_mode {
         router_dev_mode(limits, database.readiness, routes, metrics)

@@ -47,7 +47,7 @@ pg_dump --format=custom --no-owner --file "tracersaurus-$(date +%F).dump" "$DATA
 
 * **401 burst.** Check the identity provider (is it up, did keys rotate: the service refreshes the key set on an unknown `kid`, see `docs/decisions/0017-https-for-identity-provider-keys.md`). A burst from one address with API keys is a guesser; the service already blocks it per address and key. Look at the request log by `route` and `trace_id`.
 * **403 burst.** A client uses a `viewer` key or token for writes, or roles in the tokens changed. Compare with the role claim configuration.
-* **429 burst.** Either the per-address request limit (`rate_limit_per_minute`), the tenant write limit (`write_rate_per_minute`) or a tenant quota (`quota_*`): the problem body names which. Raise the limit for a legitimate pipeline, or find the runaway job.
+* **429 burst.** Either the per-address request limit (`rate_limit_per_minute`), the tenant write limit (`write_rate_per_minute`), the MCP call limit per key (`mcp_rate_per_minute`) or a tenant quota (`quota_*`): the problem body names which. Raise the limit for a legitimate pipeline, or find the runaway job.
 * **5xx rate.** Check `/readyz`, the database (connections, disk, locks) and the log by `trace_id`.
 * **Jobs failing or retrying.** Open the failed SBOM in the UI or `GET /sboms/{id}`: the `error` explains the reason. A file the parser rejects needs a corrected upload. Many retries without a bad file mean the worker cannot reach the database or lacks the grant `GRANT tracersaurus_worker TO <login role>`.
 * **Worker silent.** Check the worker deployment and its `metrics_bind`; uploads stay `pending` while it is down and are picked up when it returns.
