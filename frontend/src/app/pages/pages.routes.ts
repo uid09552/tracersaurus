@@ -52,6 +52,11 @@ export const routes: Routes = [
     title: 'Search',
   },
   {
+    path: 'calendar',
+    loadComponent: () => import('./releases/schedule-calendar').then((m) => m.ScheduleCalendar),
+    title: 'Calendar',
+  },
+  {
     path: 'releases',
     loadComponent: () => import('./releases/schedule-table').then((m) => m.ScheduleTable),
     title: 'Releases',
