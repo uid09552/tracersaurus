@@ -23,7 +23,7 @@ use tower::ServiceExt;
 use tracersaurus_api::{
     Authentication, Limits, Metrics, TrainApi, api_key_routes, builtin_operations, project_routes,
     router_observed, schedule_routes, service_routes, stage_event_routes, stage_routes,
-    stage_rule_routes, staging_routes, train_routes, v1, version_routes,
+    stage_rule_routes, staging_routes, train_routes, v1, v1_with_mcp, version_routes,
 };
 use tracersaurus_application::{
     api_keys::ApiKeys,
@@ -1355,4 +1355,251 @@ async fn the_schedule_never_shows_another_tenants_entries() -> TestResult {
     let (_, _, theirs) = send(&app, "other", "GET", &filtered, None, None).await?;
     assert_eq!(theirs["items"], json!([]), "{theirs}");
     Ok(())
+}
+
+// ---- MCP tools (task T8b.8) ----
+
+/// Every tool whose REST route is mounted in this harness is called as the
+/// second tenant with the first tenant's real ids. It must never succeed and
+/// never show a word of the first tenant's data. Tools whose route is not
+/// mounted here (packages, SBOMs, dependencies) are named in the failure
+/// message when they are new, so none is skipped unnoticed; they are covered
+/// by the REST isolation tests of their own crates.
+#[tokio::test]
+async fn mcp_tools_never_reach_another_tenants_data() -> TestResult {
+    let store = Arc::new(InMemoryProjects::default());
+    let stage_events = Arc::new(StageEvents::new(store.clone(), clock(), Arc::new(Quiet)));
+    let version_uc = Arc::new(Versions::new(store.clone(), clock(), Arc::new(Quiet)));
+    let routes = project_routes(Arc::new(Projects::new(
+        store.clone(),
+        clock(),
+        Arc::new(Quiet),
+    )))
+    .merge(stage_routes(Arc::new(Stages::new(
+        store.clone(),
+        clock(),
+        Arc::new(Quiet),
+    ))))
+    .merge(service_routes(Arc::new(Services::new(
+        store.clone(),
+        clock(),
+        Arc::new(Quiet),
+    ))))
+    .merge(stage_rule_routes(Arc::new(StageRules::new(
+        store.clone(),
+        Arc::new(Quiet),
+    ))))
+    .merge(train_routes(TrainApi {
+        trains: trains_over(store.clone()),
+        versions: version_uc.clone(),
+        events: stage_events.clone(),
+    }))
+    .merge(version_routes(version_uc, stage_events.clone()))
+    .merge(stage_event_routes(stage_events))
+    .merge(schedule_routes(schedule_over(store.clone())))
+    .merge(staging_routes(board_over(store)));
+    let authentication = Authentication::Tokens(Arc::new(Authenticator::new(
+        Arc::new(Verifier),
+        Arc::new(Directory),
+        ClaimSettings::default(),
+    )));
+    let app = router_observed(
+        Limits::default(),
+        Arc::new(Ready),
+        v1_with_mcp(authentication, routes),
+        Arc::new(Metrics::new()),
+    );
+
+    // Tenant acme owns a project with a stage, a service, a version and a train.
+    let id_of = |value: &Value| -> Result<String, Box<dyn std::error::Error>> {
+        Ok(value["id"].as_str().ok_or("id")?.to_owned())
+    };
+    let (_, _, project) = send(
+        &app,
+        "acme",
+        "POST",
+        "/projects",
+        None,
+        Some(r#"{"name":"Secret-Project"}"#),
+    )
+    .await?;
+    let project = id_of(&project)?;
+    let (_, _, stage) = send(
+        &app,
+        "acme",
+        "POST",
+        &format!("/projects/{project}/stages"),
+        None,
+        Some(r#"{"name":"Secret-Stage"}"#),
+    )
+    .await?;
+    let (_, _, service) = send(
+        &app,
+        "acme",
+        "POST",
+        &format!("/projects/{project}/services"),
+        None,
+        Some(r#"{"name":"Secret-Service"}"#),
+    )
+    .await?;
+    let service = id_of(&service)?;
+    let (_, _, version) = send(
+        &app,
+        "acme",
+        "PUT",
+        &format!("/services/{service}/versions/1.0.0"),
+        None,
+        Some(r#"{"releaseNotes":"Secret notes"}"#),
+    )
+    .await?;
+    let (_, _, train) = send(
+        &app,
+        "acme",
+        "PUT",
+        &format!("/projects/{project}/trains/Secret-Train"),
+        None,
+        Some(r#"{"startDate":"2027-01-01","endDate":"2027-03-31"}"#),
+    )
+    .await?;
+    let ids = json!({
+        "projectId": project,
+        "stageId": id_of(&stage)?,
+        "serviceId": service,
+        "serviceVersionId": id_of(&version)?,
+        "trainId": id_of(&train)?,
+        "version": "1.0.0",
+        "name": "Secret-Train",
+    });
+
+    let mounted: BTreeSet<(String, String)> = [
+        builtin_operations(),
+        project_routes(projects()).operations().to_vec(),
+        stage_routes(stages()).operations().to_vec(),
+        service_routes(services()).operations().to_vec(),
+        stage_rule_routes(rules()).operations().to_vec(),
+        version_routes(versions(), events()).operations().to_vec(),
+        stage_event_routes(events()).operations().to_vec(),
+        train_routes(train_api()).operations().to_vec(),
+        schedule_routes(schedule_over(Arc::new(InMemoryProjects::default())))
+            .operations()
+            .to_vec(),
+        staging_routes(board_over(Arc::new(InMemoryProjects::default())))
+            .operations()
+            .to_vec(),
+    ]
+    .into_iter()
+    .flatten()
+    .map(|o| (o.method.to_owned(), o.path))
+    .collect();
+
+    let mut probed = 0;
+    let mut not_mounted = Vec::new();
+    for tool in tracersaurus_api::mcp_contract()["tools"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+    {
+        let name = tool["name"].as_str().ok_or("tool name")?;
+        let (method, path) = tool["rest"]
+            .as_str()
+            .and_then(|r| r.split_once(' '))
+            .ok_or("rest")?;
+        if !mounted.contains(&(method.to_owned(), path.to_owned())) {
+            not_mounted.push(name.to_owned());
+            continue;
+        }
+        let has_path_id = path.contains('{');
+        if !has_path_id && method != "GET" {
+            // Creating something names no foreign id: it makes the caller's own.
+            continue;
+        }
+        let mut arguments = serde_json::Map::new();
+        for required in tool["inputSchema"]["required"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default()
+        {
+            let key = required.as_str().ok_or("required")?;
+            let value = match key {
+                "body" => json!({}),
+                "etag" => json!("\"1\""),
+                "idempotencyKey" => json!("cross-tenant-key-1"),
+                other => ids
+                    .get(other)
+                    .cloned()
+                    .ok_or_else(|| format!("{name}: no fixture value for argument {other}"))?,
+            };
+            arguments.insert(key.to_owned(), value);
+        }
+        let as_other = mcp_call(&app, "other", name, Value::Object(arguments.clone())).await?;
+        assert!(
+            !as_other.to_string().contains("Secret"),
+            "{name} showed acme data to another tenant: {as_other}"
+        );
+        let succeeded = as_other["result"]["structuredContent"]["status"]
+            .as_u64()
+            .is_some_and(|s| s < 300);
+        if has_path_id {
+            assert!(
+                !succeeded,
+                "{name} succeeded for another tenant: {as_other}"
+            );
+        }
+        if method == "GET" && has_path_id {
+            // The probe is meaningful: the owner gets the same call answered.
+            let as_owner = mcp_call(&app, "acme", name, Value::Object(arguments)).await?;
+            assert_eq!(
+                as_owner["result"]["structuredContent"]["status"], 200,
+                "{name}: the owner's call must work, or the probe proves nothing: {as_owner}"
+            );
+        }
+        probed += 1;
+    }
+    assert!(probed >= 20, "only {probed} tools probed");
+    // Not covered here: the tools of operations this harness does not mount.
+    not_mounted.sort();
+    assert_eq!(
+        not_mounted,
+        [
+            "add_dependency",
+            "find_dependents",
+            "find_service_dependents",
+            "get_dependency_graph",
+            "get_package",
+            "get_sbom",
+            "list_dependencies",
+            "list_sboms",
+            "list_tag_keys",
+            "remove_dependency",
+            "search_packages",
+            "update_package_tags",
+            "upload_sbom",
+        ],
+        "the tools without a probe changed: mount the routes of a new tool here, \
+         and shorten this list for a tool that now has one"
+    );
+    Ok(())
+}
+
+async fn mcp_call(
+    app: &Router,
+    token: &str,
+    name: &str,
+    arguments: Value,
+) -> Result<Value, Box<dyn std::error::Error>> {
+    let message = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+        "params": {"name": name, "arguments": arguments}});
+    let response = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/mcp")
+                .header("authorization", format!("Bearer {token}"))
+                .header("content-type", "application/json")
+                .body(Body::from(message.to_string()))?,
+        )
+        .await?;
+    let bytes = response.into_body().collect().await?.to_bytes();
+    Ok(serde_json::from_slice(&bytes).unwrap_or(Value::Null))
 }
