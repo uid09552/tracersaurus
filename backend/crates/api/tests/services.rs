@@ -18,6 +18,7 @@ use tracersaurus_application::{
     auth::{AuthContext, AuthMethod},
     ports::{AuditEvent, AuditLog, FixedClock, Readiness},
     projects::Projects,
+    quotas::{QuotaError, QuotaLimits, QuotaUsage, Quotas, Resource},
     services::Services,
     testing::InMemoryProjects,
 };
@@ -522,6 +523,55 @@ async fn req_svc_003_services_are_listed_filtered_paged_and_archived_ones_hidden
     assert_eq!(
         names(&list(String::new()).await?),
         ["order-history", "orders"]
+    );
+    Ok(())
+}
+
+struct Used(u64);
+
+impl QuotaUsage for Used {
+    fn used<'a>(
+        &'a self,
+        _: &'a TenantId,
+        _: Resource,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<u64, QuotaError>> + Send + 'a>>
+    {
+        Box::pin(async move { Ok(self.0) })
+    }
+}
+
+/// The tenant limit on services (task T1.15): at the limit the next one is 429
+/// and the problem names the limit; a project is still allowed.
+#[tokio::test]
+async fn a_service_beyond_the_tenant_limit_is_429_and_names_the_limit() -> TestResult {
+    let mut w = world();
+    let quotas = Quotas::new(
+        Arc::new(Used(2)),
+        QuotaLimits {
+            services: 2,
+            ..QuotaLimits::default()
+        },
+    );
+    let store = Arc::new(InMemoryProjects::default());
+    let clock = Arc::new(FixedClock(
+        SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_800_000_000),
+    ));
+    w.projects = Arc::new(Projects::new(store.clone(), clock.clone(), Arc::new(Quiet)));
+    w.services =
+        Arc::new(Services::new(store, clock, Arc::new(Quiet)).with_quotas(Arc::new(quotas)));
+    let id = project(&w, "P").await?;
+    let reply = register(&w, &id, json!({"name": "one too many"})).await?;
+    assert_eq!(reply.status, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(
+        reply.body["type"],
+        "https://tracersaurus.dev/problems/quota-exceeded"
+    );
+    assert!(
+        reply.body["detail"]
+            .as_str()
+            .is_some_and(|d| d.contains("services") && d.contains('2')),
+        "{}",
+        reply.body
     );
     Ok(())
 }
