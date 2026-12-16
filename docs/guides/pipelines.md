@@ -32,6 +32,6 @@ Exit code 0 is done (also for a replay), 1 means the server refused (the HTTP st
 
 The script hands the key to `curl` through a config file, so it is not in the process list, and it never prints it. Do not enable shell tracing (`set -x`) around it and do not echo the variable. If a key leaks, revoke it (`DELETE /me/api-keys/{id}`).
 
-## Later
+## SBOM
 
-Uploading an SBOM for the version (`uploadSbom`) is added when the upload endpoint exists (T7.1).
+Upload the SBOM of the version with `uploadSbom` after step 1; the worker parses it in the background. The script does not do this yet.
