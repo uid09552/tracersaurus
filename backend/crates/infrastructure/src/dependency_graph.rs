@@ -192,9 +192,9 @@ async fn links(
             "SELECT e.service_version_id::text AS ctx, 'pkg'::text AS from_kind, e.parent_package_id::text AS from_id, \
                 'pkg'::text AS to_kind, e.child_package_id::text AS to_id, \
                 {RESOLVED}, {UNRESOLVED} \
-             FROM unnest($1::text[], $2::text[]) AS u(ctx, parent) \
+             FROM unnest($1::text[]::uuid[], $2::text[]::uuid[]) AS u(ctx, parent) \
              JOIN package_edges e ON e.tenant_id = current_tenant_id() \
-               AND e.service_version_id = u.ctx::uuid AND e.parent_package_id = u.parent::uuid \
+               AND e.service_version_id = u.ctx AND e.parent_package_id = u.parent \
              JOIN packages p ON p.tenant_id = e.tenant_id AND p.id = e.child_package_id \
              {RESOLVE} \
              ORDER BY from_id, to_id LIMIT $3"

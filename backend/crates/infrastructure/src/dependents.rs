@@ -187,11 +187,11 @@ async fn step(
     if !packages.is_empty() {
         rows.extend(
             diesel::sql_query(
-                "SELECT 'pkg'::text AS from_kind, u.ctx AS from_ctx, u.id AS from_id, \
+                "SELECT 'pkg'::text AS from_kind, u.ctx::text AS from_ctx, u.id::text AS from_id, \
                     'sv'::text AS to_kind, ''::text AS to_ctx, d.service_version_id::text AS to_id \
-                 FROM unnest($1::text[], $2::text[]) AS u(ctx, id) \
+                 FROM unnest($1::text[]::uuid[], $2::text[]::uuid[]) AS u(ctx, id) \
                  JOIN dependencies d ON d.tenant_id = current_tenant_id() \
-                   AND d.service_version_id = u.ctx::uuid AND d.target_package_id = u.id::uuid",
+                   AND d.service_version_id = u.ctx AND d.target_package_id = u.id",
             )
             .bind::<Array<Text>, _>(&ctxs)
             .bind::<Array<Text>, _>(&packages)
@@ -200,11 +200,11 @@ async fn step(
         );
         rows.extend(
             diesel::sql_query(
-                "SELECT 'pkg'::text AS from_kind, u.ctx AS from_ctx, u.id AS from_id, \
-                    'pkg'::text AS to_kind, u.ctx AS to_ctx, e.parent_package_id::text AS to_id \
-                 FROM unnest($1::text[], $2::text[]) AS u(ctx, id) \
+                "SELECT 'pkg'::text AS from_kind, u.ctx::text AS from_ctx, u.id::text AS from_id, \
+                    'pkg'::text AS to_kind, u.ctx::text AS to_ctx, e.parent_package_id::text AS to_id \
+                 FROM unnest($1::text[]::uuid[], $2::text[]::uuid[]) AS u(ctx, id) \
                  JOIN package_edges e ON e.tenant_id = current_tenant_id() \
-                   AND e.service_version_id = u.ctx::uuid AND e.child_package_id = u.id::uuid",
+                   AND e.service_version_id = u.ctx AND e.child_package_id = u.id",
             )
             .bind::<Array<Text>, _>(&ctxs)
             .bind::<Array<Text>, _>(&packages)
