@@ -2,7 +2,7 @@
 
 What Tracersaurus is made of and how the parts fit. The rules for changing it are in [docs/guardrails/](docs/guardrails/README.md). Decisions and their reasons are in [docs/decisions/](docs/decisions/README.md). Feature designs are in [docs/designs/](docs/designs/). Product scope is in [README.md](README.md) and [concepts_brief.md](concepts_brief.md).
 
-**Status:** mostly planned. Built so far: a `tracersaurus serve` command with `/healthz` (`backend/apps/service`, `backend/crates/api`), the `domain`, `application` and `infrastructure` crates with a dependency-direction check (`backend/scripts/check-layers.sh`, run by `make verify`), and an Angular shell (`frontend/`). Everything else below is the target design and is marked as such by the task list in [tasks.md](tasks.md).
+**Status:** implemented (many requirements and ADRs still await approval, see [docs/decisions/README.md](docs/decisions/README.md)): REST and MCP API, worker, tenants CLI, migrations, row-level security, the Angular UI, Docker, Compose, Helm and the gateway. Open items are tracked in [tasks.md](tasks.md). Sections that describe a target say so.
 
 ## 1. Overview
 
@@ -26,7 +26,7 @@ What Tracersaurus is made of and how the parts fit. The rules for changing it ar
 
 ```text
 backend/   Cargo workspace. Builds, tests and ships on its own.
-           crates/{domain,application,infrastructure,api,mcp}/   apps/{service,worker}/   migrations/
+           crates/{domain,application,infrastructure,api}/   apps/service/   migrations/
 frontend/  Angular app with Siemens iX. Builds, tests and ships on its own.
 api/       openapi.yaml (the REST contract), mcp-tools.json (the MCP tool contract)
 deploy/    helm/, apisix/, compose/
@@ -38,7 +38,7 @@ docs/      decisions/ designs/ guardrails/ requirements/ guides/        tests/go
 ## 3. Backend layers
 
 ```text
- REST (api)   MCP (mcp)   CLI        adapters: translate input and output only
+ REST (api)   MCP (api)   CLI        adapters: translate input and output only
         \         |        /
          Application                 use cases and ports; authentication, role check, tenant wrapper
               |
@@ -65,7 +65,7 @@ Existing choices win unless an ADR changes them. One library per concern.
 | IDs, time | `uuid`, `time` | UTC only. |
 | OpenAPI | `utoipa`, checked against `api/openapi.yaml` | |
 | SBOM, package URLs | A maintained CycloneDX and SPDX crate (ADR), `packageurl` | Verify version support first. |
-| MCP | A Rust MCP SDK such as `rmcp` (ADR) | Own crate, `/mcp`. |
+| MCP | Own JSON-RPC adapter, no SDK ([ADR 0009](docs/decisions/0009-mcp-adapter.md)) | `POST /mcp` in the `api` crate. |
 | JWT | `jsonwebtoken` or equivalent (ADR) | Asymmetric algorithms only. |
 | Tests | Built-in harness, `cucumber` for BDD (ADR), Playwright for UI | |
 | Dependency policy | `cargo-deny` | |
@@ -86,7 +86,7 @@ Existing choices win unless an ADR changes them. One library per concern.
 ## 6. Runtime and deployment
 
 * **Gateway:** Apache APISIX terminates TLS, routes `/` to the UI and `/api` and `/mcp` to the backend, rate limits, sets security headers, and pre-validates JWTs. The backend validates again and never trusts identity headers from the gateway. Requests with an `X-API-Key` header pass through to the backend, which validates the key.
-* **Worker:** SBOM parsing and work-item refresh run in the `worker` binary from a Postgres job queue (`FOR UPDATE SKIP LOCKED`), never in API pods.
+* **Worker:** SBOM parsing runs in the `worker` command of the same binary from a Postgres job queue (`FOR UPDATE SKIP LOCKED`), never in API pods.
 * **Containers and Helm:** minimal non-root images with pinned digests, read-only root filesystem, network policy allowing the backend only from the gateway, migrations as a pre-upgrade job, Kubernetes Secrets for credentials. `--dev-mode` is never present.
 * **Local:** `make dev` for the fast loop; `make stack-up` for the full containerized stack with Keycloak.
 
@@ -94,10 +94,5 @@ Existing choices win unless an ADR changes them. One library per concern.
 
 | Topic | Status | Where |
 | --- | --- | --- |
-| Domain model: the service version is the release unit | Accepted | [ADR 0001](docs/decisions/0001-domain-model.md) |
-| Tenant isolation, authentication, graph, SBOM parsing, job queue, API keys, dev mode, MCP | Proposed | ADRs [0002](docs/decisions/0002-tenant-isolation.md) to [0009](docs/decisions/0009-mcp-adapter.md) |
-| GraphQL facade | Proposed: not for v1 | [ADR 0010](docs/decisions/0010-graphql-facade.md) |
-| Persistence library | Proposed: keep Diesel | [ADR 0011](docs/decisions/0011-persistence-library.md) |
-| Search, gateway, test tooling | Proposed | ADRs [0012](docs/decisions/0012-search-indexes.md) to [0014](docs/decisions/0014-test-first-tooling.md) |
-| Tenant provisioning: operator CLI | Proposed | [ADR 0015](docs/decisions/0015-tenant-provisioning.md) |
-| Roles, API keys, dev mode, MCP | Draft design | [docs/designs/auth-rbac-mcp.md](docs/designs/auth-rbac-mcp.md) |
+| All decisions and their status | See the index | [docs/decisions/README.md](docs/decisions/README.md) |
+| Roles, API keys, dev mode, MCP | Design | [docs/designs/auth-rbac-mcp.md](docs/designs/auth-rbac-mcp.md) |
