@@ -17,6 +17,6 @@ The build fails when
 * a checked operation has no route;
 * a route is not in the spec.
 
-So a new operation cannot be added to the spec or the router without deciding how its tenant isolation is tested. The same fixture list is to be extended to the MCP tools in `api/mcp-tools.json` (T8b.8).
+So a new operation cannot be added to the spec or the router without deciding how its tenant isolation is tested. The test `mcp_tools_never_reach_another_tenants_data` does the same for the MCP tools in `api/mcp-tools.json` (T8b.8): each tool whose route is mounted in the harness is called as a second tenant with the first tenant's real ids and must neither succeed nor show its data. The tools of packages, SBOMs and dependencies are not mounted there and are listed in the test, so a new tool without a probe fails the build.
 
 The test reads the YAML spec with `serde_norway`, a dev-dependency of the `api` crate only.
