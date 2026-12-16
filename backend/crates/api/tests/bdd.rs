@@ -11,21 +11,27 @@ use serde_json::{Value, json};
 use tower::ServiceExt;
 use tracersaurus_api::{
     Authentication, Limits, Metrics, project_routes, router_observed, service_routes, stage_routes,
-    stage_rule_routes, v1,
+    stage_rule_routes, v1, version_routes,
 };
 use tracersaurus_application::{
     auth::{AuthContext, AuthMethod},
     ports::{AuditEvent, AuditLog, FixedClock, Readiness},
     projects::Projects,
     services::Services,
+    stage_events::StageEvents,
     stage_rules::StageRules,
     stages::Stages,
     testing::InMemoryProjects,
+    versions::Versions,
 };
 use tracersaurus_domain::{Role, TenantId, TenantName};
 
-const FEATURES: &[&str] = &["../../../docs/requirements/features/services.feature"];
+const FEATURES: &[&str] = &[
+    "../../../docs/requirements/features/services.feature",
+    "../../../docs/requirements/features/projects.feature",
+];
 const ACME: &str = "0b6f6a3e-1f6e-4c8b-9a7e-0f4b8c1d2e3f";
+const GLOBEX: &str = "7c1d2e3f-4a5b-4c6d-8e7f-1a2b3c4d5e6f";
 
 struct Ready;
 
@@ -48,13 +54,20 @@ struct Scenario {
     services: Arc<Services>,
     stages: Arc<Stages>,
     rules: Arc<StageRules>,
+    versions: Arc<Versions>,
+    events: Arc<StageEvents>,
     role: Role,
+    tenant: &'static str,
+    /// The project the last scenario step created or read.
+    last_project: String,
     /// Project name to ID.
     project_ids: HashMap<String, String>,
     /// (project name, stage name) to stage ID.
     stage_ids: HashMap<(String, String), String>,
     /// Service name to (project name, service ID); a scenario never reuses a name across projects.
     service_ids: HashMap<String, String>,
+    /// "service version" to service-version ID.
+    version_ids: HashMap<String, String>,
     status: u16,
     body: Value,
 }
@@ -77,12 +90,17 @@ impl Scenario {
         Self {
             projects: Arc::new(Projects::new(store.clone(), clock.clone(), Arc::new(Quiet))),
             services: Arc::new(Services::new(store.clone(), clock.clone(), Arc::new(Quiet))),
-            stages: Arc::new(Stages::new(store.clone(), clock, Arc::new(Quiet))),
-            rules: Arc::new(StageRules::new(store, Arc::new(Quiet))),
+            stages: Arc::new(Stages::new(store.clone(), clock.clone(), Arc::new(Quiet))),
+            rules: Arc::new(StageRules::new(store.clone(), Arc::new(Quiet))),
+            versions: Arc::new(Versions::new(store.clone(), clock.clone(), Arc::new(Quiet))),
+            events: Arc::new(StageEvents::new(store, clock, Arc::new(Quiet))),
             role: Role::User,
+            tenant: "acme",
+            last_project: String::new(),
             project_ids: HashMap::new(),
             stage_ids: HashMap::new(),
             service_ids: HashMap::new(),
+            version_ids: HashMap::new(),
             status: 0,
             body: Value::Null,
         }
@@ -91,8 +109,13 @@ impl Scenario {
     fn app(&self) -> Router {
         let context = AuthContext {
             method: AuthMethod::Dev,
-            tenant_id: TenantId::new(ACME).unwrap_or_else(|e| unreachable!("{e}")),
-            tenant: TenantName::new("acme").unwrap_or_else(|e| unreachable!("{e}")),
+            tenant_id: TenantId::new(if self.tenant == "globex" {
+                GLOBEX
+            } else {
+                ACME
+            })
+            .unwrap_or_else(|e| unreachable!("{e}")),
+            tenant: TenantName::new(self.tenant).unwrap_or_else(|e| unreachable!("{e}")),
             user_id: "user-1".to_owned(),
             subject: "sub".to_owned(),
             display_name: "Release Manager".to_owned(),
@@ -107,7 +130,8 @@ impl Scenario {
                 project_routes(self.projects.clone())
                     .merge(service_routes(self.services.clone()))
                     .merge(stage_routes(self.stages.clone()))
-                    .merge(stage_rule_routes(self.rules.clone())),
+                    .merge(stage_rule_routes(self.rules.clone()))
+                    .merge(version_routes(self.versions.clone(), self.events.clone())),
             ),
             Arc::new(Metrics::new()),
         )
@@ -208,8 +232,9 @@ fn quoted(text: &str) -> Vec<String> {
         .collect()
 }
 
-#[given(regex = r#"^I am a "(user|viewer)" of tenant "acme"$"#)]
-fn set_role(world: &mut Scenario, role: String) {
+#[given(regex = r#"^I am a "(user|viewer)" of tenant "(acme|globex)"$"#)]
+fn set_role(world: &mut Scenario, role: String, tenant: String) {
+    world.tenant = if tenant == "globex" { "globex" } else { "acme" };
     world.role = if role == "user" {
         Role::User
     } else {
@@ -443,12 +468,294 @@ async fn rules_are(world: &mut Scenario, text: String) {
     }
 }
 
+// ---- projects.feature ----
+
+#[given(regex = r#"^the tenants "acme" and "globex" exist$"#)]
+fn tenants_exist(_world: &mut Scenario) {}
+
+impl Scenario {
+    async fn create_project(&mut self, name: &str, extra: Value) {
+        let mut body = json!({ "name": name });
+        if let (Some(map), Some(more)) = (body.as_object_mut(), extra.as_object()) {
+            map.extend(more.clone());
+        }
+        self.call("POST", "/projects", None, Some(body)).await;
+        if self.status == 201 {
+            let id = self.body["id"].as_str().unwrap_or_default().to_owned();
+            self.last_project.clone_from(&id);
+            self.project_ids.insert(name.to_owned(), id);
+        }
+    }
+
+    async fn stages_of(&mut self, project: &str) -> Vec<Value> {
+        let path = format!("/projects/{}/stages", self.project(project));
+        self.call("GET", &path, None, None).await;
+        self.body["items"].as_array().cloned().unwrap_or_default()
+    }
+
+    fn names(&self) -> Vec<String> {
+        self.body["items"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default()
+            .iter()
+            .map(|i| i["name"].as_str().unwrap_or_default().to_owned())
+            .collect()
+    }
+}
+
+#[given(regex = r#"^the project "([^"]+)" exists(?: in tenant "acme")?$"#)]
+async fn project_exists(world: &mut Scenario, name: String) {
+    world.create_project(&name, json!({})).await;
+    assert_eq!(world.status, 201, "{:?}", world.body);
+}
+
+#[given(regex = r#"^the project "([^"]+)" exists with service "([^"]+)" version "([^"]+)"$"#)]
+async fn project_with_version(
+    world: &mut Scenario,
+    name: String,
+    service: String,
+    version: String,
+) {
+    world.create_project(&name, json!({})).await;
+    world.register(&name, &service, json!({})).await;
+    let path = format!("/services/{}/versions/{version}", world.service(&service));
+    world.call("PUT", &path, None, Some(json!({}))).await;
+    assert_eq!(world.status, 201, "{:?}", world.body);
+    let id = world.body["id"].as_str().unwrap_or_default().to_owned();
+    world.version_ids.insert(format!("{service} {version}"), id);
+}
+
+#[given(regex = r"^the projects (.+)$")]
+async fn projects_with_labels(world: &mut Scenario, text: String) {
+    let parts: Vec<&str> = text.split('"').collect();
+    let mut projects: Vec<(String, Vec<String>)> = Vec::new();
+    for (i, token) in parts.iter().enumerate().skip(1).step_by(2) {
+        let after = parts.get(i + 1).copied().unwrap_or("");
+        if after.trim_start().starts_with("with label") {
+            projects.push(((*token).to_owned(), Vec::new()));
+        } else if let Some(last) = projects.last_mut() {
+            last.1.push((*token).to_owned());
+        }
+    }
+    for (name, labels) in projects {
+        world
+            .create_project(&name, json!({ "labels": labels }))
+            .await;
+        assert_eq!(world.status, 201, "{:?}", world.body);
+    }
+}
+
+#[given(regex = r"^(\d+) projects exist$")]
+async fn many_projects(world: &mut Scenario, count: usize) {
+    for i in 0..count {
+        world
+            .create_project(&format!("project-{i:03}"), json!({}))
+            .await;
+        assert_eq!(world.status, 201, "{:?}", world.body);
+    }
+}
+
+#[when(regex = r#"^I create a project "([^"]+)" with labels (.+)$"#)]
+async fn create_with_labels(world: &mut Scenario, name: String, labels: String) {
+    world
+        .create_project(&name, json!({ "labels": quoted(&labels) }))
+        .await;
+}
+
+#[when(regex = r#"^I create a project "([^"]+)" with stages (.+)$"#)]
+async fn create_with_stages(world: &mut Scenario, name: String, stages: String) {
+    world
+        .create_project(&name, json!({ "stages": quoted(&stages) }))
+        .await;
+}
+
+#[when(regex = r#"^I create a project "([^"]+)" with the label "([^"]+)"$"#)]
+async fn create_with_label(world: &mut Scenario, name: String, label: String) {
+    world
+        .create_project(&name, json!({ "labels": [label] }))
+        .await;
+}
+
+#[when(regex = r#"^I create a project "([^"]+)" with (\d+) (labels|stages)$"#)]
+async fn create_with_many(world: &mut Scenario, name: String, n: usize, field: String) {
+    let items: Vec<String> = (0..n).map(|i| format!("x{i}")).collect();
+    world.create_project(&name, json!({ field: items })).await;
+}
+
+#[when(regex = r#"^I create a project "([^"]+)" with an unknown field "([^"]+)"$"#)]
+async fn create_with_unknown_field(world: &mut Scenario, name: String, field: String) {
+    world.create_project(&name, json!({ field: "x" })).await;
+}
+
+#[when(regex = r#"^I create a project "([^"]+)"$"#)]
+async fn create_plain(world: &mut Scenario, name: String) {
+    world.create_project(&name, json!({})).await;
+}
+
+#[when(regex = r#"^a "(user|viewer)" of tenant "(acme|globex)" creates a project "([^"]+)"$"#)]
+async fn other_tenant_creates(world: &mut Scenario, role: String, tenant: String, name: String) {
+    let (before_role, before_tenant) = (world.role, world.tenant);
+    set_role(world, role, tenant);
+    world.create_project(&name, json!({})).await;
+    world.role = before_role;
+    world.tenant = before_tenant;
+}
+
+#[when(regex = r#"^I archive the project "([^"]+)"$"#)]
+async fn archive_project(world: &mut Scenario, name: String) {
+    let path = format!("/projects/{}", world.project(&name));
+    let etag = world.call("GET", &path, None, None).await;
+    world
+        .call(
+            "PATCH",
+            &path,
+            etag.as_deref(),
+            Some(json!({ "archived": true })),
+        )
+        .await;
+}
+
+#[when(regex = r#"^I rename the project "([^"]+)" to "([^"]+)"$"#)]
+async fn rename_project(world: &mut Scenario, name: String, to: String) {
+    let path = format!("/projects/{}", world.project(&name));
+    let etag = world.call("GET", &path, None, None).await;
+    world
+        .call("PATCH", &path, etag.as_deref(), Some(json!({ "name": to })))
+        .await;
+}
+
+#[when(regex = r"^I list projects with (.+)$")]
+async fn list_projects(world: &mut Scenario, query: String) {
+    let cursor = world.body["nextCursor"].as_str().map(str::to_owned);
+    let path = if let Some(limit) = query.strip_prefix("limit ") {
+        format!("/projects?limit={limit}")
+    } else if query == "that cursor" {
+        format!("/projects?limit=50&cursor={}", cursor.unwrap_or_default())
+    } else {
+        let parts: Vec<&str> = query.split('"').collect();
+        let mut pairs: Vec<String> = Vec::new();
+        let mut key = "q";
+        for (i, value) in parts.iter().enumerate().skip(1).step_by(2) {
+            let word = parts[i - 1].split_whitespace().last().unwrap_or("");
+            key = match word {
+                "q" => "q",
+                "name" => "name",
+                "label" | "labels" => "label",
+                _ => key,
+            };
+            pairs.push(format!("{key}={value}"));
+        }
+        format!("/projects?{}", pairs.join("&"))
+    };
+    world.call("GET", &path, None, None).await;
+}
+
+#[then(regex = r#"^the project "([^"]+)" has stages (.+) in that order$"#)]
+async fn project_has_stages(world: &mut Scenario, project: String, stages: String) {
+    let found: Vec<String> = world
+        .stages_of(&project)
+        .await
+        .iter()
+        .map(|s| s["name"].as_str().unwrap_or_default().to_owned())
+        .collect();
+    assert_eq!(found, quoted(&stages));
+    world.last_project = project;
+}
+
+#[then(regex = r#"^"([^"]+)" is the release-of-record stage$"#)]
+async fn is_release_of_record(world: &mut Scenario, stage: String) {
+    let project = world.last_project.clone();
+    let record: Vec<String> = world
+        .stages_of(&project)
+        .await
+        .iter()
+        .filter(|s| s["releaseOfRecord"] == true)
+        .map(|s| s["name"].as_str().unwrap_or_default().to_owned())
+        .collect();
+    assert_eq!(record, [stage]);
+}
+
+#[then(regex = r#"^the problem lists the field "([^"]+)" in errors$"#)]
+fn problem_lists(world: &mut Scenario, field: String) {
+    let pointers: Vec<String> = world.body["errors"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|e| e["pointer"].as_str().map(str::to_owned))
+        .collect();
+    assert!(
+        pointers
+            .iter()
+            .any(|p| p.trim_start_matches('/').starts_with(&field)),
+        "{field} in {pointers:?}"
+    );
+}
+
+#[then(regex = r#"^listing projects does not show "([^"]+)"$"#)]
+async fn listing_hides(world: &mut Scenario, name: String) {
+    world.call("GET", "/projects", None, None).await;
+    assert!(!world.names().contains(&name), "{:?}", world.body);
+}
+
+#[then(regex = r#"^getting the project "([^"]+)" by its ID shows it as archived$"#)]
+async fn shows_archived(world: &mut Scenario, name: String) {
+    let path = format!("/projects/{}", world.project(&name));
+    world.call("GET", &path, None, None).await;
+    assert_eq!(world.status, 200, "{:?}", world.body);
+    assert_eq!(world.body["archived"], true);
+}
+
+#[then(regex = r#"^the service version "([^ "]+) ([^"]+)" can still be read$"#)]
+async fn version_readable(world: &mut Scenario, service: String, version: String) {
+    let path = format!(
+        "/service-versions/{}",
+        world.version_ids[&format!("{service} {version}")]
+    );
+    world.call("GET", &path, None, None).await;
+    assert_eq!(world.status, 200, "{:?}", world.body);
+}
+
+#[then(regex = r#"^the project is still named "([^"]+)"$"#)]
+async fn still_named(world: &mut Scenario, name: String) {
+    let path = format!("/projects/{}", world.project(&name));
+    world.call("GET", &path, None, None).await;
+    assert_eq!(world.body["name"], name.as_str());
+}
+
+#[then(regex = r"^I see the projects (.+) in that order$")]
+fn sees_projects(world: &mut Scenario, list: String) {
+    assert_eq!(world.status, 200, "{:?}", world.body);
+    let expected = if list == "none" {
+        Vec::new()
+    } else {
+        quoted(&list)
+    };
+    assert_eq!(world.names(), expected);
+}
+
+#[then(regex = r"^I see (\d+) projects and a nextCursor$")]
+fn sees_page_with_cursor(world: &mut Scenario, count: usize) {
+    assert_eq!(world.names().len(), count);
+    assert!(world.body["nextCursor"].is_string());
+}
+
+#[then(regex = r"^I see the remaining (\d+) projects and no nextCursor$")]
+fn sees_last_page(world: &mut Scenario, count: usize) {
+    assert_eq!(world.names().len(), count);
+    assert!(world.body.get("nextCursor").is_none());
+}
+
 #[tokio::main]
 async fn main() {
     for feature in FEATURES {
+        // `@ui` scenarios run in Playwright, not here.
         Scenario::cucumber()
             .fail_on_skipped()
-            .run_and_exit(*feature)
+            .filter_run(*feature, |_, _, scenario| {
+                !scenario.tags.iter().any(|t| t == "ui")
+            })
             .await;
     }
 }
