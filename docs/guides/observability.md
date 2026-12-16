@@ -19,6 +19,7 @@ Set `metrics_bind` (for example `127.0.0.1:9090`) to start a separate listener t
 | Metric | Type | Labels |
 | --- | --- | --- |
 | `http_requests_total` | counter | `method`, `route`, `status` (rate and errors) |
+| `mcp_tool_calls_total` | counter | `tool`, `outcome` (`ok`, `tool_error`, `denied`, `invalid`); only known tool names are labels |
 | `http_request_duration_seconds` | histogram | `method`, `route` (duration) |
 | `db_pool_connections`, `db_pool_in_use`, `db_pool_max` | gauge | none |
 | `db_pool_saturation` | gauge | none; share of the pool in use, 1 means requests wait for a connection |

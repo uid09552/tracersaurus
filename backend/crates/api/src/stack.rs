@@ -248,6 +248,9 @@ pub async fn observe(
     let elapsed = started.elapsed();
     let status = response.status().as_u16();
     metrics.record(&method, &route, status, elapsed);
+    if let Some(call) = response.extensions().get::<crate::metrics::McpCall>() {
+        metrics.record_tool(*call);
+    }
     let identity = response.extensions().get::<Identity>();
     let tenant_id = identity.map(|identity| identity.tenant_id.as_str());
     let user = identity.map(|identity| identity.user.as_str());

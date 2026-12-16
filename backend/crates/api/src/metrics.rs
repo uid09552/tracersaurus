@@ -43,6 +43,16 @@ struct Histogram {
 struct Recorded {
     requests: BTreeMap<(String, String, u16), u64>,
     durations: BTreeMap<(String, String), Histogram>,
+    tools: BTreeMap<(&'static str, &'static str), u64>,
+}
+
+/// Which tool a request to `/mcp` called and how it ended. The MCP handler puts
+/// it in the response extensions; [`crate::stack::observe`] counts it. Both
+/// values come from fixed tables, never from the request.
+#[derive(Debug, Clone, Copy)]
+pub struct McpCall {
+    pub tool: &'static str,
+    pub outcome: &'static str,
 }
 
 struct Gauge {
@@ -107,6 +117,12 @@ impl Metrics {
         histogram.sum += seconds;
     }
 
+    /// Counts one MCP tool call.
+    pub fn record_tool(&self, call: McpCall) {
+        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        *state.tools.entry((call.tool, call.outcome)).or_insert(0) += 1;
+    }
+
     /// Adds a gauge that is read on every scrape.
     pub fn add_gauge(
         &self,
@@ -136,6 +152,14 @@ impl Metrics {
                 let _ = writeln!(
                     out,
                     "http_requests_total{{method=\"{method}\",route=\"{route}\",status=\"{status}\"}} {count}"
+                );
+            }
+            out.push_str("# HELP mcp_tool_calls_total MCP tool calls by tool and outcome.\n");
+            out.push_str("# TYPE mcp_tool_calls_total counter\n");
+            for ((tool, outcome), count) in &state.tools {
+                let _ = writeln!(
+                    out,
+                    "mcp_tool_calls_total{{tool=\"{tool}\",outcome=\"{outcome}\"}} {count}"
                 );
             }
             out.push_str("# HELP http_request_duration_seconds Time to answer a request.\n");
