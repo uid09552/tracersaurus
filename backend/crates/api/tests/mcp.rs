@@ -176,6 +176,10 @@ impl PackageRepository for PackageRows {
 }
 
 fn app(rows: Arc<Rows>, role: Role) -> Router {
+    app_observed(rows, role, Arc::new(Metrics::new()))
+}
+
+fn app_observed(rows: Arc<Rows>, role: Role, metrics: Arc<Metrics>) -> Router {
     let context = AuthContext {
         method: AuthMethod::Dev,
         tenant_id: TenantId::new(ACME).unwrap_or_else(|e| unreachable!("{e}")),
@@ -201,7 +205,7 @@ fn app(rows: Arc<Rows>, role: Role) -> Router {
             Authentication::Dev(Box::new(context)),
             dependency_routes(Arc::new(dependencies)),
         ),
-        Arc::new(Metrics::new()),
+        metrics,
     )
 }
 
@@ -510,5 +514,43 @@ async fn every_tool_call_is_logged_without_secrets() -> TestResult {
         !text.contains("secret-name"),
         "arguments must not be logged"
     );
+    Ok(())
+}
+
+/// Calls are counted per tool and outcome (task T8b.7). The labels come from
+/// the fixed tool table, so a client cannot create new ones, and no argument
+/// or identity appears in them.
+#[tokio::test]
+async fn tool_calls_are_counted_per_tool_and_outcome() -> TestResult {
+    let metrics = Arc::new(Metrics::new());
+    let rows = Arc::new(Rows::default());
+    for _ in 0..2 {
+        rpc(
+            app_observed(rows.clone(), Role::Viewer, metrics.clone()),
+            call("get_me", json!({})),
+        )
+        .await?;
+    }
+    rpc(
+        app_observed(rows.clone(), Role::Viewer, metrics.clone()),
+        call("create_project", json!({"body": {"name": "secret-name"}})),
+    )
+    .await?;
+    rpc(
+        app_observed(rows, Role::Viewer, metrics.clone()),
+        call("no_such_tool", json!({})),
+    )
+    .await?;
+    let text = metrics.render();
+    assert!(
+        text.contains("mcp_tool_calls_total{tool=\"get_me\",outcome=\"ok\"} 2"),
+        "{text}"
+    );
+    assert!(
+        text.contains("mcp_tool_calls_total{tool=\"create_project\",outcome=\"denied\"} 1"),
+        "{text}"
+    );
+    assert!(!text.contains("no_such_tool"), "unknown names are no label");
+    assert!(!text.contains("secret-name"));
     Ok(())
 }

@@ -21,6 +21,8 @@ use axum::{
 use serde_json::{Map, Value, json};
 use tower::ServiceExt;
 use tracersaurus_application::auth::AuthContext;
+
+use crate::metrics::McpCall;
 use tracersaurus_domain::Role;
 
 /// The MCP protocol versions this server speaks, newest first.
@@ -817,7 +819,14 @@ async fn handle(
                 .collect();
             rpc_result(&id, json!({"tools": list}))
         }
-        "tools/call" => call(&rest, &context, &id, params).await,
+        "tools/call" => {
+            let (answer, counted) = call(&rest, &context, &id, params).await;
+            let mut response = json_response(StatusCode::OK, &answer);
+            if let Some(counted) = counted {
+                response.extensions_mut().insert(counted);
+            }
+            return response;
+        }
         _ => rpc_error(&id, -32601, "method not found", None),
     };
     json_response(StatusCode::OK, &answer)
@@ -828,32 +837,47 @@ async fn call(
     context: &AuthContext,
     id: &Value,
     params: Option<&Map<String, Value>>,
-) -> Value {
+) -> (Value, Option<McpCall>) {
     let Some(name) = params.and_then(|p| p.get("name")).and_then(Value::as_str) else {
-        return rpc_error(id, -32602, "name is required", None);
+        return (rpc_error(id, -32602, "name is required", None), None);
     };
     let all = tools();
     let Some(tool) = all.iter().find(|t| t.name == name) else {
-        return rpc_error(id, -32602, "unknown tool", None);
+        return (rpc_error(id, -32602, "unknown tool", None), None);
     };
     if !visible(tool, context.role) {
         record(context, tool.name, "denied", 0);
-        return rpc_error(
-            id,
-            -32003,
-            "forbidden",
-            Some(json!({"status": 403, "title": "Forbidden"})),
+        return (
+            rpc_error(
+                id,
+                -32003,
+                "forbidden",
+                Some(json!({"status": 403, "title": "Forbidden"})),
+            ),
+            Some(McpCall {
+                tool: tool.name,
+                outcome: "denied",
+            }),
         );
     }
     let empty = Map::new();
+    let invalid = |message: &str| {
+        (
+            rpc_error(id, -32602, message, None),
+            Some(McpCall {
+                tool: tool.name,
+                outcome: "invalid",
+            }),
+        )
+    };
     let arguments = match params.and_then(|p| p.get("arguments")) {
         None | Some(Value::Null) => &empty,
         Some(Value::Object(map)) => map,
-        Some(_) => return rpc_error(id, -32602, "arguments must be an object", None),
+        Some(_) => return invalid("arguments must be an object"),
     };
     let request = match request_for(tool, arguments, context) {
         Ok(request) => request,
-        Err(message) => return rpc_error(id, -32602, &message, None),
+        Err(message) => return invalid(&message),
     };
     match rest.clone().oneshot(request).await {
         Ok(response) => {
@@ -864,7 +888,13 @@ async fn call(
                 "ok"
             };
             record(context, tool.name, outcome, result.to_string().len());
-            rpc_result(id, result)
+            (
+                rpc_result(id, result),
+                Some(McpCall {
+                    tool: tool.name,
+                    outcome,
+                }),
+            )
         }
         Err(never) => match never {},
     }
