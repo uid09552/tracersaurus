@@ -7,7 +7,9 @@ import {
   PackageInfo,
   providePackagesApi,
 } from '../../api/packages-api';
+import { SessionService } from '../../auth/session.service';
 import { ErrorState } from '../../states/error-state';
+import { checkTag } from '../settings/settings.logic';
 import { stateLabel } from '../versions/versions.logic';
 
 /**
@@ -96,6 +98,48 @@ import { stateLabel } from '../versions/versions.logic';
               <li>{{ t }}</li>
             }
           </ul>
+        }
+        @if (session.canWrite()) {
+          <section aria-labelledby="edit-tags-heading" data-testid="tag-editor">
+            <h3 id="edit-tags-heading" class="ix-text-h3">Edit tags</h3>
+            <ul class="list">
+              @for (t of draftEntries(); track t[0]) {
+                <li class="row" data-testid="tag-row">
+                  <span
+                    ><strong>{{ t[0] }}</strong> = {{ t[1] }}</span
+                  >
+                  <ix-button variant="secondary" data-testid="remove-tag" (click)="removeTag(t[0])"
+                    >Remove</ix-button
+                  >
+                </li>
+              }
+            </ul>
+            <div class="filters">
+              <ix-input
+                data-testid="tag-key-input"
+                label="Key"
+                placeholder="license-file"
+                [value]="tagKey"
+                (valueChange)="tagKey = $event.detail"
+              ></ix-input>
+              <ix-input
+                data-testid="tag-value-input"
+                label="Value"
+                [value]="tagValue"
+                (valueChange)="tagValue = $event.detail"
+              ></ix-input>
+              <ix-button data-testid="add-tag" (click)="addTag()">Add tag</ix-button>
+            </div>
+            @if (tagMessage()) {
+              <p role="alert" data-testid="error-tag">{{ tagMessage() }}</p>
+            }
+            <ix-button data-testid="save-tags" [disabled]="!tagsChanged()" (click)="saveTags()"
+              >Save tags</ix-button
+            >
+            @if (saveMessage()) {
+              <p role="alert" data-testid="error-tags">{{ saveMessage() }}</p>
+            }
+          </section>
         }
 
         <h3 class="ix-text-h3">Service versions that contain it</h3>
@@ -195,6 +239,15 @@ import { stateLabel } from '../versions/versions.logic';
       padding: 0;
       list-style: none;
     }
+    .list {
+      padding: 0;
+      list-style: none;
+    }
+    .row {
+      display: flex;
+      align-items: center;
+      gap: var(--theme-space-3, 0.75rem);
+    }
     .soft {
       color: var(--si-sys-color-text-weak);
     }
@@ -211,6 +264,13 @@ export class PackageSearch implements OnInit {
   private readonly api = inject(PACKAGES_API);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
+  protected readonly session = inject(SessionService);
+  private etag = '';
+  protected tagKey = '';
+  protected tagValue = '';
+  protected readonly draft = signal<Record<string, string>>({});
+  protected readonly tagMessage = signal('');
+  protected readonly saveMessage = signal('');
 
   protected readonly q = signal('');
   protected readonly results = signal<PackageInfo[]>([]);
@@ -315,7 +375,8 @@ export class PackageSearch implements OnInit {
 
   private async select(id: string): Promise<void> {
     try {
-      this.selected.set(await this.api.get(id));
+      const found = await this.api.get(id);
+      this.adopt(found.package, found.etag);
       this.error.set(null);
     } catch (e) {
       this.selected.set(null);
@@ -323,6 +384,56 @@ export class PackageSearch implements OnInit {
       return;
     }
     await this.loadDependents(id);
+  }
+
+  private adopt(p: PackageInfo, etag: string): void {
+    this.selected.set(p);
+    this.etag = etag;
+    this.draft.set({ ...(p.tags ?? {}) });
+    this.tagMessage.set('');
+    this.saveMessage.set('');
+  }
+
+  protected draftEntries(): [string, string][] {
+    return Object.entries(this.draft()).sort(([a], [b]) => a.localeCompare(b));
+  }
+
+  protected tagsChanged(): boolean {
+    const saved = this.selected()?.tags ?? {};
+    const now = this.draft();
+    const keys = Object.keys(now);
+    return keys.length !== Object.keys(saved).length || keys.some((k) => saved[k] !== now[k]);
+  }
+
+  protected addTag(): void {
+    const key = this.tagKey.trim();
+    const message = checkTag(key, this.tagValue, this.draft());
+    this.tagMessage.set(message ?? '');
+    if (message) return;
+    this.draft.update((t) => ({ ...t, [key]: this.tagValue }));
+    this.tagKey = '';
+    this.tagValue = '';
+  }
+
+  protected removeTag(key: string): void {
+    this.draft.update((t) => Object.fromEntries(Object.entries(t).filter(([k]) => k !== key)));
+  }
+
+  protected async saveTags(): Promise<void> {
+    const id = this.selected()?.id;
+    if (!id) return;
+    this.saveMessage.set('');
+    try {
+      const saved = await this.api.updateTags(id, this.etag, this.draft());
+      this.adopt(saved.package, saved.etag);
+    } catch (e) {
+      const error = e instanceof ApiError ? e : new ApiError(0, 'Request failed');
+      this.saveMessage.set(
+        error.status === 412
+          ? 'The package changed since you opened it. Open it again and repeat the edit.'
+          : error.title,
+      );
+    }
   }
 
   private async loadDependents(id: string): Promise<void> {

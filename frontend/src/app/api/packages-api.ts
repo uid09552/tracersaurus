@@ -12,7 +12,14 @@ export type DependentInfo = DependentPage['items'][number];
 export interface PackagesApi {
   /** Packages by name, purl or namespace text. */
   search(q: string, cursor?: string): Promise<PackageResult>;
-  get(packageId: string): Promise<PackageInfo>;
+  /** One package with the ETag that a tag update must send back. */
+  get(packageId: string): Promise<{ package: PackageInfo; etag: string }>;
+  /** Replaces the tags of a package (`user` only). */
+  updateTags(
+    packageId: string,
+    etag: string,
+    tags: Record<string, string>,
+  ): Promise<{ package: PackageInfo; etag: string }>;
   /** The service versions that contain the package; `transitive` adds the indirect ones. */
   dependents(packageId: string, transitive: boolean, cursor?: string): Promise<DependentResult>;
 }
@@ -39,7 +46,17 @@ export function createPackagesApi(
         path: { packageId },
       });
       if (result.data === undefined) throw toError(result.error, result.response);
-      return result.data;
+      return { package: result.data, etag: result.response?.headers.get('ETag') ?? '' };
+    },
+    async updateTags(packageId, etag, tags) {
+      const result = await client.patch<{ 200: PackageInfo }>({
+        url: '/packages/{packageId}',
+        path: { packageId },
+        headers: { 'Content-Type': 'application/json', 'If-Match': etag },
+        body: { tags },
+      });
+      if (result.data === undefined) throw toError(result.error, result.response);
+      return { package: result.data, etag: result.response?.headers.get('ETag') ?? '' };
     },
     async dependents(packageId, transitive, cursor) {
       const result = await client.get<{ 200: DependentResult }>({
