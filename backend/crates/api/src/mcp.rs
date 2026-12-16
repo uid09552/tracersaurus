@@ -474,6 +474,73 @@ fn placeholders(path: &str) -> Vec<&str> {
         .collect()
 }
 
+/// The OpenAPI document as JSON, built once: the tool schemas take the
+/// parameter and body schemas from it, so a client sees the same fields as in
+/// the REST contract.
+fn spec() -> &'static Value {
+    static SPEC: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
+    SPEC.get_or_init(|| serde_json::to_value(crate::openapi::document()).unwrap_or(Value::Null))
+}
+
+/// `schema` with every `#/components/schemas/..` reference replaced by the
+/// schema it names. A reference that is already being resolved, or deeper than
+/// the limit, becomes an open object, so recursive types stay finite.
+fn inline(schema: &Value, trail: &mut Vec<String>) -> Value {
+    const DEPTH_MAX: usize = 8;
+    match schema {
+        Value::Object(map) => {
+            if let Some(name) = map
+                .get("$ref")
+                .and_then(Value::as_str)
+                .and_then(|r| r.strip_prefix("#/components/schemas/"))
+            {
+                if trail.len() >= DEPTH_MAX || trail.iter().any(|seen| seen == name) {
+                    return json!({"type": "object"});
+                }
+                let target = &spec()["components"]["schemas"][name];
+                if target.is_null() {
+                    return json!({});
+                }
+                trail.push(name.to_owned());
+                let resolved = inline(target, trail);
+                trail.pop();
+                return resolved;
+            }
+            map.iter()
+                .filter(|(key, _)| !matches!(key.as_str(), "example" | "examples"))
+                .map(|(key, value)| (key.clone(), inline(value, trail)))
+                .collect()
+        }
+        Value::Array(items) => items.iter().map(|item| inline(item, trail)).collect(),
+        other => other.clone(),
+    }
+}
+
+/// The operation of `tool` in the OpenAPI document, if it is documented there.
+fn operation(tool: &Tool) -> &'static Value {
+    &spec()["paths"][tool.path][tool.method.as_str().to_lowercase()]
+}
+
+/// The JSON type of a query parameter. The names repeat across operations
+/// and mean the same everywhere (api-guidelines: `limit`, `cursor`, flags);
+/// the ranges and the rest live in the REST contract and are checked there.
+fn query_schema(name: &str) -> Value {
+    match name {
+        "limit" | "depth" | "maxNodes" => json!({"type": "integer"}),
+        "includeArchived" | "transitive" | "late" => json!({"type": "boolean"}),
+        _ => json!({"type": "string"}),
+    }
+}
+
+/// The JSON body schema of the operation, or the generic object.
+fn body_schema(tool: &Tool) -> Value {
+    let schema = &operation(tool)["requestBody"]["content"]["application/json"]["schema"];
+    if schema.is_null() {
+        return json!({"type": "object", "description": "The request body of the REST operation."});
+    }
+    inline(schema, &mut Vec::new())
+}
+
 fn definition(tool: &Tool) -> Value {
     let mut properties = Map::new();
     let mut required = Vec::new();
@@ -482,14 +549,11 @@ fn definition(tool: &Tool) -> Value {
         required.push(name.to_owned());
     }
     for name in tool.query {
-        properties.insert((*name).to_owned(), json!({}));
+        properties.insert((*name).to_owned(), query_schema(name));
     }
     match tool.body {
         Payload::Json => {
-            properties.insert(
-                "body".to_owned(),
-                json!({"type": "object", "description": "The request body of the REST operation."}),
-            );
+            properties.insert("body".to_owned(), body_schema(tool));
             required.push("body".to_owned());
         }
         Payload::Sbom => {

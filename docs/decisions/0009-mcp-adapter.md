@@ -43,6 +43,8 @@ A1 (streamable HTTP at `/mcp`), amended in two points for v1, to be confirmed in
 
 **T8b.10 decision (accepted with this ADR): write tools take no extra confirmation argument.** An assistant that can be steered by injected text could fill in such an argument as easily as any other. The controls are instead: `viewer` keys for assistants (no write tools at all), `readOnlyHint` and `destructiveHint` annotations so clients ask a person, the `etag` requirement on updates, no delete tools, size caps on returned text, and an audit line per call. A setup that must not write uses a `viewer` key.
 
+**`downloadSbom` has no MCP tool (T8b.1, decided).** An SBOM file can be up to 10 MiB, and a tool result is cut at 4096 characters per string and refused over 1 MiB, so a download tool would return a fragment that looks like the file. An assistant gets what it needs from `get_sbom` (metadata and parse status), `list_dependencies`, `get_dependency_graph`, `search_packages` and `find_dependents`, which are parsed from the SBOM. Anyone who needs the original file downloads it over REST. Rule 11 of AGENTS.md allows a written reason in place of a tool. **The adapter stays in the `api` crate** (see above); a separate crate is not wanted, because the dependency-direction check already keeps it free of Diesel and business rules.
+
 ## Consequences
 
 * **Security.** A01: one role check for REST and MCP; cross-tenant tests over every tool (T8b.8). A05: prompt injection through stored text is mitigated, not solved; teams should give assistants `viewer` keys unless they must write.
