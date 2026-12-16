@@ -186,6 +186,27 @@ export function packageDep(
   };
 }
 
+/**
+ * A package that cross-product resolution (REQ-DEP-007) linked to a service
+ * version (`resolvedServiceVersionId`), or marked `unresolved`.
+ */
+export function resolvedPackageDep(
+  owner: string,
+  target: { id: string; name: string; version: string },
+  resolvedTo: string | undefined,
+  hasChildren: boolean,
+) {
+  const dep = packageDep(owner, target, 'sbom', hasChildren);
+  return {
+    ...dep,
+    target: {
+      ...dep.target,
+      purl: `pkg:generic/acme/${target.name}@${target.version}`,
+      ...(resolvedTo ? { resolvedServiceVersionId: resolvedTo } : { unresolved: true }),
+    },
+  };
+}
+
 export interface DashboardOptions {
   /** Direct dependencies per service version ID (`listDependencies`). Default: none. */
   dependencies?: Record<string, unknown[]>;

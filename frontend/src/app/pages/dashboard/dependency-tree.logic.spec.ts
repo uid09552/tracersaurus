@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { DependencyInfo } from '../../api/dependencies-api';
-import { collapse, insertChildren, nodeFrom, type TreeNode } from './dependency-tree.logic';
+import {
+  collapse,
+  insertChildren,
+  nodeFrom,
+  serviceRefOf,
+  type TreeNode,
+} from './dependency-tree.logic';
 
 /**
  * Fixtures with the fields the tree reads. The generated `Dependency` type
@@ -109,5 +115,69 @@ describe('insertChildren and collapse (REQ-DSH-010)', () => {
       'lodash 4.17.21',
     ]);
     expect(closed[1].expanded).toBe(false);
+  });
+});
+
+describe('cross-product resolution (REQ-DEP-007)', () => {
+  const resolved = asDep({
+    id: 'dep-r',
+    serviceVersionId: 'root',
+    source: 'sbom',
+    hasChildren: true,
+    target: {
+      kind: 'package',
+      packageId: 'pkg-auth',
+      key: 'pkg:generic/acme/auth@2.1.0',
+      purlMissing: false,
+      name: 'auth',
+      version: '2.1.0',
+      resolvedServiceVersionId: 'sv-auth',
+    },
+  });
+  const unresolved = asDep({
+    id: 'dep-u',
+    serviceVersionId: 'root',
+    source: 'sbom',
+    hasChildren: false,
+    target: {
+      kind: 'package',
+      packageId: 'pkg-x',
+      key: 'pkg:generic/acme/auth@9.9.9',
+      purlMissing: false,
+      name: 'auth',
+      version: '9.9.9',
+      unresolved: true,
+    },
+  });
+
+  it('a resolved package is a service node of the resolved version, expandable and marked', () => {
+    const node = nodeFrom(resolved, 'root', ['root'], 1);
+    expect(node).toMatchObject({
+      kind: 'service',
+      refId: 'sv-auth',
+      label: 'auth 2.1.0',
+      resolved: true,
+      expandable: true,
+      path: ['root', 'sv-auth'],
+    });
+  });
+
+  it('a resolved package already on the path is a cycle', () => {
+    const node = nodeFrom(resolved, 'root', ['root', 'sv-auth'], 2);
+    expect(node).toMatchObject({ cycle: true, expandable: false });
+  });
+
+  it('an unresolved package stays a package and is marked', () => {
+    expect(nodeFrom(unresolved, 'root', ['root'], 1)).toMatchObject({
+      kind: 'package',
+      refId: 'pkg-x',
+      unresolved: true,
+      resolved: false,
+    });
+  });
+
+  it('only a resolved package counts as a service version reference', () => {
+    expect(serviceRefOf(resolved)).toEqual({ id: 'sv-auth', name: 'auth', version: '2.1.0' });
+    expect(serviceRefOf(unresolved)).toBeUndefined();
   });
 });

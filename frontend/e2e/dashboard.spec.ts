@@ -14,6 +14,7 @@ import {
   MEMBERS,
   mockDashboard,
   packageDep,
+  resolvedPackageDep,
   serviceDep,
   stageOf,
   versionOf,
@@ -498,6 +499,50 @@ test.describe('dependency tree', () => {
     await expect(again).toHaveAttribute('data-cycle', 'true');
     await expect(again).toContainText('already shown');
     await expect(again.locator('[data-testid="tree-toggle"]')).toHaveCount(0);
+  });
+
+  test('REQ-DEP-007: a package resolved to a service version is a service node that expands into it', async ({
+    page,
+  }) => {
+    await openTree(page, {
+      dependencies: {
+        [V_ORDERS]: [
+          resolvedPackageDep(V_ORDERS, { ...payments, id: 'pkg-payments' }, V_PAYMENTS, true),
+        ],
+        [V_PAYMENTS]: [serviceDep(V_PAYMENTS, iam, 'manual', false)],
+      },
+    });
+    const resolved = node(page, 'payments 3.8.1');
+    await expect(resolved).toHaveAttribute('data-kind', 'service');
+    await expect(resolved.locator('[data-testid="tree-resolved"]')).toBeVisible();
+    await resolved.locator('[data-testid="tree-toggle"]').click();
+    await expect(node(page, 'iam 1.0.0')).toHaveAttribute('data-depth', '2');
+  });
+
+  test('REQ-DEP-007: an unresolved first-party package is marked and stays a package', async ({
+    page,
+  }) => {
+    await openTree(page, {
+      dependencies: {
+        [V_ORDERS]: [resolvedPackageDep(V_ORDERS, { ...iam, id: 'pkg-iam' }, undefined, false)],
+      },
+    });
+    const unresolved = node(page, 'iam 1.0.0');
+    await expect(unresolved).toHaveAttribute('data-kind', 'package');
+    await expect(unresolved.locator('[data-testid="tree-unresolved"]')).toHaveText('unresolved');
+  });
+
+  test('REQ-DEP-007: the service graph links to the resolved service version', async ({ page }) => {
+    await open(page, user, dashboard(TRAIN), {
+      versions,
+      dependencies: {
+        [V_ORDERS]: [
+          resolvedPackageDep(V_ORDERS, { ...payments, id: 'pkg-payments' }, V_PAYMENTS, false),
+        ],
+      },
+    });
+    await row(page, 'orders').locator('[data-testid="row-select"]').click();
+    await expect(byId(page, 'graph')).toHaveAttribute('data-nodes', /payments 3\.8\.1/);
   });
 
   test('REQ-DSH-012: no selection, no dependencies and a failure have their own states', async ({

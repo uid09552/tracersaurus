@@ -46,6 +46,7 @@ export interface TreeRoot {
               [attr.data-label]="n.label"
               [attr.data-depth]="n.depth"
               [attr.data-cycle]="n.cycle"
+              [attr.data-kind]="n.kind"
               [style.--depth]="n.depth"
             >
               @if (n.expandable) {
@@ -64,6 +65,22 @@ export interface TreeRoot {
               <span>{{ n.label }}</span>
               @if (n.origin) {
                 <span class="origin" data-testid="tree-origin">{{ n.origin }}</span>
+              }
+              @if (n.resolved) {
+                <span
+                  class="origin"
+                  data-testid="tree-resolved"
+                  title="A package that is a registered service version"
+                  >service</span
+                >
+              }
+              @if (n.unresolved) {
+                <span
+                  class="origin"
+                  data-testid="tree-unresolved"
+                  title="Looks like one of your services, but matches no single service version"
+                  >unresolved</span
+                >
               }
               @if (n.cycle) {
                 <em>already shown</em>
@@ -177,6 +194,8 @@ export class DependencyTree implements OnChanges {
         expandable: false,
         cycle: false,
         expanded: true,
+        resolved: false,
+        unresolved: false,
       };
       this.nodes.set([top, ...items.map((d) => nodeFrom(d, root.id, [root.id], 1, 'root'))]);
     } catch (error) {
