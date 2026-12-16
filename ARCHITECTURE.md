@@ -2,7 +2,7 @@
 
 What Tracersaurus is made of and how the parts fit. The rules for changing it are in [docs/guardrails/](docs/guardrails/README.md). Decisions and their reasons are in [docs/decisions/](docs/decisions/README.md). Feature designs are in [docs/designs/](docs/designs/). Product scope is in [README.md](README.md) and [concepts_brief.md](concepts_brief.md).
 
-**Status:** built and running: REST and MCP API, worker, tenants CLI, migrations, row-level security, the Angular UI, Docker, Compose, Helm and the gateway. Open items are tracked in [tasks.md](tasks.md). Sections that describe a target say so.
+**Status:** implemented (many requirements and ADRs still await approval, see [docs/decisions/README.md](docs/decisions/README.md)): REST and MCP API, worker, tenants CLI, migrations, row-level security, the Angular UI, Docker, Compose, Helm and the gateway. Open items are tracked in [tasks.md](tasks.md). Sections that describe a target say so.
 
 ## 1. Overview
 
@@ -38,7 +38,7 @@ docs/      decisions/ designs/ guardrails/ requirements/ guides/        tests/go
 ## 3. Backend layers
 
 ```text
- REST (api)   MCP (mcp)   CLI        adapters: translate input and output only
+ REST (api)   MCP (api)   CLI        adapters: translate input and output only
         \         |        /
          Application                 use cases and ports; authentication, role check, tenant wrapper
               |
@@ -86,7 +86,7 @@ Existing choices win unless an ADR changes them. One library per concern.
 ## 6. Runtime and deployment
 
 * **Gateway:** Apache APISIX terminates TLS, routes `/` to the UI and `/api` and `/mcp` to the backend, rate limits, sets security headers, and pre-validates JWTs. The backend validates again and never trusts identity headers from the gateway. Requests with an `X-API-Key` header pass through to the backend, which validates the key.
-* **Worker:** SBOM parsing and work-item refresh run in the `worker` binary from a Postgres job queue (`FOR UPDATE SKIP LOCKED`), never in API pods.
+* **Worker:** SBOM parsing runs in the `worker` command of the same binary from a Postgres job queue (`FOR UPDATE SKIP LOCKED`), never in API pods.
 * **Containers and Helm:** minimal non-root images with pinned digests, read-only root filesystem, network policy allowing the backend only from the gateway, migrations as a pre-upgrade job, Kubernetes Secrets for credentials. `--dev-mode` is never present.
 * **Local:** `make dev` for the fast loop; `make stack-up` for the full containerized stack with Keycloak.
 
