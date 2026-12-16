@@ -10,7 +10,7 @@ Every route under `/api/v1` needs a caller. `/healthz`, `/readyz` and the metric
 
 ## What a token must be
 
-* Sent as `Authorization: Bearer <token>`. `X-API-Key` together with `Authorization` is 400; API keys are not accepted yet (401).
+* Sent as `Authorization: Bearer <token>`. `X-API-Key` together with `Authorization` is 400; API keys go in `X-API-Key` only, a key in `Authorization: Bearer` is 401.
 * Signed with an asymmetric algorithm by a key in the issuer's key set; the token's `kid` must match, and the key's own `alg` (if the key set names one) must match the token. `alg: none` and shared secrets are rejected.
 * `iss` and `aud` as configured; `exp` and `iat` present, `exp - iat` at most `token_max_lifetime_secs`; `nbf` and `exp` with 60 seconds of tolerance. Times are checked against the service's own clock.
 * The key set is cached. An unknown `kid` refreshes it at most once a minute. If it cannot be fetched, cached keys serve for at most an hour; after that every token gets 503.
