@@ -212,6 +212,12 @@ impl ApiError {
         error
     }
 
+    /// 429 when a tenant writes faster than its limit.
+    pub fn write_rate_limited(retry_after_secs: u64) -> Self {
+        Self::too_many_requests(retry_after_secs)
+            .with_detail("the tenant write limit is reached".to_owned())
+    }
+
     /// 503 when the service sheds load.
     pub fn overloaded() -> Self {
         let mut error = Self::new(

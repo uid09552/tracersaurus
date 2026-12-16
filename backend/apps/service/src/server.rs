@@ -198,7 +198,10 @@ pub async fn serve(config: Config, dev: Option<Role>) -> anyhow::Result<()> {
         }
         None => Secured::new(),
     };
-    let routes = v1_with_mcp(authentication, extra);
+    let routes = v1_with_mcp(
+        authentication,
+        extra.with_write_limit(config.write_rate_per_minute),
+    );
     let router = if dev_mode {
         router_dev_mode(limits, database.readiness, routes, metrics)
     } else {

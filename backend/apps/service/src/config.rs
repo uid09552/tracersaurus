@@ -24,7 +24,7 @@ use serde::Deserialize;
 const ENV_PREFIX: &str = "TRACERSAURUS";
 
 /// Every configuration key, in the order the documentation lists them.
-pub const KEYS: [&str; 20] = [
+pub const KEYS: [&str; 21] = [
     "bind",
     "max_body_bytes",
     "request_timeout_secs",
@@ -38,6 +38,7 @@ pub const KEYS: [&str; 20] = [
     "token_max_lifetime_secs",
     "jwks_url",
     "rate_limit_per_minute",
+    "write_rate_per_minute",
     "max_concurrent_requests",
     "shutdown_grace_secs",
     "metrics_bind",
@@ -108,6 +109,10 @@ pub struct Config {
     /// Requests per minute allowed from one client address.
     #[garde(range(min = 1, max = 1_000_000))]
     pub rate_limit_per_minute: u32,
+    /// Writes per minute allowed for one tenant, REST and MCP together; more
+    /// are answered with 429. 0 switches the limit off.
+    #[garde(range(max = 1_000_000))]
+    pub write_rate_per_minute: u32,
     /// Requests handled at once; more are answered with 503.
     #[garde(range(min = 1, max = 100_000))]
     pub max_concurrent_requests: usize,
@@ -148,6 +153,7 @@ impl Default for Config {
             token_max_lifetime_secs: 3600,
             jwks_url: None,
             rate_limit_per_minute: 600,
+            write_rate_per_minute: 300,
             max_concurrent_requests: 512,
             shutdown_grace_secs: 25,
             metrics_bind: None,

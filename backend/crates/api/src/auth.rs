@@ -93,6 +93,19 @@ impl Secured {
         self
     }
 
+    /// Limits the writes of each tenant to `per_minute`; 0 switches the limit
+    /// off. Call it once on the finished routes, before [`v1`] or
+    /// [`v1_with_mcp`], so both REST and MCP calls are counted.
+    pub fn with_write_limit(mut self, per_minute: u32) -> Self {
+        if per_minute > 0 {
+            self.router = self.router.layer(from_fn_with_state(
+                std::sync::Arc::new(crate::stack::RateLimiter::<String>::new(per_minute)),
+                crate::stack::limit_writes,
+            ));
+        }
+        self
+    }
+
     /// The routes added so far.
     pub fn operations(&self) -> &[Operation] {
         &self.operations
