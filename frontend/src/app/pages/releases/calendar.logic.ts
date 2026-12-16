@@ -139,3 +139,52 @@ export function tableQuery(range: { from: string; to: string }, filters: URLSear
   }
   return query.toString();
 }
+
+export interface MilestoneInfo {
+  id: string;
+  name: string;
+  plannedDate: string;
+  state: string;
+  late: boolean;
+}
+
+export interface TimelineTrainLike {
+  train: { id: string; name: string; projectId: string };
+  milestones: MilestoneInfo[];
+}
+
+export interface DayMilestone extends MilestoneInfo {
+  trainId: string;
+  trainName: string;
+  projectId: string;
+}
+
+/**
+ * Milestones per planned day, for the days of `range`. The calendar filters
+ * apply: `q` matches the milestone or train name, `late` keeps the late or the
+ * not late ones, and a stage `state` filter hides milestones (they have no stage).
+ */
+export function milestonesByDay(
+  trains: TimelineTrainLike[],
+  range: { from: string; to: string },
+  filters: { q: string; late: string; state: string },
+): Map<string, DayMilestone[]> {
+  const days = new Map<string, DayMilestone[]>();
+  if (filters.state) return days;
+  const text = filters.q.length >= 2 ? filters.q.toLowerCase() : '';
+  for (const { train, milestones } of trains) {
+    for (const m of milestones) {
+      if (m.plannedDate < range.from || m.plannedDate > range.to) continue;
+      if (filters.late && String(m.late) !== filters.late) continue;
+      if (text && !`${m.name} ${train.name}`.toLowerCase().includes(text)) continue;
+      days.set(m.plannedDate, [
+        ...(days.get(m.plannedDate) ?? []),
+        { ...m, trainId: train.id, trainName: train.name, projectId: train.projectId },
+      ]);
+    }
+  }
+  for (const list of days.values()) {
+    list.sort((a, b) => a.trainName.localeCompare(b.trainName) || a.name.localeCompare(b.name));
+  }
+  return days;
+}

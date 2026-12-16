@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   cellsFor,
   groupByDay,
+  milestonesByDay,
   mondayOf,
   paramsFor,
   rangeFor,
@@ -108,5 +109,46 @@ describe('calendar entries', () => {
     ]);
     expect([...days.keys()]).toEqual(['2027-01-12', '2027-01-16']);
     expect(days.get('2027-01-12')?.map((e) => e.serviceName)).toEqual(['cart', 'orders']);
+  });
+});
+
+describe('calendar milestones', () => {
+  const milestone = (name: string, plannedDate: string, late = false) => ({
+    id: name,
+    name,
+    plannedDate,
+    state: late ? 'open' : 'reached',
+    late,
+  });
+  const trains = [
+    {
+      train: { id: 't1', name: '2027.01', projectId: 'p1' },
+      milestones: [
+        milestone('code freeze', '2027-01-12'),
+        milestone('go/no-go', '2027-01-15', true),
+        milestone('too early', '2026-12-01'),
+      ],
+    },
+    {
+      train: { id: 't2', name: '2027.02', projectId: 'p1' },
+      milestones: [milestone('code freeze', '2027-01-12')],
+    },
+  ];
+  const range = { from: '2026-12-28', to: '2027-01-31' };
+  const none = { q: '', late: '', state: '' };
+
+  it('puts each milestone on its planned day, drops those outside the range, orders by train and name', () => {
+    const days = milestonesByDay(trains, range, none);
+    expect([...days.keys()]).toEqual(['2027-01-12', '2027-01-15']);
+    expect(days.get('2027-01-12')?.map((m) => m.trainName)).toEqual(['2027.01', '2027.02']);
+  });
+
+  it('filters by late, by text, and hides milestones when a stage state is chosen', () => {
+    expect([...milestonesByDay(trains, range, { ...none, late: 'true' }).keys()]).toEqual([
+      '2027-01-15',
+    ]);
+    expect(milestonesByDay(trains, range, { ...none, q: 'GO/NO' }).size).toBe(1);
+    expect(milestonesByDay(trains, range, { ...none, q: 'x' }).size).toBe(2);
+    expect(milestonesByDay(trains, range, { ...none, state: 'planned' }).size).toBe(0);
   });
 });
