@@ -72,3 +72,36 @@ fn every_tool_is_a_spec_operation_with_the_same_roles() -> Result<(), Box<dyn st
     }
     Ok(())
 }
+
+/// The input schemas carry the fields of the REST contract (task T8b.5), not
+/// a bare object: a client can see what a body or a filter looks like.
+#[test]
+fn input_schemas_come_from_the_rest_contract() {
+    let contract = mcp_contract();
+    let tools = contract["tools"].as_array().cloned().unwrap_or_default();
+    let tool = |name: &str| {
+        tools
+            .iter()
+            .find(|t| t["name"] == name)
+            .cloned()
+            .unwrap_or_default()
+    };
+    let body = &tool("create_project")["inputSchema"]["properties"]["body"];
+    assert!(body["properties"]["name"].is_object(), "{body}");
+    let limit = &tool("list_projects")["inputSchema"]["properties"]["limit"];
+    assert_eq!(limit["type"], "integer", "{limit}");
+    // No `$ref` is left, and no JSON body is a bare object.
+    assert!(!contract.to_string().contains("$ref"));
+    for t in &tools {
+        let body = &t["inputSchema"]["properties"]["body"];
+        if body.is_object() {
+            assert!(
+                body["properties"].is_object()
+                    || body["oneOf"].is_array()
+                    || body["allOf"].is_array(),
+                "{}: body has no fields: {body}",
+                t["name"]
+            );
+        }
+    }
+}
