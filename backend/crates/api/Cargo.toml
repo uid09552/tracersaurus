@@ -21,9 +21,14 @@ tracing.workspace = true
 utoipa.workspace = true
 
 [dev-dependencies]
+cucumber.workspace = true
 http-body-util.workspace = true
 serde_norway.workspace = true
 tracing-subscriber.workspace = true
+
+[[test]]
+name = "bdd"
+harness = false
 
 [lints]
 workspace = true
