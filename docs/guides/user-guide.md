@@ -35,6 +35,10 @@ Open the address your operator gave you and sign in with your organization's log
 | Calendar | See planned and released stage dates in a month or week grid. Released entries have a solid edge, planned ones a dashed edge, late ones are marked *Late*. Filters, the view and the day are in the address, so you can share it. *Show as table* opens the same range in Releases. |
 | Settings | Create and revoke your own API keys (you do not see other users'). |
 
+## Dependencies from SBOMs
+
+A package in an SBOM whose purl is a registered service and whose version is one of that service's versions is shown as that service version, marked *service*, and you can open it further down the tree. A package that looks like one of your services but matches no single version is marked *unresolved*.
+
 ## Common tasks
 
 * **Record a release by hand:** open the version, choose *Record event*, pick the stage and time. A wrong entry is fixed with *Amend event*; the history is kept, not deleted.

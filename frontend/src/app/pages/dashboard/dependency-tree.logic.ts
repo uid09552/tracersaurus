@@ -20,6 +20,10 @@ export interface TreeNode {
   /** A service version already on the path to the root: shown as "already shown". */
   cycle: boolean;
   expanded: boolean;
+  /** A package that cross-product resolution linked to a service version (REQ-DEP-007): shown and expanded as that version. */
+  resolved: boolean;
+  /** A first-party package that matches no single service version (REQ-DEP-007). */
+  unresolved: boolean;
 }
 
 /**
@@ -34,11 +38,15 @@ export function nodeFrom(
   parentKey = '',
 ): TreeNode {
   const target = dep.target as Record<string, unknown>;
-  const isService = 'serviceVersionId' in target;
-  const refId = String(isService ? target['serviceVersionId'] : target['packageId']);
-  const label = isService
-    ? `${String(target['serviceName'])} ${String(target['version'])}`
-    : `${String(target['name'])} ${String(target['version'] ?? '')}`.trim();
+  const resolvedId = resolvedVersionOf(target);
+  const isService = 'serviceVersionId' in target || resolvedId !== undefined;
+  const refId = String(
+    resolvedId ?? (isService ? target['serviceVersionId'] : target['packageId']),
+  );
+  const label =
+    isService && resolvedId === undefined
+      ? `${String(target['serviceName'])} ${String(target['version'])}`
+      : `${String(target['name'])} ${String(target['version'] ?? '')}`.trim();
   const cycle = isService && ancestors.includes(refId);
   return {
     key: `${parentKey}/${dep.id}`,
@@ -52,7 +60,15 @@ export function nodeFrom(
     expandable: dep.hasChildren === true && !cycle,
     cycle,
     expanded: false,
+    resolved: resolvedId !== undefined,
+    unresolved: !isService && target['unresolved'] === true,
   };
+}
+
+/** The service version a package was resolved to, if any (REQ-DEP-007). */
+function resolvedVersionOf(target: Record<string, unknown>): string | undefined {
+  const id = target['resolvedServiceVersionId'];
+  return typeof id === 'string' && id !== '' ? id : undefined;
 }
 
 /** Shows `children` right below the node with `key` and marks it expanded. */
@@ -89,6 +105,14 @@ export function serviceRefOf(
   dep: DependencyInfo,
 ): { id: string; name: string; version: string; serviceId?: string } | undefined {
   const target = dep.target as Record<string, unknown>;
+  const resolvedId = resolvedVersionOf(target);
+  if (resolvedId !== undefined) {
+    return {
+      id: resolvedId,
+      name: String(target['name']),
+      version: String(target['version'] ?? ''),
+    };
+  }
   if (!('serviceVersionId' in target)) return undefined;
   return {
     id: String(target['serviceVersionId']),
