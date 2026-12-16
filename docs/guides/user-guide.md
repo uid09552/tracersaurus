@@ -2,10 +2,14 @@
 
 For people who use Tracersaurus in the browser. Operators: see [operations.md](operations.md). Pipelines: see [pipelines.md](pipelines.md). AI assistants: see [mcp.md](mcp.md).
 
+## Getting started
+
+Open the address your operator gave you and sign in with your organization's login. Your tenant and role come from claims in your login token ([authentication.md](authentication.md)); ask your operator if you see 403. Operators start here: [compose.md](compose.md) (local stack), [helm.md](helm.md) (Kubernetes), [configuration.md](configuration.md), [gateway.md](gateway.md), [tenants.md](tenants.md), [dev-mode.md](dev-mode.md) (local use only).
+
 ## Ideas in one minute
 
 * A **tenant** is your organization. You only ever see its data.
-* A **project** groups the **services** of one product. A **service version** is the unit that is released.
+* A **project** groups the **services** of one product. A **service version** (a "release" in the page names) is the unit that is released.
 * **Stages** (for example test, staging, production) are defined per project. A version reaches a stage through a **stage event** with a time. Its current stage is derived from these events.
 * A **release train** groups the versions that ship together; **milestones** mark dates on it.
 * An **SBOM** (CycloneDX or SPDX) attached to a version lists its packages. From it Tracersaurus knows which version carries which dependency and which versions depend on each other.
@@ -26,9 +30,9 @@ For people who use Tracersaurus in the browser. Operators: see [operations.md](o
 | Service and Versions | Create versions, write release notes and tags, record stage events, upload an SBOM, and see **Used by**: the versions that depend on this one. |
 | Release trains | Plan trains, add versions, set milestones. |
 | Staging board | See which version is in which stage right now. |
-| Search | Find a package by name or package URL and see every service version that carries it, directly or through other packages. Use it when a vulnerability is announced: it tells you what is affected. |
+| Search | Find a package by name or package URL and see every service version that carries it, directly or through other packages. Use it when a vulnerability is announced elsewhere to see which versions carry the package. Tracersaurus does not match vulnerabilities itself, and the result is only as complete as the SBOMs uploaded: versions without an SBOM do not appear, and archived versions are hidden unless you ask for them. |
 | Releases | List what shipped and when. |
-| Settings | Create and revoke your API keys. |
+| Settings | Create and revoke your own API keys (you do not see other users'). |
 
 ## Common tasks
 
@@ -41,7 +45,7 @@ For people who use Tracersaurus in the browser. Operators: see [operations.md](o
 
 | You see | Meaning |
 | --- | --- |
-| 401 | You are not signed in or your key expired. |
+| 401 | You are not signed in, or your token or API key is invalid or expired. |
 | 403 | Your role is not allowed to do this. |
-| 409 | The change conflicts with the current state, for example an archived version. |
-| 429 | A limit of your tenant is reached, or too many requests. |
+| 409 | The change conflicts with the current state, for example a version that was archived (archived versions are read-only and hidden from lists by default). |
+| 429 | Too many requests, or a quota of your tenant is reached. Quotas are set by your operator ([configuration.md](configuration.md)). |
