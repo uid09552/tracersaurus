@@ -1,4 +1,4 @@
-//! Latency of the reverse lookups and the graph on generated data (task T9.1).
+//! Latency of the reverse lookups, the graph, the schedule and the staging board on generated data (task T9.1).
 //!
 //! `TRACERSAURUS_PERF_SCALE` is the factor on one tenant's stated scale
 //! (20 projects with 100 services each): 1 by default, so the normal gate stays
@@ -19,13 +19,15 @@ use tracersaurus_application::{
     dependency_graph::DependencyGraphs,
     dependents::{DependentQuery, Dependents},
     ports::FixedClock,
+    schedule::{Schedule, ScheduleQuery},
     stage_events::StageEvents,
+    staging_board::{BoardQuery, StagingBoard},
     tenants::{NewTenant, TenantRepository},
 };
 use tracersaurus_domain::{Role, TenantName};
 use tracersaurus_infrastructure::{
-    PgDependentRepository, PgGraphRepository, PgStageEventRepository, PgTenantRepository,
-    TracingAuditLog,
+    PgDependentRepository, PgGraphRepository, PgScheduleRepository, PgStageEventRepository,
+    PgStageRepository, PgStagingBoardRepository, PgTenantRepository, TracingAuditLog,
     db::{self, DbSettings},
 };
 
@@ -132,6 +134,29 @@ async fn the_reverse_lookups_and_the_graph_meet_their_latency_limits() -> TestRe
              FROM v child JOIN v parent ON parent.n = child.n / 2 AND parent.version = child.version \
              WHERE child.n >= 1"
         ),
+        // Four stages per project; every version is planned on each, spread over a year,
+        // and released on the first stage when its number is even.
+        format!(
+            "INSERT INTO stages (tenant_id, project_id, name, position, release_of_record, \
+               created_by_kind, created_by_id, created_by_name) \
+             SELECT '{t}', p.id, 'stage-' || g, g, g = 4, {actor} FROM projects p, generate_series(1, 4) g"
+        ),
+        format!(
+            "INSERT INTO stage_events (tenant_id, project_id, service_version_id, stage_id, kind, planned_date, \
+               source, recorded_at, recorded_by_kind, recorded_by_id, recorded_by_name) \
+             SELECT '{t}', sv.project_id, sv.id, st.id, 'planned', \
+               date '2027-01-01' + ((abs(hashtext(sv.id::text || st.id::text)) % 365))::int, \
+               'manual', now(), {actor} \
+             FROM service_versions sv JOIN stages st ON st.project_id = sv.project_id"
+        ),
+        format!(
+            "INSERT INTO stage_events (tenant_id, project_id, service_version_id, stage_id, kind, actual_at, \
+               source, recorded_at, recorded_by_kind, recorded_by_id, recorded_by_name) \
+             SELECT '{t}', sv.project_id, sv.id, st.id, 'released', timestamptz '2027-01-01 12:00+00', \
+               'manual', now(), {actor} \
+             FROM service_versions sv JOIN stages st ON st.project_id = sv.project_id AND st.position = 1 \
+             WHERE sv.version IN ('1.2', '1.4')"
+        ),
         "ANALYZE".to_owned(),
     ] {
         sql_query(statement).execute(&mut owner).await?;
@@ -159,6 +184,11 @@ async fn the_reverse_lookups_and_the_graph_meet_their_latency_limits() -> TestRe
     .get_result(&mut owner)
     .await?;
 
+    let project: Id = sql_query(format!(
+        "SELECT id::text AS id FROM projects WHERE tenant_id = '{t}' ORDER BY name LIMIT 1"
+    ))
+    .get_result(&mut owner)
+    .await?;
     let context = AuthContext {
         method: AuthMethod::Dev,
         tenant_id: tenant,
@@ -178,6 +208,14 @@ async fn the_reverse_lookups_and_the_graph_meet_their_latency_limits() -> TestRe
         )),
     );
     let graphs = DependencyGraphs::new(Arc::new(PgGraphRepository::new(pool.clone())));
+    let schedule = Schedule::new(
+        Arc::new(PgScheduleRepository::new(pool.clone())),
+        Arc::new(FixedClock(std::time::SystemTime::UNIX_EPOCH)),
+    );
+    let board = StagingBoard::new(
+        Arc::new(PgStageRepository::new(pool.clone())),
+        Arc::new(PgStagingBoardRepository::new(pool.clone())),
+    );
     let query = |transitive: bool| DependentQuery {
         transitive,
         project_id: None,
@@ -187,7 +225,7 @@ async fn the_reverse_lookups_and_the_graph_meet_their_latency_limits() -> TestRe
         after: None,
     };
 
-    let cases: [(&str, Duration, Duration); 4] = [
+    let cases: [(&str, Duration, Duration); 6] = [
         (
             "package dependents, direct",
             Duration::from_millis(500),
@@ -230,6 +268,36 @@ async fn the_reverse_lookups_and_the_graph_meet_their_latency_limits() -> TestRe
             p95(|| async {
                 graphs
                     .get(&context, &leaf.id, 5, 5000)
+                    .await
+                    .map(|_| ())
+                    .map_err(|e| format!("{e:?}").into())
+            })
+            .await?,
+        ),
+        (
+            "schedule, one project and month",
+            Duration::from_secs(2),
+            p95(|| async {
+                schedule
+                    .get(
+                        &context,
+                        ScheduleQuery {
+                            project_id: Some(project.id.clone()),
+                            ..ScheduleQuery::range("2027-03-01", "2027-03-31")
+                        },
+                    )
+                    .await
+                    .map(|_| ())
+                    .map_err(|e| format!("{e:?}").into())
+            })
+            .await?,
+        ),
+        (
+            "staging board, one project",
+            Duration::from_secs(1),
+            p95(|| async {
+                board
+                    .get(&context, &project.id, BoardQuery::default())
                     .await
                     .map(|_| ())
                     .map_err(|e| format!("{e:?}").into())
