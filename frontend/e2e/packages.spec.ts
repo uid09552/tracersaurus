@@ -5,12 +5,74 @@ import { LODASH, mockPackages } from './mock-packages';
 
 const byId = (page: Page, id: string) => page.locator(`[data-testid="${id}"]`);
 
-async function open(page: Page, path: string, archivedHidden = 0) {
-  await mockBackend(page, { roles: ['viewer'] });
-  const packages = await mockPackages(page, { archivedHidden });
+async function open(
+  page: Page,
+  path: string,
+  archivedHidden = 0,
+  role: 'viewer' | 'user' = 'viewer',
+  conflict = false,
+) {
+  await mockBackend(page, { roles: [role] });
+  const packages = await mockPackages(page, { archivedHidden, conflict });
   await page.goto(path);
   return packages;
 }
+
+test.describe('package tags (REQ-PKG-004)', () => {
+  test('a user adds a tag and saves it with the ETag of the package', async ({ page }) => {
+    const packages = await open(page, `/search?package=${LODASH.id}`, 0, 'user');
+    await byId(page, 'tag-key-input').locator('input').fill('license-file');
+    await byId(page, 'tag-value-input').locator('input').fill('https://oss.example.com/LICENSE');
+    await byId(page, 'add-tag').click();
+    await byId(page, 'save-tags').click();
+    await expect(byId(page, 'detail-tags')).toContainText('license-file: https://oss.example.com');
+    expect(packages.updates).toEqual([
+      {
+        ifMatch: '"1"',
+        body: { tags: { source: 'github', 'license-file': 'https://oss.example.com/LICENSE' } },
+      },
+    ]);
+  });
+
+  test('a tag is removed', async ({ page }) => {
+    const packages = await open(page, `/search?package=${LODASH.id}`, 0, 'user');
+    await byId(page, 'remove-tag').click();
+    await byId(page, 'save-tags').click();
+    await expect(byId(page, 'detail-tags')).toHaveCount(0);
+    expect(packages.updates.map((u) => u.body)).toEqual([{ tags: {} }]);
+  });
+
+  test('a viewer reads the tags and cannot change them', async ({ page }) => {
+    await open(page, `/search?package=${LODASH.id}`);
+    await expect(byId(page, 'detail-tags')).toContainText('source: github');
+    await expect(byId(page, 'tag-key-input')).toHaveCount(0);
+    await expect(byId(page, 'remove-tag')).toHaveCount(0);
+  });
+
+  test('an invalid key is refused before anything is sent', async ({ page }) => {
+    const packages = await open(page, `/search?package=${LODASH.id}`, 0, 'user');
+    await byId(page, 'tag-key-input').locator('input').fill('Bad Key');
+    await byId(page, 'add-tag').click();
+    await expect(byId(page, 'error-tag')).toContainText('lowercase');
+    expect(packages.updates).toEqual([]);
+  });
+
+  test('a changed package (412) says so and keeps the edit', async ({ page }) => {
+    await open(page, `/search?package=${LODASH.id}`, 0, 'user', true);
+    await byId(page, 'remove-tag').click();
+    await byId(page, 'save-tags').click();
+    await expect(byId(page, 'error-tags')).toContainText('changed');
+  });
+
+  test('has no accessibility violations while editing', async ({ page }) => {
+    await open(page, `/search?package=${LODASH.id}`, 0, 'user');
+    await expect(byId(page, 'tag-key-input')).toBeVisible();
+    const result = await new AxeBuilder({ page })
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
+      .analyze();
+    expect(result.violations.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
+  });
+});
 
 test.describe('package search (REQ-PKG-005)', () => {
   test('which services contain a package: search, open, see the dependents and tags', async ({

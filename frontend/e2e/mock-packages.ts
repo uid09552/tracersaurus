@@ -70,13 +70,17 @@ const INDIRECT = {
 export interface Packages {
   /** The `transitive` flag of every dependents request. */
   transitive: (string | null)[];
+  /** Every tag update: the `If-Match` header and the body. */
+  updates: { ifMatch: string | null; body: unknown }[];
 }
 
 export async function mockPackages(
   page: Page,
-  options: { archivedHidden?: number } = {},
+  options: { archivedHidden?: number; conflict?: boolean } = {},
 ): Promise<Packages> {
-  const state: Packages = { transitive: [] };
+  const state: Packages = { transitive: [], updates: [] };
+  let tags: Record<string, string> = { ...LODASH.tags };
+  let revision = 1;
   await page.route(/\/api\/v1\/packages(\/.*)?(\?.*)?$/, async (route) => {
     const url = new URL(route.request().url());
     const path = url.pathname.replace('/api/v1/packages', '');
@@ -101,7 +105,24 @@ export async function mockPackages(
         },
       });
     }
-    return route.fulfill({ json: found });
+    if (route.request().method() === 'PATCH') {
+      const body = route.request().postDataJSON() as { tags: Record<string, string> };
+      const ifMatch = route.request().headers()['if-match'] ?? null;
+      state.updates.push({ ifMatch, body });
+      if (options.conflict) {
+        return route.fulfill({ status: 412, json: { title: 'Precondition failed', status: 412 } });
+      }
+      tags = body.tags;
+      revision += 1;
+      return route.fulfill({
+        headers: { ETag: `"${revision}"` },
+        json: { ...found, tags },
+      });
+    }
+    return route.fulfill({
+      headers: { ETag: `"${revision}"` },
+      json: found.id === LODASH.id ? { ...found, tags } : found,
+    });
   });
   return state;
 }

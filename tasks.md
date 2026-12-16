@@ -152,7 +152,7 @@ README: graph search for dependencies like an asset database, tags on dependenci
 | T8.1 ([#65](https://github.com/uid09552/tracersaurus/issues/65)) | [x] Package search by purl, name (trigram), type, version, tag; tag-key autocomplete (`searchPackages`, `getPackage`) | T6.1 | — | Golden search cases |
 | T8.2 ([#66](https://github.com/uid09552/tracersaurus/issues/66)) | [x] (flattened index not built: the limits are met without it at 10x, see `docs/guides/performance.md`) Reverse lookup: which service versions contain a package, and which service versions depend on a service version, directly or transitively, with stage status and dates; flattened index for speed (`listPackageDependents`, service-version dependents from T0.6a) | T6.3, T7.3 | Yes (schema: index) | Property test: reverse lookup is the inverse of the forward graph |
 | T8.3 ([#67](https://github.com/uid09552/tracersaurus/issues/67)) | [x] Package tags, for example license or source file links (`updatePackageTags`) | T8.1 | — | API tests |
-| T8.4 ([#68](https://github.com/uid09552/tracersaurus/issues/68)) | [x] UI: global search page ("which services contain X"), package detail with dependents table and tags | T8.1 to T8.3 | — | Playwright: search a package and see the golden dependents |
+| T8.4 ([#68](https://github.com/uid09552/tracersaurus/issues/68)) | [x] UI: global search page ("which services contain X"), package detail with dependents table and tags, tag editing for users | T8.1 to T8.3 | — | Playwright: search a package and see the golden dependents |
 
 ## Phase 8b — MCP server (full use-case coverage)
 
