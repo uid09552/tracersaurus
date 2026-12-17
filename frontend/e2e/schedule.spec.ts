@@ -10,6 +10,10 @@ const services = (page: Page) => byId(page, 'row-service');
 
 async function open(page: Page, path: string, entries = ENTRIES, fail = false): Promise<Schedule> {
   const scenario: Scenario = { roles: ['viewer'] };
+  // These tests page by hand with the "Show more" button; scrolling would load the pages by itself.
+  await page.addInitScript(() => {
+    Object.defineProperty(window, 'IntersectionObserver', { value: undefined });
+  });
   await mockBackend(page, scenario);
   const schedule = await mockSchedule(page, entries, { fail });
   await page.goto(path);

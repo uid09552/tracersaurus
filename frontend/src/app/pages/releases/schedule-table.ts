@@ -1,4 +1,5 @@
 import { formatDate } from '../../shared/dates';
+import { AutoMore } from '../../shared/auto-more';
 import { CUSTOM_ELEMENTS_SCHEMA, Component, OnInit, inject, signal } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { ApiError } from '../../api/api';
@@ -27,7 +28,7 @@ import {
   selector: 'app-schedule-table',
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   providers: [provideScheduleApi()],
-  imports: [ErrorState],
+  imports: [AutoMore, ErrorState],
   template: `
     <h1 class="ix-text-h1" data-testid="page-title">Releases</h1>
 
@@ -150,7 +151,9 @@ import {
         </table>
       </div>
       @if (next()) {
-        <ix-button variant="secondary" data-testid="more" (click)="more()">Show more</ix-button>
+        <ix-button variant="secondary" data-testid="more" [appAutoMore]="next()" (click)="more()"
+          >Show more</ix-button
+        >
       }
     }
   `,

@@ -1,4 +1,5 @@
 import { FormCard } from '../../shared/form-card';
+import { AutoMore } from '../../shared/auto-more';
 import { CUSTOM_ELEMENTS_SCHEMA, Component, OnInit, inject, input, signal } from '@angular/core';
 import { Router } from '@angular/router';
 import { ApiError } from '../../api/api';
@@ -15,7 +16,7 @@ import { stateLabel } from './versions.logic';
   selector: 'app-dependents-panel',
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   providers: [provideDependentsApi()],
-  imports: [ErrorState, FormCard],
+  imports: [AutoMore, ErrorState, FormCard],
   template: `
     <app-form-card
       heading="Used by"
@@ -83,7 +84,11 @@ import { stateLabel } from './versions.logic';
           </tbody>
         </table>
         @if (next()) {
-          <ix-button variant="secondary" data-testid="dependents-more" (click)="more()"
+          <ix-button
+            variant="secondary"
+            data-testid="dependents-more"
+            [appAutoMore]="next()"
+            (click)="more()"
             >Show more</ix-button
           >
         }

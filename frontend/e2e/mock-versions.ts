@@ -202,9 +202,17 @@ export async function mockVersions(page: Page): Promise<Versions> {
     }),
   );
   await page.route(/\/api\/v1\/services\/[0-9a-f-]+\/versions(\?.*)?$/, (route) => {
-    const all = new URL(route.request().url()).searchParams.get('includeArchived') === 'true';
+    const query = new URL(route.request().url()).searchParams;
+    const all = query.get('includeArchived') === 'true';
+    const eligible = state.versions.filter((v) => all || !v.archived);
+    const from = Number(query.get('cursor') ?? '0');
+    const limit = Number(query.get('limit') ?? '50');
+    const more = from + limit < eligible.length;
     return route.fulfill({
-      json: { items: state.versions.filter((v) => all || !v.archived).map(view) },
+      json: {
+        items: eligible.slice(from, from + limit).map(view),
+        ...(more ? { nextCursor: String(from + limit) } : {}),
+      },
     });
   });
   await page.route(/\/api\/v1\/service-versions\/[0-9a-f-]+$/, async (route) => {

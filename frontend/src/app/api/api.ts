@@ -24,6 +24,7 @@ import type {
 } from './generated/types.gen';
 import { RUNTIME_CONFIG, RuntimeConfig } from '../runtime-config';
 import { AuthService } from '../auth/auth.service';
+import { PICKER_MAX, readAll } from './paging';
 
 export type MeInfo = Me;
 export type ProjectInfo = Project;
@@ -170,9 +171,16 @@ export function createApi(config: RuntimeConfig, token: () => string | undefined
       return data;
     },
     async projects() {
-      const { data, error, response } = await listProjects({ client, query: { limit: 200 } });
-      if (data === undefined) throw toError(error, response);
-      return data.items;
+      return (
+        await readAll(async (cursor) => {
+          const { data, error, response } = await listProjects({
+            client,
+            query: { cursor, limit: 200 },
+          });
+          if (data === undefined) throw toError(error, response);
+          return data;
+        }, PICKER_MAX)
+      ).items;
     },
   };
 }

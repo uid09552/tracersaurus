@@ -10,6 +10,7 @@ import {
   viewChild,
 } from '@angular/core';
 import { SessionService } from '../../auth/session.service';
+import { AutoMore } from '../../shared/auto-more';
 import { ConfirmDialog } from '../../shared/confirm-dialog';
 import { ActivatedRoute, Router } from '@angular/router';
 import { ApiError } from '../../api/api';
@@ -27,6 +28,9 @@ import {
   visibleRows,
 } from './services.logic';
 
+/** Rows added to the table at a time. */
+const RENDER_STEP = 100;
+
 /**
  * Every service of the tenant as one dense, spreadsheet-like table: sticky
  * header, sortable columns, a text filter over all columns, a project filter.
@@ -37,7 +41,7 @@ import {
   selector: 'app-services-table',
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   providers: [provideServicesTableApi()],
-  imports: [ConfirmDialog, ErrorState],
+  imports: [AutoMore, ConfirmDialog, ErrorState],
   template: `
     <div class="title-row">
       <h1 class="ix-text-h1" data-testid="page-title">Services</h1>
@@ -102,6 +106,9 @@ import {
     } @else {
       <p class="soft" role="status" data-testid="row-count">
         {{ rows().length }} of {{ total() }} services
+        @if (rows().length > shown()) {
+          , {{ shown() }} shown
+        }
       </p>
       @if (cut()) {
         <p role="status" class="soft" data-testid="cut">
@@ -135,7 +142,7 @@ import {
             </tr>
           </thead>
           <tbody>
-            @for (r of rows(); track r.id) {
+            @for (r of shownRows(); track r.id) {
               <tr data-testid="service-row" [class.archived]="r.archived">
                 <td>
                   <a
@@ -186,6 +193,15 @@ import {
           </tbody>
         </table>
       </div>
+      @if (rows().length > shown()) {
+        <ix-button
+          variant="secondary"
+          data-testid="more"
+          [appAutoMore]="'' + shown()"
+          (click)="showMore()"
+          >Show more</ix-button
+        >
+      }
     }
 
     <ix-modal #dialog data-testid="new-service-dialog">
@@ -311,6 +327,9 @@ export class ServicesTable implements OnInit {
     () => this.all().filter((r) => this.filters().includeArchived || !r.archived).length,
   );
   protected readonly rows = computed(() => visibleRows(this.all(), this.filters()));
+  /** Rows in the DOM: the table fills up as the reader scrolls, so 1000s of rows stay fast. */
+  protected readonly shown = signal(RENDER_STEP);
+  protected readonly shownRows = computed(() => this.rows().slice(0, this.shown()));
   private timer: ReturnType<typeof setTimeout> | undefined;
 
   async ngOnInit(): Promise<void> {
@@ -342,6 +361,10 @@ export class ServicesTable implements OnInit {
     } finally {
       this.loading.set(false);
     }
+  }
+
+  protected showMore(): void {
+    this.shown.update((n) => n + RENDER_STEP);
   }
 
   protected one(value: string | string[]): string {
@@ -436,6 +459,7 @@ export class ServicesTable implements OnInit {
 
   protected async apply(filters: Filters): Promise<void> {
     this.filters.set(filters);
+    this.shown.set(RENDER_STEP);
     await this.router.navigate([], {
       queryParams: queryFor(filters),
       queryParamsHandling: 'merge',

@@ -147,4 +147,44 @@ test.describe('services table', () => {
       .analyze();
     expect(result.violations.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
   });
+
+  test('1200 services of one project are read in full and rendered lazily', async ({ page }) => {
+    await mockBackend(page, { roles: ['viewer'] });
+    const many = Array.from({ length: 1200 }, (_, i) =>
+      service(
+        `${(0x1000 + i).toString(16).padStart(4, '0')}`,
+        SHOP,
+        `svc-${String(i).padStart(4, '0')}`,
+      ),
+    );
+    const cursors: (string | null)[] = [];
+    await page.route(/\/api\/v1\/projects(\?.*)?$/, (route) =>
+      route.fulfill({ json: { items: PROJECTS.slice(0, 1) } }),
+    );
+    await page.route(/\/api\/v1\/projects\/([0-9a-f-]+)\/services(\?.*)?$/, (route) => {
+      const url = new URL(route.request().url());
+      const cursor = url.searchParams.get('cursor');
+      cursors.push(cursor);
+      const at = cursor ? Number(cursor) : 0;
+      const limit = Number(url.searchParams.get('limit') ?? '50');
+      const items = many.slice(at, at + limit);
+      return route.fulfill({
+        json: { items, ...(at + limit < many.length ? { nextCursor: String(at + limit) } : {}) },
+      });
+    });
+    await page.goto('/services');
+    await expect(byId(page, 'row-count')).toContainText('1200 of 1200 services');
+    expect(cursors).toEqual([null, '200', '400', '600', '800', '1000']);
+    await expect(byId(page, 'cut')).toHaveCount(0);
+    // only the first 100 rows are in the DOM, the rest follows on scroll
+    await expect(byId(page, 'service-row')).toHaveCount(100);
+    // scrolling to the end of the table loads the next rows by itself
+    await expect(async () => {
+      await byId(page, 'more')
+        .scrollIntoViewIfNeeded({ timeout: 500 })
+        .catch(() => undefined);
+      await expect(byId(page, 'service-row')).toHaveCount(1200, { timeout: 500 });
+    }).toPass({ timeout: 20000 });
+    await expect(byId(page, 'more')).toHaveCount(0);
+  });
 });

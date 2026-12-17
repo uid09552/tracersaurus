@@ -1,4 +1,5 @@
 import { formatDate } from '../../shared/dates';
+import { AutoMore } from '../../shared/auto-more';
 import {
   CUSTOM_ELEMENTS_SCHEMA,
   Component,
@@ -26,7 +27,7 @@ import { Icon } from '../dashboard/icon';
   selector: 'app-version-list',
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   providers: [provideVersionsApi()],
-  imports: [ConfirmDialog, Icon, ErrorState],
+  imports: [AutoMore, ConfirmDialog, Icon, ErrorState],
   template: `
     @if (!embedded()) {
       <a
@@ -139,7 +140,9 @@ import { Icon } from '../dashboard/icon';
           </table>
         </div>
         @if (next()) {
-          <ix-button variant="secondary" data-testid="more" (click)="more()">Show more</ix-button>
+          <ix-button variant="secondary" data-testid="more" [appAutoMore]="next()" (click)="more()"
+            >Show more</ix-button
+          >
         }
       }
     }

@@ -2,6 +2,7 @@ import { Provider } from '@angular/core';
 import { RUNTIME_CONFIG, RuntimeConfig } from '../runtime-config';
 import { AuthService } from '../auth/auth.service';
 import { SETTINGS_API, SettingsApi, makeClient, toError } from './api';
+import { PICKER_MAX, PageOf, readAll } from './paging';
 import type { Project, Service, Stage, StageRules } from './generated/types.gen';
 
 /**
@@ -66,12 +67,19 @@ export function createSettingsApi(
       if (!response?.ok) throw toError(error, response);
     },
     async services(projectId) {
-      const result = await client.get<{ 200: { items: Service[] } }>({
-        url: '/projects/{projectId}/services',
-        path: { projectId },
-        query: { limit: 200 },
-      });
-      return need(result).items;
+      return (
+        await readAll(
+          async (cursor) =>
+            need(
+              await client.get<{ 200: PageOf<Service> }>({
+                url: '/projects/{projectId}/services',
+                path: { projectId },
+                query: { cursor, limit: 200, sort: 'name' },
+              }),
+            ),
+          PICKER_MAX,
+        )
+      ).items;
     },
     async createService(projectId, body) {
       return need(
