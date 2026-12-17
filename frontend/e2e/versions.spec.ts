@@ -314,4 +314,27 @@ test.describe('accessibility', () => {
     await expect(byId(page, 'board-table')).toBeVisible();
     expect(await axe(page)).toEqual([]);
   });
+
+  test('1000 versions of one service load page by page while scrolling', async ({ page }) => {
+    await mockBackend(page, viewer);
+    const versions = await mockVersions(page);
+    versions.versions.push(
+      ...Array.from({ length: 1000 }, (_, i) => ({
+        id: `00000000-0000-4000-8000-00000004${String(i).padStart(4, '0')}`,
+        version: `1.${i}.0`,
+        tags: {},
+        archived: false,
+        etag: 1,
+      })),
+    );
+    await page.goto(list);
+    await expect(byId(page, 'version-row').first()).toBeVisible();
+    await expect(async () => {
+      await byId(page, 'more')
+        .scrollIntoViewIfNeeded({ timeout: 500 })
+        .catch(() => undefined);
+      await expect(byId(page, 'version-row')).toHaveCount(1002, { timeout: 500 });
+    }).toPass({ timeout: 30000 });
+    await expect(byId(page, 'more')).toHaveCount(0);
+  });
 });

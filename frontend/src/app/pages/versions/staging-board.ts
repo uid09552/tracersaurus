@@ -1,4 +1,5 @@
 import { formatDate } from '../../shared/dates';
+import { AutoMore } from '../../shared/auto-more';
 import { CUSTOM_ELEMENTS_SCHEMA, Component, OnInit, inject, signal } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { ApiError } from '../../api/api';
@@ -17,7 +18,7 @@ type Cell = BoardInfo['rows'][number]['cells'][number];
   selector: 'app-staging-board',
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   providers: [provideVersionsApi()],
-  imports: [Icon, ErrorState],
+  imports: [AutoMore, Icon, ErrorState],
   template: `
     <a
       class="back-link"
@@ -90,7 +91,13 @@ type Cell = BoardInfo['rows'][number]['cells'][number];
             </table>
           </div>
           @if (b.nextCursor) {
-            <ix-button variant="secondary" data-testid="more" (click)="more()">Show more</ix-button>
+            <ix-button
+              variant="secondary"
+              data-testid="more"
+              [appAutoMore]="b.nextCursor"
+              (click)="more()"
+              >Show more</ix-button
+            >
           }
         }
       }

@@ -2,6 +2,7 @@ import { InjectionToken, Provider } from '@angular/core';
 import { RUNTIME_CONFIG, RuntimeConfig } from '../runtime-config';
 import { AuthService } from '../auth/auth.service';
 import { makeClient, toError } from './api';
+import { readAll } from './paging';
 import type { ProjectPage, ServicePage } from './generated/types.gen';
 
 /** One service with the name of its project, as the services table shows it. */
@@ -22,8 +23,10 @@ export interface ServicesTableApi {
 }
 export const SERVICES_TABLE_API = new InjectionToken<ServicesTableApi>('SERVICES_TABLE_API');
 
-/** Projects read at most (four pages of 50 at the API's page size). */
+/** Projects read at most. */
 const MAX_PROJECTS = 200;
+/** Services read per project at most (a project holds up to 1000, with headroom). */
+const MAX_SERVICES = 2000;
 /** Projects asked for services at the same time. */
 const PARALLEL = 5;
 
@@ -79,14 +82,17 @@ export function createServicesTableApi(
       for (let at = 0; at < projects.length; at += PARALLEL) {
         const pages = await Promise.all(
           projects.slice(at, at + PARALLEL).map(async (project) => {
-            const result = await client.get<{ 200: ServicePage }>({
-              url: '/projects/{projectId}/services',
-              path: { projectId: project.id },
-              query: { limit: 200 },
-            });
-            if (result.data === undefined) throw toError(result.error, result.response);
-            if (result.data.nextCursor) cut = true;
-            return result.data.items.map((s) => ({ ...s, projectName: project.name }));
+            const all = await readAll(async (cursor) => {
+              const result = await client.get<{ 200: ServicePage }>({
+                url: '/projects/{projectId}/services',
+                path: { projectId: project.id },
+                query: { cursor, limit: 200, sort: 'name' },
+              });
+              if (result.data === undefined) throw toError(result.error, result.response);
+              return result.data;
+            }, MAX_SERVICES);
+            if (all.cut) cut = true;
+            return all.items.map((s) => ({ ...s, projectName: project.name }));
           }),
         );
         items.push(...pages.flat());

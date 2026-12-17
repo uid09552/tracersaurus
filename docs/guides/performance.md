@@ -25,3 +25,11 @@ Measured on a developer container with Postgres 16 and no tuning beyond the inde
 The schedule refuses a request that would examine more than 20,000 entries (`SCAN_MAX`); a whole tenant for a quarter exceeds that at scale 10, so the measured request names a project and a month. Callers of the whole tenant must narrow the range or add a filter.
 
 Three neighbour tenants of a quarter of the size load the database while the main tenant is measured.
+
+## Large lists in the UI
+
+The tables are built for 100 release trains, 1000 services per project and 1000 versions per service.
+
+* Every paged table (projects, trains, versions, schedule, staging board, used by, API keys) loads one page at a time and fetches the next page when the "Show more" button comes near the viewport. The button stays for keyboards and for browsers without `IntersectionObserver`. A cursor is fetched automatically at most once.
+* The services table reads every project's services page by page (up to 2000 per project, 200 projects) and puts only 100 rows at a time into the page; the rest follows on scroll. Filter and sort work on all loaded rows.
+* Pickers (services and versions of a train, services of a project, the project list) follow the cursor up to 2000 entries instead of stopping at the first page of 200.

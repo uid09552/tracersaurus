@@ -1,4 +1,5 @@
 import { formatDate, formatDateTime } from '../../shared/dates';
+import { AutoMore } from '../../shared/auto-more';
 import {
   CUSTOM_ELEMENTS_SCHEMA,
   Component,
@@ -32,7 +33,7 @@ interface Modal {
   selector: 'app-personal-settings',
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   providers: [provideKeysApi()],
-  imports: [ErrorState, FormCard, PageHeader],
+  imports: [AutoMore, ErrorState, FormCard, PageHeader],
   template: `
     <app-page-header
       icon="cog"
@@ -122,7 +123,9 @@ interface Modal {
           </tbody>
         </table>
         @if (next()) {
-          <ix-button variant="secondary" data-testid="more" (click)="more()">Show more</ix-button>
+          <ix-button variant="secondary" data-testid="more" [appAutoMore]="next()" (click)="more()"
+            >Show more</ix-button
+          >
         }
       }
     </app-form-card>

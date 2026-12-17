@@ -2,6 +2,7 @@ import { InjectionToken, Provider } from '@angular/core';
 import { RUNTIME_CONFIG, RuntimeConfig } from '../runtime-config';
 import { AuthService } from '../auth/auth.service';
 import { makeClient, toError } from './api';
+import { PICKER_MAX, PageOf, readAll } from './paging';
 import type {
   Milestone,
   MilestoneReached,
@@ -158,20 +159,33 @@ export function createTrainsApi(config: RuntimeConfig, token: () => string | und
       );
     },
     async services(projectId) {
-      const result = await client.get<{ 200: { items: ServiceRef[] } }>({
-        url: '/projects/{projectId}/services',
-        path: { projectId },
-        query: { limit: 200 },
-      });
-      return need(result).items;
+      return (
+        await readAll(
+          async (cursor) =>
+            need(
+              await client.get<{ 200: PageOf<ServiceRef> }>({
+                url: '/projects/{projectId}/services',
+                path: { projectId },
+                query: { cursor, limit: 200, sort: 'name' },
+              }),
+            ),
+          PICKER_MAX,
+        )
+      ).items;
     },
     async versions(serviceId) {
-      const result = await client.get<{ 200: { items: ServiceVersion[] } }>({
-        url: '/services/{serviceId}/versions',
-        path: { serviceId },
-        query: { limit: 100, sort: '-version' },
-      });
-      return need(result).items.map((v) => ({ id: v.id, version: v.version }));
+      const all = await readAll(
+        async (cursor) =>
+          need(
+            await client.get<{ 200: PageOf<ServiceVersion> }>({
+              url: '/services/{serviceId}/versions',
+              path: { serviceId },
+              query: { cursor, limit: 200, sort: '-version' },
+            }),
+          ),
+        PICKER_MAX,
+      );
+      return all.items.map((v) => ({ id: v.id, version: v.version }));
     },
   };
 }

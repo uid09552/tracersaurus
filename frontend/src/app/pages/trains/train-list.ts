@@ -1,3 +1,4 @@
+import { AutoMore } from '../../shared/auto-more';
 import {
   CUSTOM_ELEMENTS_SCHEMA,
   Component,
@@ -25,7 +26,7 @@ interface Modal {
   selector: 'app-train-list',
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   providers: [provideTrainsApi()],
-  imports: [Icon, ErrorState],
+  imports: [AutoMore, Icon, ErrorState],
   template: `
     <a
       class="back-link"
@@ -87,7 +88,9 @@ interface Modal {
           </tbody>
         </table>
         @if (next()) {
-          <ix-button variant="secondary" data-testid="more" (click)="more()">Show more</ix-button>
+          <ix-button variant="secondary" data-testid="more" [appAutoMore]="next()" (click)="more()"
+            >Show more</ix-button
+          >
         }
       }
     }
