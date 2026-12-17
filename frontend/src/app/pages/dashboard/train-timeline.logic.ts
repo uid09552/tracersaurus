@@ -1,3 +1,5 @@
+import { isoWeek } from './timeline.logic';
+
 export type Preset = '2W' | '4W' | '8W';
 export interface DateRange {
   from: string;
@@ -115,4 +117,100 @@ export function spanBar(
   range: DateRange,
 ): { left: number; width: number } | undefined {
   return barOf({ startDate: span.from, endDate: span.to }, range);
+}
+
+const MONTH_NAMES = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+];
+
+/** A day as the train panel writes it: `05 Dec`. */
+export function dayMonth(date: string): string {
+  return `${date.slice(8, 10)} ${MONTH_NAMES[Number(date.slice(5, 7)) - 1].slice(0, 3)}`;
+}
+
+/** A date range as the train panel writes it: `15–23 Dec`, or `24 Dec – 02 Jan` across months. */
+export function rangeText(from: string, to: string): string {
+  if (from.slice(0, 10) === to.slice(0, 10)) return dayMonth(from);
+  if (from.slice(0, 7) === to.slice(0, 7)) return `${from.slice(8, 10)}–${dayMonth(to)}`;
+  return `${dayMonth(from)} – ${dayMonth(to)}`;
+}
+
+export interface HeaderCell {
+  from: string;
+  label: string;
+  /** Percent of the range. */
+  left: number;
+  width: number;
+}
+
+/** The month bands and ISO week columns above the train bars, clipped to the range. */
+export function headerOf(range: DateRange): {
+  months: HeaderCell[];
+  weeks: (HeaderCell & { dates: string })[];
+} {
+  const total = daysIn(range);
+  const start = utc(range.from);
+  const cut = (startsAt: (date: Date) => boolean) => {
+    const cells: { from: string; to: string; left: number; width: number }[] = [];
+    for (let i = 0; i < total; i++) {
+      const day = iso(start + i * DAY);
+      if (i === 0 || startsAt(new Date(start + i * DAY))) {
+        cells.push({ from: day, to: day, left: (i / total) * 100, width: 0 });
+      }
+      const cell = cells[cells.length - 1];
+      cell.to = day;
+      cell.width += 100 / total;
+    }
+    return cells;
+  };
+  return {
+    months: cut((d) => d.getUTCDate() === 1).map(({ from, left, width }) => ({
+      from,
+      left,
+      width,
+      label: `${MONTH_NAMES[Number(from.slice(5, 7)) - 1]} ${from.slice(0, 4)}`,
+    })),
+    weeks: cut((d) => d.getUTCDay() === 1).map(({ from, to, left, width }) => ({
+      from,
+      label: `Week ${String(isoWeek(from)).padStart(2, '0')}`,
+      dates: rangeText(from, to),
+      left: Math.round(left * 1e6) / 1e6,
+      width: Math.round(width * 1e6) / 1e6,
+    })),
+  };
+}
+
+/**
+ * Where the milestone speech bubbles of one train go: each is centered over its
+ * date, kept inside the lane, and moved to the next level when it would overlap
+ * a bubble before it. `left` is percent of the lane, everything else pixels.
+ */
+export function stackBubbles(
+  items: { left: number; width: number }[],
+  lane: number,
+  gap = 6,
+): { x: number; level: number }[] {
+  const placed: { x: number; level: number }[] = [];
+  const ends: number[] = [];
+  const order = items.map((_, i) => i).sort((a, b) => items[a].left - items[b].left);
+  for (const i of order) {
+    const { left, width } = items[i];
+    const x = Math.round(Math.min(Math.max((left / 100) * lane - width / 2, 0), lane - width));
+    let level = ends.findIndex((end) => end + gap <= x);
+    if (level < 0) level = ends.length;
+    ends[level] = x + width;
+    placed[i] = { x, level };
+  }
+  return placed;
 }

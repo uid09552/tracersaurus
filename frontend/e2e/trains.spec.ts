@@ -49,7 +49,7 @@ test.describe('train list', () => {
   test('shows the trains with their dates', async ({ page }) => {
     await open(page, user, list);
     await expect(byId(page, 'train-link')).toHaveText(['Spring']);
-    await expect(byId(page, 'train-dates')).toHaveText('2027-02-01 to 2027-03-31');
+    await expect(byId(page, 'train-dates')).toHaveText('01-02-2027 to 31-03-2027');
     await expect(byId(page, 'train-status')).toHaveText('Active');
   });
 
@@ -149,7 +149,7 @@ test.describe('train page', () => {
     const row = byId(page, 'milestone-row').filter({ hasText: 'Go live' });
     await row.locator('[data-testid="reach-milestone"]').click();
     await expect(row.locator('[data-testid="milestone-state"]')).toHaveText('Reached');
-    await expect(row.locator('[data-testid="milestone-reached"]')).toContainText('2027-02-20');
+    await expect(row.locator('[data-testid="milestone-reached"]')).toContainText('20-02-2027');
     await expect(row.locator('[data-testid="reach-milestone"]')).toHaveCount(0);
   });
 

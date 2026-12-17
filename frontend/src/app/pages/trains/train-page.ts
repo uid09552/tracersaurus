@@ -1,3 +1,4 @@
+import { formatDate, formatDateTime } from '../../shared/dates';
 import {
   CUSTOM_ELEMENTS_SCHEMA,
   Component,
@@ -22,6 +23,9 @@ import { ErrorState } from '../../states/error-state';
 import { fieldErrors } from '../projects/projects.logic';
 import { stateLabel } from '../versions/versions.logic';
 import { checkMilestone, checkTrain, milestoneState } from './trains.logic';
+import { Icon } from '../dashboard/icon';
+import { FormCard } from '../../shared/form-card';
+import { PageHeader } from '../../shared/page-header';
 
 interface Modal {
   showModal(): Promise<void>;
@@ -40,17 +44,23 @@ const DIALOGS = ['milestoneDialog', 'deleteDialog', 'conflictDialog'] as const;
   selector: 'app-train-page',
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   providers: [provideTrainsApi()],
-  imports: [ErrorState],
+  imports: [FormCard, Icon, PageHeader, ErrorState],
   template: `
     <a
+      class="back-link"
       [href]="'/projects/' + projectId + '/trains'"
       (click)="go($event, ['/projects', projectId, 'trains'])"
-      >Back to the trains</a
+      ><app-icon name="back" />Back to the trains</a
     >
     @if (error(); as e) {
       <app-error-state [title]="e.title" [traceId]="e.traceId" />
     } @else if (train(); as t) {
-      <h1 class="ix-text-h1" data-testid="train-title">{{ t.name }}</h1>
+      <app-page-header
+        icon="train"
+        titleTestId="train-title"
+        subtitle="Manage the dates, service versions and milestones of this release train"
+        [heading]="t.name"
+      />
       @if (t.archived) {
         <p class="note" role="note" data-testid="archived-note">
           This train is archived. It takes no changes until it is restored.
@@ -60,8 +70,7 @@ const DIALOGS = ['milestoneDialog', 'deleteDialog', 'conflictDialog'] as const;
         <p role="alert" data-testid="error-form">{{ message }}</p>
       }
 
-      <section aria-labelledby="details-heading">
-        <h2 id="details-heading" class="ix-text-h2">Details</h2>
+      <app-form-card heading="Details" headingId="details-heading" icon="info">
         <div class="toolbar">
           <ix-input
             data-testid="detail-start"
@@ -108,10 +117,9 @@ const DIALOGS = ['milestoneDialog', 'deleteDialog', 'conflictDialog'] as const;
             }
           </div>
         }
-      </section>
+      </app-form-card>
 
-      <section aria-labelledby="members-heading">
-        <h2 id="members-heading" class="ix-text-h2">Members</h2>
+      <app-form-card heading="Members" headingId="members-heading" icon="cube">
         @if (members().length === 0) {
           <p class="soft" data-testid="no-members">No service versions in this train yet.</p>
         } @else {
@@ -148,7 +156,7 @@ const DIALOGS = ['milestoneDialog', 'deleteDialog', 'conflictDialog'] as const;
                     }
                   </td>
                   <td data-testid="member-released">
-                    {{ m.releasedAt ? m.releasedAt.slice(0, 10) : '' }}
+                    {{ formatDate(m.releasedAt) }}
                   </td>
                   @if (editable()) {
                     <td>
@@ -195,10 +203,9 @@ const DIALOGS = ['milestoneDialog', 'deleteDialog', 'conflictDialog'] as const;
             <p role="alert" data-testid="error-member">{{ message }}</p>
           }
         }
-      </section>
+      </app-form-card>
 
-      <section aria-labelledby="milestones-heading">
-        <h2 id="milestones-heading" class="ix-text-h2">Milestones</h2>
+      <app-form-card heading="Milestones" headingId="milestones-heading" icon="calendar">
         @if (milestones().length === 0) {
           <p class="soft" data-testid="no-milestones">No milestones yet.</p>
         } @else {
@@ -223,10 +230,10 @@ const DIALOGS = ['milestoneDialog', 'deleteDialog', 'conflictDialog'] as const;
                 <tr data-testid="milestone-row">
                   <td data-testid="milestone-name">{{ m.name }}</td>
                   <td>{{ m.kind ?? '' }}</td>
-                  <td data-testid="milestone-planned">{{ m.plannedDate }}</td>
+                  <td data-testid="milestone-planned">{{ formatDate(m.plannedDate) }}</td>
                   <td data-testid="milestone-state">{{ stateOf(m) }}</td>
                   <td data-testid="milestone-reached">
-                    {{ m.reachedAt ? m.reachedAt.slice(0, 16).replace('T', ' ') : '' }}
+                    {{ formatDateTime(m.reachedAt) }}
                   </td>
                   @if (editable()) {
                     <td>
@@ -270,7 +277,7 @@ const DIALOGS = ['milestoneDialog', 'deleteDialog', 'conflictDialog'] as const;
         @if (messages()['milestone']; as message) {
           <p role="alert" data-testid="error-milestone">{{ message }}</p>
         }
-      </section>
+      </app-form-card>
     }
 
     <ix-modal data-testid="milestone-dialog">
@@ -347,9 +354,6 @@ const DIALOGS = ['milestoneDialog', 'deleteDialog', 'conflictDialog'] as const;
     </ix-modal>
   `,
   styles: `
-    section {
-      margin-block: var(--theme-space-6, 1.5rem);
-    }
     .note {
       padding: var(--theme-space-3, 0.75rem) var(--theme-space-4, 1rem);
       border: 1px solid var(--si-sys-color-border-3);
@@ -361,18 +365,6 @@ const DIALOGS = ['milestoneDialog', 'deleteDialog', 'conflictDialog'] as const;
       align-items: flex-end;
       gap: var(--theme-space-2, 0.5rem);
       margin-block: var(--theme-space-3, 0.75rem);
-    }
-    .table {
-      width: 100%;
-      border-collapse: collapse;
-      border: 1px solid var(--si-sys-color-border-3);
-      margin-block: var(--theme-space-4, 1rem);
-    }
-    th,
-    td {
-      padding: var(--theme-space-3, 0.75rem) var(--theme-space-4, 1rem);
-      text-align: start;
-      border-bottom: 1px solid var(--si-sys-color-border-3);
     }
     .chip {
       display: inline-block;
@@ -392,6 +384,8 @@ const DIALOGS = ['milestoneDialog', 'deleteDialog', 'conflictDialog'] as const;
   `,
 })
 export class TrainPage implements OnInit {
+  protected readonly formatDate = formatDate;
+  protected readonly formatDateTime = formatDateTime;
   private readonly api = inject(TRAINS_API);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);

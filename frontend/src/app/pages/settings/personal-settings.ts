@@ -1,3 +1,4 @@
+import { formatDate, formatDateTime } from '../../shared/dates';
 import {
   CUSTOM_ELEMENTS_SCHEMA,
   Component,
@@ -13,6 +14,8 @@ import { SessionService } from '../../auth/session.service';
 import { ErrorState } from '../../states/error-state';
 import { fieldErrors } from '../projects/projects.logic';
 import { KeyRole, checkKey, defaultExpiry, expiryTimestamp, rolesFor, stateOf } from './keys.logic';
+import { FormCard } from '../../shared/form-card';
+import { PageHeader } from '../../shared/page-header';
 
 interface Modal {
   showModal(): Promise<void>;
@@ -29,9 +32,14 @@ interface Modal {
   selector: 'app-personal-settings',
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   providers: [provideKeysApi()],
-  imports: [ErrorState],
+  imports: [ErrorState, FormCard, PageHeader],
   template: `
-    <h1 class="ix-text-h1" data-testid="page-title">Settings</h1>
+    <app-page-header
+      icon="cog"
+      titleTestId="page-title"
+      heading="Settings"
+      subtitle="Your profile and your API keys"
+    />
 
     @if (session.devMode()) {
       <p class="note" role="note" data-testid="dev-notice">
@@ -40,8 +48,7 @@ interface Modal {
       </p>
     }
 
-    <section aria-labelledby="profile-heading">
-      <h2 id="profile-heading" class="ix-text-h2">Profile</h2>
+    <app-form-card heading="Profile" headingId="profile-heading" icon="info">
       <dl class="profile">
         <dt>Name</dt>
         <dd data-testid="profile-name">{{ session.displayName() }}</dd>
@@ -50,21 +57,21 @@ interface Modal {
         <dt>Role</dt>
         <dd data-testid="profile-role">{{ own() }}</dd>
       </dl>
-    </section>
+    </app-form-card>
 
-    <section aria-labelledby="keys-heading">
-      <div class="head">
-        <div>
-          <h2 id="keys-heading" class="ix-text-h2">My API keys</h2>
-          <p class="soft">
-            A key lets a pipeline act as you, never with more rights than you have. Send it in the
-            <code>X-API-Key</code> header.
-          </p>
-        </div>
-        <ix-button data-testid="create-key" icon="plus" (click)="openCreate()"
-          >New API key</ix-button
-        >
-      </div>
+    <app-form-card heading="My API keys" headingId="keys-heading" icon="rules">
+      <ix-button
+        cardActions
+        variant="secondary"
+        data-testid="create-key"
+        icon="plus"
+        (click)="openCreate()"
+        >New API key</ix-button
+      >
+      <p class="soft">
+        A key lets a pipeline act as you, never with more rights than you have. Send it in the
+        <code>X-API-Key</code> header.
+      </p>
 
       @if (error(); as e) {
         <app-error-state [title]="e.title" [traceId]="e.traceId" />
@@ -118,7 +125,7 @@ interface Modal {
           <ix-button variant="secondary" data-testid="more" (click)="more()">Show more</ix-button>
         }
       }
-    </section>
+    </app-form-card>
 
     <ix-modal
       #createDialog
@@ -214,15 +221,6 @@ interface Modal {
     </ix-modal>
   `,
   styles: `
-    section {
-      margin-block: var(--theme-space-6, 1.5rem);
-    }
-    .head {
-      display: flex;
-      align-items: flex-end;
-      justify-content: space-between;
-      gap: var(--theme-space-4, 1rem);
-    }
     .note {
       padding: var(--theme-space-3, 0.75rem) var(--theme-space-4, 1rem);
       border: 1px solid var(--si-sys-color-border-3);
@@ -237,24 +235,6 @@ interface Modal {
     }
     .profile dd {
       margin: 0;
-    }
-    .table {
-      width: 100%;
-      border-collapse: collapse;
-      border: 1px solid var(--si-sys-color-border-3);
-      margin-block: var(--theme-space-4, 1rem);
-    }
-    th,
-    td {
-      padding: var(--theme-space-3, 0.75rem) var(--theme-space-4, 1rem);
-      text-align: start;
-      border-bottom: 1px solid var(--si-sys-color-border-3);
-    }
-    thead th {
-      background: var(--tr-raised, var(--si-sys-color-background-1));
-    }
-    .end {
-      text-align: end;
     }
     .soft {
       color: var(--si-sys-color-text-weak);
@@ -316,11 +296,11 @@ export class PersonalSettings implements OnInit {
   }
 
   protected day(at?: string): string {
-    return at ? at.slice(0, 10) : '';
+    return formatDate(at);
   }
 
   protected time(at: string): string {
-    return `${at.slice(0, 10)} ${at.slice(11, 16)}`;
+    return formatDateTime(at);
   }
 
   protected isActive(key: KeyInfo): boolean {

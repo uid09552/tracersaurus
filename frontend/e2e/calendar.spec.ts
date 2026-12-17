@@ -8,6 +8,7 @@ import {
   mockSchedule,
   type MockEntry,
   type MockMilestone,
+  type MockTrain,
   type Schedule,
 } from './mock-schedule';
 
@@ -176,6 +177,129 @@ test.describe('release calendar (REQ-SCH-005)', () => {
   test('has no accessibility violations', async ({ page }) => {
     await open(page, '/calendar?date=2027-01-16', ENTRIES, false, MILESTONES);
     await expect(byId(page, 'calendar-milestone')).toHaveCount(2);
+    const result = await new AxeBuilder({ page })
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
+      .analyze();
+    expect(result.violations.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
+  });
+});
+
+const RT: MockTrain = {
+  id: TRAIN.id,
+  name: 'RT-2027.01',
+  startDate: '2027-01-04',
+  endDate: '2027-01-29',
+  milestones: MILESTONES,
+  members: [
+    {
+      id: ENTRIES[2].serviceVersionId,
+      serviceName: 'payments',
+      version: '2.4.0',
+      stages: [
+        {
+          stageId: 'stage-dev',
+          stageName: 'dev',
+          requirement: 'optional',
+          state: 'released',
+          actualAt: '2027-01-10T09:00:00Z',
+        },
+        {
+          stageId: 'stage-qa',
+          stageName: 'qa',
+          requirement: 'optional',
+          state: 'planned',
+          plannedDate: '2027-01-15',
+        },
+      ],
+    },
+  ],
+};
+const OLD: MockTrain = {
+  id: '00000000-0000-4000-8000-0000000000c2',
+  name: 'RT-2026.12',
+  startDate: '2026-12-01',
+  endDate: '2026-12-19',
+  milestones: [],
+  members: [],
+};
+
+async function openWithTrains(page: Page, path: string): Promise<void> {
+  await page.clock.setFixedTime(new Date('2027-01-20T10:00:00Z'));
+  await mockBackend(page, { roles: ['viewer'] });
+  await mockSchedule(page, ENTRIES, { trains: [RT, OLD] });
+  await page.goto(path);
+}
+
+test.describe('release calendar with release trains (REQ-SCH-007 to 011)', () => {
+  test('an entry names the release train its version is in', async ({ page }) => {
+    await openWithTrains(page, '/calendar?date=2027-01-16');
+    const entry = cell(page, '2027-01-15').locator('[data-testid="calendar-entry"]');
+    await expect(entry).toContainText('RT-2027.01');
+    await expect(cell(page, '2027-01-04')).not.toContainText('RT-2027.01');
+  });
+
+  test('the strip shows current trains with milestone points, past ones on request', async ({
+    page,
+  }) => {
+    await openWithTrains(page, '/calendar?date=2027-01-16');
+    await expect(byId(page, 'train-card')).toHaveCount(1);
+    await expect(byId(page, 'train-card')).toContainText('In progress');
+    await expect(byId(page, 'train-card')).toContainText('04-01-2027');
+    await expect(byId(page, 'train-point')).toHaveCount(2);
+    await byId(page, 'calendar-show-past').click();
+    await expect(page).toHaveURL(/past=true/);
+    await expect(byId(page, 'train-card')).toHaveCount(2);
+  });
+
+  test('a train card opens the side panel with status, stages and services', async ({ page }) => {
+    await openWithTrains(page, '/calendar?date=2027-01-16');
+    await byId(page, 'train-card').click();
+    await expect(page).toHaveURL(new RegExp(`panel=${RT.id}`));
+    const panel = byId(page, 'train-panel');
+    await expect(panel).toContainText('RT-2027.01');
+    await expect(byId(page, 'panel-status')).toContainText('Delayed');
+    await expect(byId(page, 'panel-stage')).toHaveCount(2);
+    await expect(byId(page, 'panel-service')).toContainText(['payments']);
+    await page.keyboard.press('Escape');
+    await expect(panel).toHaveCount(0);
+    await expect(page).not.toHaveURL(/panel=/);
+  });
+
+  test('a train that the API does not know is not shown', async ({ page }) => {
+    await openWithTrains(
+      page,
+      '/calendar?date=2027-01-16&panel=00000000-0000-4000-8000-0000000000ff',
+    );
+    await expect(byId(page, 'train-panel')).toContainText('Release train not found');
+  });
+
+  test('the train and stage filters narrow the grid and come from the URL', async ({ page }) => {
+    await openWithTrains(page, `/calendar?date=2027-01-16&train=${RT.id}`);
+    await expect(byId(page, 'calendar-entry')).toHaveCount(1);
+    await expect(byId(page, 'calendar-entry')).toContainText('payments 2.4.0');
+    await page.goto('/calendar?date=2027-01-16&stages=dev,prod');
+    await expect(byId(page, 'calendar-entry')).toHaveCount(2);
+    await expect(cell(page, '2027-01-15').locator('[data-testid="calendar-entry"]')).toHaveCount(0);
+  });
+
+  test('export downloads the shown entries as CSV', async ({ page }) => {
+    await openWithTrains(page, '/calendar?date=2027-01-16&stages=qa');
+    await expect(byId(page, 'calendar-entry')).toContainText(['RT-2027.01']);
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      byId(page, 'calendar-export').click(),
+    ]);
+    expect(download.suggestedFilename()).toBe('releases-2026-12-28-2027-01-31.csv');
+    const text = await (await download.createReadStream()).toArray();
+    expect(Buffer.concat(text).toString()).toBe(
+      'Project,Service,Version,Stage,State,Planned,Actual,Late,Release trains\r\n' +
+        'shop,payments,2.4.0,qa,planned,2027-01-15,,yes,RT-2027.01',
+    );
+  });
+
+  test('has no accessibility violations with the panel open', async ({ page }) => {
+    await openWithTrains(page, `/calendar?date=2027-01-16&panel=${RT.id}`);
+    await expect(byId(page, 'panel-status')).toBeVisible();
     const result = await new AxeBuilder({ page })
       .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
       .analyze();

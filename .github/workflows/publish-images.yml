@@ -1,0 +1,79 @@
+# Build, test and scan both container images, then push them to ghcr.io.
+# A push to main publishes `main` and `sha-<commit>`; a tag vX.Y.Z publishes `X.Y.Z` and `latest`
+# (a pre-release such as v1.2.3-rc.1 publishes only its version). Pull requests are covered by
+# backend-image.yml and frontend-image.yml and never push.
+name: publish-images
+
+on:
+  push:
+    branches: [main]
+    tags: ['v[0-9]+.[0-9]+.[0-9]+*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-images-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: ${{ matrix.image }}
+    # A manual run from a feature branch must not publish.
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - component: backend
+            image: tracersaurus-backend
+            local: tracersaurus:local
+          - component: frontend
+            image: tracersaurus-ui
+            local: tracersaurus-ui:local
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Build and test the image
+        run: make docker-test-${{ matrix.component }}
+
+      - name: Scan the image (HIGH and CRITICAL fail)
+        run: make docker-scan-${{ matrix.component }}
+
+      - name: Log in to ghcr.io
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ACTOR: ${{ github.actor }}
+        run: echo "$TOKEN" | docker login ghcr.io --username "$ACTOR" --password-stdin
+
+      - name: Push the image
+        env:
+          LOCAL: ${{ matrix.local }}
+          IMAGE: ${{ matrix.image }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          set -euo pipefail
+          repo="ghcr.io/${OWNER,,}/$IMAGE"
+          if [[ $GITHUB_REF_TYPE == tag ]]; then
+            version="${GITHUB_REF_NAME#v}"
+            if [[ ! $version =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+              echo "error: tag '$GITHUB_REF_NAME' is not vX.Y.Z or vX.Y.Z-prerelease" >&2
+              exit 1
+            fi
+            tags=("$version")
+            if [[ $version != *-* ]]; then tags+=(latest); fi
+          else
+            tags=(main "sha-$GITHUB_SHA")
+          fi
+          for tag in "${tags[@]}"; do
+            docker tag "$LOCAL" "$repo:$tag"
+            docker push "$repo:$tag"
+          done

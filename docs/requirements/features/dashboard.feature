@@ -164,7 +164,7 @@ Feature: Main dashboard: release train status by stage
     Given the release train "RTrain-2026.12" runs from "2026-12-01" to "2027-01-31"
     And "orders 2.16.0" has a planned date "2026-12-28" at "prod"
     When I open the dashboard for "RTrain-2026.12" in "shop"
-    Then the timeline has one column per week from "2026-12-01" to "2027-01-31", labelled with the first day of the week as month-day, such as "11-30"
+    Then the timeline has one column per week from "2026-12-01" to "2027-01-31", labelled with the first day of the week as day-month, such as "30-11"
     And stage bands above the weeks name the selected stages
     And the "prod" bar of "orders" lies in the week of "2026-12-28"
     And the timeline marks today "2026-12-14"
@@ -308,15 +308,28 @@ Feature: Main dashboard: release train status by stage
   Scenario: The train panel shows milestones with their date
     Given "RTrain-2026.12" has the milestone "code-freeze" planned for "2026-12-20"
     When I open the dashboard for "RTrain-2026.12" in "shop"
-    Then the row of "RTrain-2026.12" shows a marker with the date "Dec 20"
+    Then the row of "RTrain-2026.12" shows a marker with the date "20 Dec"
     And the stage spans come from a single timeline request
+
+  @REQ-DSH-041
+  Scenario: The train panel has month and week headers
+    When I open the dashboard for "RTrain-2026.12" in "shop"
+    Then the train panel shows a band per month, such as "December 2026"
+    And a column per week with its number and dates, such as "Week 51" and "14–20 Dec"
+
+  @REQ-DSH-042
+  Scenario: Milestones are speech bubbles that do not overlap
+    Given "RTrain-2026.12" has the milestones "code-freeze" on "2026-12-15", "staging-gate" on "2026-12-16" and "go-live" on "2026-12-17"
+    When I open the dashboard for "RTrain-2026.12" in "shop"
+    Then each milestone is a speech bubble with its date and name, above the bars of the train
+    And no bubble overlaps another
 
   @REQ-DSH-033
   Scenario: A stage bar shows its date
     Given "orders 2.16.0" was released to "dev" on "2026-12-02" and has a planned date "2026-12-28" at "prod"
     When I open the dashboard for "RTrain-2026.12" in "shop"
-    Then the "dev" bar of "orders" shows "12-02"
-    And the "prod" bar of "orders" shows "12-28"
+    Then the "dev" bar of "orders" shows "02-12"
+    And the "prod" bar of "orders" shows "28-12"
 
   @REQ-DSH-032
   Scenario: The overview names the status of the train

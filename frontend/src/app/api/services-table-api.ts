@@ -17,6 +17,8 @@ export interface ServicesTableResult {
 export interface ServicesTableApi {
   /** The services of every project of the tenant. */
   load(): Promise<ServicesTableResult>;
+  create(projectId: string, body: { name: string; description?: string }): Promise<void>;
+  setArchived(serviceId: string, archived: boolean): Promise<void>;
 }
 export const SERVICES_TABLE_API = new InjectionToken<ServicesTableApi>('SERVICES_TABLE_API');
 
@@ -32,6 +34,29 @@ export function createServicesTableApi(
 ): ServicesTableApi {
   const client = makeClient(config, token);
   return {
+    async create(projectId, body) {
+      const { error, response } = await client.post({
+        url: '/projects/{projectId}/services',
+        path: { projectId },
+        headers: { 'Content-Type': 'application/json' },
+        body,
+      });
+      if (!response?.ok) throw toError(error, response);
+    },
+    async setArchived(serviceId, archived) {
+      const read = await client.get({ url: '/services/{serviceId}', path: { serviceId } });
+      if (!read.response?.ok) throw toError(read.error, read.response);
+      const { error, response } = await client.patch({
+        url: '/services/{serviceId}',
+        path: { serviceId },
+        headers: {
+          'Content-Type': 'application/json',
+          'If-Match': read.response.headers.get('ETag') ?? '',
+        },
+        body: { archived },
+      });
+      if (!response?.ok) throw toError(error, response);
+    },
     async load() {
       const projects: ProjectPage['items'] = [];
       let cursor: string | undefined;

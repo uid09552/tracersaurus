@@ -88,6 +88,27 @@ export const MILESTONES: MockMilestone[] = [
   },
 ];
 
+export interface MockTrain {
+  id: string;
+  name: string;
+  startDate: string;
+  endDate: string;
+  milestones: MockMilestone[];
+  members: {
+    id: string;
+    serviceName: string;
+    version: string;
+    stages: {
+      stageId: string;
+      stageName: string;
+      requirement: string;
+      state: string;
+      plannedDate?: string;
+      actualAt?: string;
+    }[];
+  }[];
+}
+
 export interface Schedule {
   /** The query string of every request, in order. */
   requests: URLSearchParams[];
@@ -107,9 +128,48 @@ const sorters: Record<string, (e: MockEntry) => string> = {
 export async function mockSchedule(
   page: Page,
   entries: MockEntry[] = ENTRIES,
-  options: { fail?: boolean; milestones?: MockMilestone[]; timelineFails?: boolean } = {},
+  options: {
+    fail?: boolean;
+    milestones?: MockMilestone[];
+    timelineFails?: boolean;
+    trains?: MockTrain[];
+  } = {},
 ): Promise<Schedule> {
   const state: Schedule = { requests: [], timelines: [] };
+  const trains = options.trains ?? [];
+  const trainOf = (t: MockTrain) => ({
+    id: t.id,
+    projectId: TRAIN.projectId,
+    name: t.name,
+    startDate: t.startDate,
+    endDate: t.endDate,
+    archived: false,
+    audit: {},
+  });
+  await page.route(/\/api\/v1\/trains\/[^/]+(\/members)?$/, async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    const train = trains.find((t) => t.id === path.split('/')[4]);
+    if (!train) {
+      return route.fulfill({
+        status: 404,
+        contentType: 'application/problem+json',
+        json: { type: 'about:blank', title: 'Not found', status: 404 },
+      });
+    }
+    if (!path.endsWith('/members')) return route.fulfill({ json: trainOf(train) });
+    return route.fulfill({
+      json: {
+        items: train.members.map((m) => ({
+          ...m,
+          serviceId: '00000000-0000-4000-8000-000000002001',
+          projectId: TRAIN.projectId,
+          tags: {},
+          archived: false,
+          audit: {},
+        })),
+      },
+    });
+  });
   await page.route(/\/api\/v1\/timeline\?/, async (route) => {
     state.timelines.push(new URL(route.request().url()).searchParams);
     if (options.timelineFails) {
@@ -123,6 +183,14 @@ export async function mockSchedule(
           traceId: 'trace-88',
         },
       });
+    }
+    if (trains.length) {
+      const items = trains.map((t) => ({
+        train: trainOf(t),
+        milestones: t.milestones.map((m) => ({ ...m, audit: {} })),
+        stageWindows: [],
+      }));
+      return route.fulfill({ json: { items, truncated: false } });
     }
     const milestones = options.milestones ?? [];
     const items = milestones.length

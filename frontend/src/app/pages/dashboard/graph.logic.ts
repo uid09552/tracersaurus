@@ -100,3 +100,48 @@ export function buildGraph(
   }
   return { nodes: [...nodes.values()], edges: [...edges.values()] };
 }
+
+const COLUMN_GAP = 210;
+const ROW_GAP = 70;
+
+/**
+ * Node positions, left to right. A node sits one column right of the rightmost
+ * node that depends on it (an edge that closes a cycle does not count), and the
+ * nodes of a column are stacked with a fixed gap around y = 0. The gaps do not
+ * depend on the size of the canvas, so a small graph stays compact.
+ */
+export function layoutGraph(data: GraphData): Map<string, { x: number; y: number }> {
+  const targets = new Map<string, string[]>(data.nodes.map((n) => [n.id, []]));
+  for (const e of data.edges) targets.get(e.source)?.push(e.target);
+
+  // Depth-first: reverse postorder is a topological order once back edges are dropped.
+  const done = new Set<string>();
+  const order: string[] = [];
+  const visit = (id: string): void => {
+    if (done.has(id) || !targets.has(id)) return;
+    done.add(id);
+    [...(targets.get(id) ?? [])].reverse().forEach(visit);
+    order.unshift(id);
+  };
+  data.nodes.forEach((n) => visit(n.id));
+
+  const rank = new Map(order.map((id, i) => [id, i]));
+  const column = new Map(order.map((id) => [id, 0]));
+  for (const id of order) {
+    for (const target of targets.get(id) ?? []) {
+      if ((rank.get(target) ?? -1) > (rank.get(id) ?? 0)) {
+        column.set(target, Math.max(column.get(target) ?? 0, (column.get(id) ?? 0) + 1));
+      }
+    }
+  }
+
+  const columns: string[][] = [];
+  for (const id of order) (columns[column.get(id) ?? 0] ??= []).push(id);
+  const positions = new Map<string, { x: number; y: number }>();
+  columns.forEach((ids, x) =>
+    ids.forEach((id, i) =>
+      positions.set(id, { x: x * COLUMN_GAP, y: (i - (ids.length - 1) / 2) * ROW_GAP }),
+    ),
+  );
+  return positions;
+}

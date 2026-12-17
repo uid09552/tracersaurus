@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { checkEvent, historyOf, liveEvent, stateLabel, type EventInfo } from './versions.logic';
+import {
+  backLabel,
+  checkEvent,
+  historyOf,
+  liveEvent,
+  stateLabel,
+  type EventInfo,
+} from './versions.logic';
 
 const ev = (over: Partial<EventInfo>): EventInfo => ({
   id: 'e1',
@@ -70,4 +77,33 @@ describe('stateLabel', () => {
     expect(stateLabel('skipped')).toBe('Skipped');
     expect(stateLabel('notPlanned')).toBe('Not planned');
   });
+});
+
+describe('backLabel', () => {
+  it.each([
+    ['/', 'Dashboard'],
+    ['/?project=p1&train=t1', 'Dashboard'],
+    ['/services?q=pay', 'Services'],
+    ['/search?q=lodash', 'Search'],
+    ['/search?tab=explore&months=6', 'Explore'],
+    ['/calendar?month=2026-12', 'Calendar'],
+    ['/releases', 'Releases'],
+    ['/projects', 'Projects'],
+    ['/projects/p1', 'Project'],
+    ['/projects/p1/staging', 'Staging board'],
+    ['/projects/p1/trains', 'Release trains'],
+    ['/projects/p1/trains/t1', 'Release train'],
+    ['/projects/p1/services/s1', 'Service'],
+    ['/projects/p1/services/s1/versions', 'Versions'],
+    ['/projects/p1/versions/v2', 'previous version'],
+  ])('%s is "%s"', (url, label) => {
+    expect(backLabel(url)).toBe(label);
+  });
+
+  it.each(['/auth/callback?code=1', '/somewhere/else'])(
+    '%s is not a place to go back to',
+    (url) => {
+      expect(backLabel(url)).toBeNull();
+    },
+  );
 });

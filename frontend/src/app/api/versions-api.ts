@@ -28,6 +28,8 @@ export interface VersionsApi {
   ): Promise<{ items: VersionInfo[]; nextCursor?: string }>;
   version(id: string): Promise<{ version: VersionInfo; etag: string }>;
   update(id: string, etag: string, body: VersionChange): Promise<VersionInfo>;
+  /** Creates the version if it is new. An existing one is left as it is (`created: false`). */
+  create(serviceId: string, version: string): Promise<{ id: string; created: boolean }>;
   events(id: string): Promise<EventRecord[]>;
   record(id: string, key: string, body: NewEvent): Promise<EventRecord>;
   board(projectId: string, includeArchived: boolean, cursor?: string): Promise<BoardInfo>;
@@ -73,6 +75,16 @@ export function createVersionsApi(
         path: { serviceVersionId: id },
       });
       return { version: need(result), etag: result.response?.headers.get('ETag') ?? '' };
+    },
+    async create(serviceId, version) {
+      // The empty body matters: this PUT also updates, and only the fields sent are changed.
+      const result = await client.put<{ 200: VersionInfo; 201: VersionInfo }>({
+        url: '/services/{serviceId}/versions/{version}',
+        path: { serviceId, version },
+        headers: json,
+        body: {},
+      });
+      return { id: need(result).id, created: result.response?.status === 201 };
     },
     async update(id, etag, body) {
       return need(

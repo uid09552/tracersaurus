@@ -9,19 +9,19 @@ describe('stageCell (REQ-DSH-001, REQ-DSH-003)', () => {
         plannedDate: '2026-12-20',
         actualAt: '2026-12-22T10:00:00Z',
       }),
-    ).toEqual({ kind: 'actual', lines: ['planned 2026-12-20', 'actual 2026-12-22'] });
+    ).toEqual({ kind: 'actual', lines: ['planned 20-12-2026', 'actual 22-12-2026'] });
   });
 
   it('is a planned bar when there is only a planned date', () => {
     expect(stageCell({ stageName: 'prod', plannedDate: '2026-12-28' })).toEqual({
       kind: 'planned',
-      lines: ['planned 2026-12-28'],
+      lines: ['planned 28-12-2026'],
     });
   });
 
   it('shows the UTC date of an actual timestamp', () => {
     expect(stageCell({ stageName: 'dev', actualAt: '2026-12-02T23:30:00-05:00' }).lines).toEqual([
-      'actual 2026-12-03',
+      'actual 03-12-2026',
     ]);
   });
 

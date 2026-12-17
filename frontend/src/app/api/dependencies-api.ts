@@ -16,6 +16,10 @@ export interface DependenciesApi {
   version(versionId: string): Promise<VersionInfo>;
   /** One SBOM revision, for the summary in the details panel (REQ-DSH-028). */
   sbom(sbomId: string): Promise<SbomInfo>;
+  /** Links a package by its package URL (with version) to the service version. */
+  add(versionId: string, purl: string): Promise<void>;
+  /** Removes a dependency that was linked by hand. */
+  remove(versionId: string, dependencyId: string): Promise<void>;
 }
 export const DEPENDENCIES_API = new InjectionToken<DependenciesApi>('DEPENDENCIES_API');
 
@@ -29,6 +33,22 @@ export function createDependenciesApi(
 ): DependenciesApi {
   const client = makeClient(config, token);
   return {
+    async add(versionId, purl) {
+      const { error, response } = await client.post({
+        url: '/service-versions/{serviceVersionId}/dependencies',
+        path: { serviceVersionId: versionId },
+        headers: { 'Content-Type': 'application/json' },
+        body: { target: { kind: 'package', purl } },
+      });
+      if (!response?.ok) throw toError(error, response);
+    },
+    async remove(versionId, dependencyId) {
+      const { error, response } = await client.delete({
+        url: '/service-versions/{serviceVersionId}/dependencies/{dependencyId}',
+        path: { serviceVersionId: versionId, dependencyId },
+      });
+      if (!response?.ok) throw toError(error, response);
+    },
     async sbom(sbomId) {
       const result = await client.get<{ 200: SbomInfo }>({
         url: '/sboms/{sbomId}',

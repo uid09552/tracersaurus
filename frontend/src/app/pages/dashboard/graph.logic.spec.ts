@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { DependencyInfo } from '../../api/dependencies-api';
-import { buildGraph, collectDependencies } from './graph.logic';
+import { buildGraph, collectDependencies, layoutGraph } from './graph.logic';
 
 const asDep = (value: object) => value as unknown as DependencyInfo;
 const svc = (id: string, name: string, version: string) =>
@@ -69,5 +69,70 @@ describe('buildGraph (REQ-DSH-025, REQ-DSH-026)', () => {
     const g = buildGraph(root, deps, 'component');
     expect(g.nodes.map((n) => n.label)).toContain('lodash 4.17.21');
     expect(g.edges.map((e) => e.id)).toContain('sv:orders>pkg:lodash');
+  });
+});
+
+describe('layoutGraph', () => {
+  const graph = (ids: string[], edges: [string, string][]) => ({
+    nodes: ids.map((id) => ({ id, label: id, kind: 'service' as const, selected: false })),
+    edges: edges.map(([source, target]) => ({ id: `${source}>${target}`, source, target })),
+  });
+  const at = (g: ReturnType<typeof graph>) => Object.fromEntries(layoutGraph(g));
+
+  it('puts a chain in one row, one column per step', () => {
+    const p = at(
+      graph(
+        ['a', 'b', 'c'],
+        [
+          ['a', 'b'],
+          ['b', 'c'],
+        ],
+      ),
+    );
+    expect([p['a'].y, p['b'].y, p['c'].y]).toEqual([0, 0, 0]);
+    expect(p['b'].x - p['a'].x).toBe(p['c'].x - p['b'].x);
+    expect(p['b'].x).toBeGreaterThan(p['a'].x);
+  });
+
+  it('stacks siblings with a small fixed gap, centered on the root', () => {
+    const p = at(
+      graph(
+        ['a', 'b', 'c', 'd'],
+        [
+          ['a', 'b'],
+          ['a', 'c'],
+          ['a', 'd'],
+        ],
+      ),
+    );
+    expect(p['a'].y).toBe(0);
+    expect([p['b'].y, p['c'].y, p['d'].y]).toEqual([-70, 0, 70]);
+  });
+
+  it('puts a dependency right of every node that uses it', () => {
+    const p = at(
+      graph(
+        ['a', 'b', 'c'],
+        [
+          ['a', 'b'],
+          ['a', 'c'],
+          ['b', 'c'],
+        ],
+      ),
+    );
+    expect(p['c'].x).toBeGreaterThan(p['b'].x);
+  });
+
+  it('terminates on a cycle and places every node', () => {
+    const p = at(
+      graph(
+        ['a', 'b'],
+        [
+          ['a', 'b'],
+          ['b', 'a'],
+        ],
+      ),
+    );
+    expect(Object.keys(p).sort()).toEqual(['a', 'b']);
   });
 });

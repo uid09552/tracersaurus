@@ -1,3 +1,4 @@
+import { formatDate } from '../../shared/dates';
 import { CUSTOM_ELEMENTS_SCHEMA, Component, input, output } from '@angular/core';
 import type { TrainInfo } from '../../api/trains-api';
 import { Icon } from './icon';
@@ -77,7 +78,7 @@ const LABEL: Record<TrainStatus, string> = {
               <button type="button" data-testid="related-choose" (click)="choose.emit(t.id)">
                 {{ t.name }}
               </button>
-              <span class="date">{{ t.startDate }} to {{ t.endDate }}</span>
+              <span class="date">{{ formatDate(t.startDate) }} to {{ formatDate(t.endDate) }}</span>
             </li>
           } @empty {
             <li>No other release trains</li>
@@ -88,6 +89,7 @@ const LABEL: Record<TrainStatus, string> = {
   `,
   styles: `
     .card {
+      container-type: inline-size;
       background: #fff;
       border-radius: 0.9rem;
       box-shadow:
@@ -256,6 +258,42 @@ const LABEL: Record<TrainStatus, string> = {
       font-size: 0.8rem;
       white-space: nowrap;
     }
+    /* Too narrow for a date under each step: the steps stack, with the date on the right. */
+    @container (max-width: 30rem) {
+      .steps {
+        flex-direction: column;
+      }
+      .step {
+        flex-direction: row;
+        gap: 0.5rem;
+        padding: 0.45rem 0 0.45rem 2rem;
+        text-align: start;
+      }
+      .step::before,
+      .step:first-child::before,
+      .step:last-child::before {
+        top: 0;
+        bottom: 0;
+        left: calc(0.55rem + 1px);
+        right: auto;
+        width: 2px;
+        height: auto;
+      }
+      .step:first-child::before {
+        top: 50%;
+      }
+      .step:last-child::before {
+        bottom: 50%;
+      }
+      .dot {
+        top: 50%;
+        left: 0;
+        transform: translateY(-50%);
+      }
+      .text {
+        margin-inline-start: auto;
+      }
+    }
     button:focus-visible,
     a:focus-visible {
       outline: 2px solid #1f6fe0;
@@ -264,6 +302,7 @@ const LABEL: Record<TrainStatus, string> = {
   `,
 })
 export class TrainOverview {
+  protected readonly formatDate = formatDate;
   readonly trainName = input<string>();
   readonly trainId = input<string>();
   readonly progress = input<StageProgress[]>([]);
@@ -289,6 +328,6 @@ export class TrainOverview {
 
   protected text(p: StageProgress): string {
     if (p.state === 'done') return '✓ Done';
-    return p.state === 'expected' ? `Expected ${p.date}` : 'No date yet';
+    return p.state === 'expected' ? `Expected ${formatDate(p.date)}` : 'No date yet';
   }
 }

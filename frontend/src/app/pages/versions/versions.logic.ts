@@ -74,3 +74,27 @@ export function stateLabel(state: string): string {
       return 'Not planned';
   }
 }
+
+const PLACES: [RegExp, string][] = [
+  [/^\/$/, 'Dashboard'],
+  [/^\/services$/, 'Services'],
+  [/^\/search$/, 'Search'],
+  [/^\/calendar$/, 'Calendar'],
+  [/^\/releases$/, 'Releases'],
+  [/^\/settings$/, 'Settings'],
+  [/^\/projects$/, 'Projects'],
+  [/^\/projects\/[^/]+$/, 'Project'],
+  [/^\/projects\/[^/]+\/staging$/, 'Staging board'],
+  [/^\/projects\/[^/]+\/trains$/, 'Release trains'],
+  [/^\/projects\/[^/]+\/trains\/[^/]+$/, 'Release train'],
+  [/^\/projects\/[^/]+\/services\/[^/]+$/, 'Service'],
+  [/^\/projects\/[^/]+\/services\/[^/]+\/versions$/, 'Versions'],
+  [/^\/projects\/[^/]+\/versions\/[^/]+$/, 'previous version'],
+];
+
+/** What the back link calls the page at `url`, or null when it is not a page to go back to. */
+export function backLabel(url: string): string | null {
+  const [path, query = ''] = url.split('?');
+  if (path === '/search' && new URLSearchParams(query).get('tab') === 'explore') return 'Explore';
+  return PLACES.find(([pattern]) => pattern.test(path))?.[1] ?? null;
+}

@@ -2,7 +2,10 @@ import { InjectionToken, Provider } from '@angular/core';
 import { RUNTIME_CONFIG, RuntimeConfig } from '../runtime-config';
 import { AuthService } from '../auth/auth.service';
 import { makeClient, toError } from './api';
-import type { SchedulePage, Timeline } from './generated/types.gen';
+import type { SchedulePage, ServiceVersion, Timeline, Train } from './generated/types.gen';
+
+export type CalendarTrain = Train;
+export type CalendarMember = ServiceVersion;
 
 export type ScheduleResult = SchedulePage;
 export type ScheduleEntryInfo = SchedulePage['items'][number];
@@ -27,6 +30,9 @@ export interface ScheduleApi {
   search(query: ScheduleQuery): Promise<ScheduleResult>;
   /** Trains of the tenant that overlap the range, with their milestones (the calendar shows the milestones). */
   timeline(from: string, to: string, includeArchived: boolean): Promise<TimelineResult>;
+  train(id: string): Promise<CalendarTrain>;
+  /** The service versions in a train, with their stage status. */
+  members(trainId: string): Promise<CalendarMember[]>;
 }
 export const SCHEDULE_API = new InjectionToken<ScheduleApi>('SCHEDULE_API');
 
@@ -62,6 +68,22 @@ export function createScheduleApi(
       });
       if (result.data === undefined) throw toError(result.error, result.response);
       return result.data;
+    },
+    async train(id) {
+      const result = await client.get<{ 200: CalendarTrain }>({
+        url: '/trains/{trainId}',
+        path: { trainId: id },
+      });
+      if (result.data === undefined) throw toError(result.error, result.response);
+      return result.data;
+    },
+    async members(trainId) {
+      const result = await client.get<{ 200: { items: CalendarMember[] } }>({
+        url: '/trains/{trainId}/members',
+        path: { trainId },
+      });
+      if (result.data === undefined) throw toError(result.error, result.response);
+      return result.data.items;
     },
   };
 }

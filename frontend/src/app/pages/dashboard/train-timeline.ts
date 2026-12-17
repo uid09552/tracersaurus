@@ -1,11 +1,15 @@
+import { formatDate, formatDayMonth } from '../../shared/dates';
 import {
   CUSTOM_ELEMENTS_SCHEMA,
   Component,
+  ElementRef,
   OnInit,
   computed,
+  effect,
   input,
   output,
   signal,
+  viewChild,
 } from '@angular/core';
 import type { TrainInfo } from '../../api/trains-api';
 import { Icon } from './icon';
@@ -15,11 +19,14 @@ import {
   StageSpan,
   Preset,
   barOf,
+  dayMonth,
   dayPosition,
   datePosition,
-  daysIn,
+  headerOf,
   rangeOf,
+  rangeText,
   spanBar,
+  stackBubbles,
   stageSpans,
   trainState,
 } from './train-timeline.logic';
@@ -125,13 +132,47 @@ function readHidden(): boolean {
         @if (trains().length === 0) {
           <p class="none" data-testid="train-timeline-empty">No release trains yet.</p>
         } @else {
-          <div class="table" role="table" aria-label="Release trains by date">
+          <div class="timeline-table" role="table" aria-label="Release trains by date">
+            <div class="row dates" role="presentation">
+              <span></span><span></span>
+              <span class="scale" #scale>
+                <span class="months">
+                  @for (m of header().months; track m.from) {
+                    <span
+                      class="month"
+                      data-testid="train-month"
+                      [style.left.%]="m.left"
+                      [style.width.%]="m.width"
+                      >{{ m.label }}</span
+                    >
+                  }
+                </span>
+                <span class="weeks">
+                  @for (w of header().weeks; track w.from) {
+                    <span
+                      class="week"
+                      data-testid="train-week"
+                      [style.left.%]="w.left"
+                      [style.width.%]="w.width"
+                    >
+                      <strong>{{ w.label }}</strong>
+                      <span>{{ w.dates }}</span>
+                    </span>
+                  }
+                </span>
+              </span>
+            </div>
             <div class="row head" role="row">
               <span role="columnheader" class="name">Release Train</span>
               <span role="columnheader" class="state">Status</span>
               <span role="presentation" class="scale">
-                @for (m of marks(); track m.date) {
-                  <span class="mark" [style.left.%]="m.left">{{ m.label }}</span>
+                @for (w of header().weeks; track w.from) {
+                  <span class="mark" [style.left.%]="w.left">{{ shortDate(w.from) }}</span>
+                }
+                @if (todayAt() !== undefined) {
+                  <span class="today-pill" [style.left.%]="todayAt()"
+                    >Today · {{ todayText() }}</span
+                  >
                 }
               </span>
             </div>
@@ -158,7 +199,13 @@ function readHidden(): boolean {
                 <span role="cell" class="state">
                   <span class="pill" [attr.data-state]="stateOf(t)">{{ stateOf(t) }}</span>
                 </span>
-                <span role="cell" class="scale lane">
+                @let bubbles = milestonesFor(t);
+                <span role="cell" class="scale lane" [style.min-height.px]="laneHeight(bubbles)">
+                  @for (w of header().weeks; track w.from) {
+                    @if (!$first) {
+                      <span class="grid" [style.left.%]="w.left"></span>
+                    }
+                  }
                   @if (todayAt() !== undefined) {
                     <span class="today" [style.left.%]="todayAt()"></span>
                   }
@@ -172,9 +219,11 @@ function readHidden(): boolean {
                         [attr.data-done]="sp.done"
                         [style.left.%]="b.left"
                         [style.width.%]="b.width"
-                        [attr.title]="sp.stage + ': ' + sp.from + ' – ' + sp.to"
+                        [attr.title]="
+                          sp.stage + ': ' + formatDate(sp.from) + ' – ' + formatDate(sp.to)
+                        "
                       >
-                        {{ sp.stage }} ({{ shortDate(sp.from) }}–{{ shortDate(sp.to) }})
+                        {{ spanText(sp, b.width) }}
                       </span>
                     }
                   } @empty {
@@ -185,21 +234,42 @@ function readHidden(): boolean {
                         [attr.data-state]="stateOf(t)"
                         [style.left.%]="b.left"
                         [style.width.%]="b.width"
-                        [attr.title]="t.startDate + ' – ' + t.endDate"
+                        [attr.title]="formatDate(t.startDate) + ' – ' + formatDate(t.endDate)"
                       >
-                        {{ shortDate(t.startDate) }} – {{ shortDate(t.endDate) }}
+                        {{ rangeText(t.startDate, t.endDate) }}
                       </span>
                     }
                   }
-                  @for (m of milestonesFor(t); track m.name) {
+                  @if (bubbles.length > 0) {
+                    <span class="m-line" [style.top.px]="levels(bubbles) * 28 + 10"></span>
+                  }
+                  @for (m of bubbles; track m.name) {
                     <span
                       class="milestone"
                       data-testid="train-milestone"
-                      [style.left.%]="m.left"
-                      [attr.title]="m.name + ': ' + m.plannedDate"
+                      [attr.title]="m.name + ': ' + formatDate(m.plannedDate)"
                     >
-                      <span class="flag" aria-hidden="true"></span>
-                      <span class="m-date">{{ shortDate(m.plannedDate) }}</span>
+                      <span
+                        class="stem"
+                        aria-hidden="true"
+                        [style.left.%]="m.left"
+                        [style.top.px]="m.level * 28 + 26"
+                        [style.height.px]="(levels(bubbles) - m.level) * 28 - 16"
+                      ></span>
+                      <span
+                        class="flag"
+                        aria-hidden="true"
+                        [style.left.%]="m.left"
+                        [style.top.px]="levels(bubbles) * 28 + 10"
+                      ></span>
+                      <span
+                        class="bubble"
+                        data-testid="milestone-bubble"
+                        [style.left.px]="m.x"
+                        [style.width.px]="m.width"
+                        [style.top.px]="m.level * 28 + 4"
+                        ><span aria-hidden="true">◆</span> {{ m.text }}</span
+                      >
                     </span>
                   }
                 </span>
@@ -289,7 +359,7 @@ function readHidden(): boolean {
       margin: 0.75rem 0 0;
       color: #4b5b73;
     }
-    .table {
+    .timeline-table {
       margin-top: 0.6rem;
     }
     .row {
@@ -349,19 +419,92 @@ function readHidden(): boolean {
       height: 100%;
       min-height: 2rem;
     }
+    .row.dates {
+      border-top: 0;
+      min-height: 4.6rem;
+    }
+    .row.dates:hover {
+      background: none;
+    }
+    .months,
+    .weeks {
+      position: absolute;
+      left: 0;
+      right: 0;
+    }
+    .months {
+      top: 0;
+      height: 1.6rem;
+    }
+    .weeks {
+      top: 1.6rem;
+      bottom: 0;
+    }
+    .month,
+    .week {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      box-sizing: border-box;
+      overflow: hidden;
+      white-space: nowrap;
+      border-inline-start: 1px solid #edf0f5;
+    }
+    .month {
+      font-size: 0.7rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: #4b5b73;
+      border-bottom: 1px solid #edf0f5;
+    }
+    .week {
+      font-size: 0.7rem;
+      color: #4b5b73;
+    }
+    .week strong {
+      font-size: 0.78rem;
+      color: #1b2a41;
+    }
     .mark {
       position: absolute;
-      transform: translateX(-50%);
-      font-size: 0.75rem;
+      top: 50%;
+      transform: translateY(-50%);
+      padding-inline-start: 0.35rem;
+      font-size: 0.7rem;
       white-space: nowrap;
+    }
+    .today-pill {
+      position: absolute;
+      z-index: 2;
+      top: 50%;
+      transform: translate(-50%, -50%);
+      border-radius: 0.35rem;
+      background: #1f6fe0;
+      color: #fff;
+      padding: 0.1rem 0.45rem;
+      font-size: 0.7rem;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    .grid {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      border-inline-start: 1px solid #edf0f5;
     }
     .lane {
       border-inline-start: 1px solid #edf0f5;
     }
     .bar {
       position: absolute;
-      top: 0.35rem;
       bottom: 0.35rem;
+      height: 1.7rem;
+      box-sizing: border-box;
       display: flex;
       align-items: center;
       padding-inline: 0.5rem;
@@ -402,29 +545,45 @@ function readHidden(): boolean {
       background: #f7c47a;
     }
     .milestone {
+      display: contents;
+    }
+    .m-line {
       position: absolute;
-      top: 0;
-      bottom: 0;
-      display: flex;
-      align-items: center;
-      gap: 0.2rem;
-      transform: translateX(-0.4rem);
-      pointer-events: auto;
+      left: 0;
+      right: 0;
+      border-top: 1px dashed #c3cddd;
+    }
+    .stem {
+      position: absolute;
+      border-inline-start: 2px solid #1b2a41;
+      transform: translateX(-1px);
     }
     .flag {
-      width: 0.8rem;
-      height: 0.8rem;
-      transform: rotate(45deg);
-      background: #1b2a41;
-      border: 2px solid #fff;
-      box-shadow: 0 0 0 1px #1b2a41;
+      position: absolute;
+      z-index: 1;
+      box-sizing: border-box;
+      width: 0.7rem;
+      height: 0.7rem;
+      transform: translate(-50%, -50%) rotate(45deg);
+      background: #e9edf4;
+      border: 2px solid #1b2a41;
     }
-    .m-date {
+    .bubble {
+      position: absolute;
+      z-index: 1;
+      box-sizing: border-box;
+      height: 22px;
+      line-height: 22px;
+      padding-inline: 0.5rem;
+      border-radius: 0.35rem;
+      background: #1b2a41;
+      color: #fff;
       font-size: 0.7rem;
       font-weight: 600;
-      background: rgb(255 255 255 / 85%);
-      border-radius: 0.3rem;
-      padding-inline: 0.2rem;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      box-shadow: 0 1px 3px rgb(20 40 80 / 25%);
     }
     .today {
       position: absolute;
@@ -440,6 +599,7 @@ function readHidden(): boolean {
   `,
 })
 export class TrainTimeline implements OnInit {
+  protected readonly formatDate = formatDate;
   readonly trains = input<TrainInfo[]>([]);
   readonly selectedId = input<string>();
   readonly today = input<Date>(new Date());
@@ -462,26 +622,41 @@ export class TrainTimeline implements OnInit {
     return m === 'custom' ? this.custom() : rangeOf(m, this.today());
   });
   protected readonly todayAt = computed(() => dayPosition(this.today(), this.range()));
-  /** A label on each Monday of the range. */
-  protected readonly marks = computed(() => {
-    const range = this.range();
-    const total = daysIn(range);
-    const start = Date.parse(`${range.from}T00:00:00Z`);
-    const marks: { date: string; label: string; left: number }[] = [];
-    for (let i = 0; i < total; i++) {
-      const d = new Date(start + i * 86_400_000);
-      if (i === 0 || d.getUTCDay() === 1) {
-        marks.push({
-          date: d.toISOString().slice(0, 10),
-          label: this.shortDate(d.toISOString()),
-          left: ((i + 0.5) / total) * 100,
-        });
-      }
-    }
-    return marks;
-  });
+  protected readonly header = computed(() => headerOf(this.range()));
+  protected readonly todayText = computed(() => dayMonth(this.today().toISOString()));
+  protected readonly rangeText = rangeText;
+
+  private readonly scale = viewChild<ElementRef<HTMLElement>>('scale');
+  /** Width of the date scale in pixels: how many bubbles fit side by side depends on it. */
+  private readonly laneWidth = signal(800);
+
+  constructor() {
+    effect((onCleanup) => {
+      const element = this.scale()?.nativeElement;
+      if (!element || typeof ResizeObserver === 'undefined') return;
+      const observer = new ResizeObserver(([entry]) => {
+        if (entry.contentRect.width > 0) this.laneWidth.set(entry.contentRect.width);
+      });
+      observer.observe(element);
+      onCleanup(() => observer.disconnect());
+    });
+  }
+
+  protected spanText(span: StageSpan, width: number): string {
+    const text = `${span.stage} · ${rangeText(span.from, span.to)}`;
+    // About 6.5 px a character at this font size, plus the padding of the bar.
+    return text.length * 6.5 + 16 <= (width / 100) * this.laneWidth() ? text : span.stage;
+  }
+
+  protected levels(bubbles: { level: number }[]): number {
+    return bubbles.reduce((most, b) => Math.max(most, b.level + 1), 0);
+  }
+
+  protected laneHeight(bubbles: { level: number }[]): number {
+    return bubbles.length > 0 ? this.levels(bubbles) * 28 + 54 : 38;
+  }
   protected readonly rangeLabel = computed(
-    () => `${this.shortDate(this.range().from)} – ${this.shortDate(this.range().to)}`,
+    () => `${formatDate(this.range().from)} – ${formatDate(this.range().to)}`,
   );
 
   protected pick(value: string | string[]): void {
@@ -534,9 +709,15 @@ export class TrainTimeline implements OnInit {
   });
 
   protected milestonesFor(t: TrainInfo) {
-    return (this.milestones()[t.id] ?? [])
-      .map((m) => ({ ...m, left: datePosition(m.plannedDate, this.range()) }))
-      .filter((m): m is typeof m & { left: number } => m.left !== undefined);
+    const lane = this.laneWidth();
+    const shown = (this.milestones()[t.id] ?? []).flatMap((m) => {
+      const left = datePosition(m.plannedDate, this.range());
+      if (left === undefined) return [];
+      const text = `${dayMonth(m.plannedDate)} · ${m.name}`;
+      return [{ ...m, left, text, width: Math.min(text.length * 6.5 + 32, 240, lane) }];
+    });
+    const placed = stackBubbles(shown, lane);
+    return shown.map((m, i) => ({ ...m, ...placed[i] }));
   }
 
   protected spanBarOf(span: StageSpan) {
@@ -552,10 +733,6 @@ export class TrainTimeline implements OnInit {
   }
 
   protected shortDate(date: string): string {
-    return new Date(`${date.slice(0, 10)}T00:00:00Z`).toLocaleDateString('en-US', {
-      month: 'short',
-      day: 'numeric',
-      timeZone: 'UTC',
-    });
+    return formatDayMonth(date);
   }
 }

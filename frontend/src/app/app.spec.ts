@@ -8,6 +8,8 @@ import { API, Api, ApiError, MeInfo, PROJECTS_API, ProjectInfo, ProjectsApi } fr
 import { AuthService } from './auth/auth.service';
 import { SessionService } from './auth/session.service';
 import { RUNTIME_CONFIG } from './runtime-config';
+import { ProjectSwitcher } from './shell/project-switcher';
+import { ProjectsService } from './shell/projects.service';
 
 const q = (el: Element, id: string) => el.querySelector(`[data-testid="${id}"]`);
 const prop = (el: Element, name: string) => (el as unknown as Record<string, unknown>)[name];
@@ -213,6 +215,62 @@ describe('Cockpit shell', () => {
     q(el, 'project-switcher')!.dispatchEvent(new CustomEvent('valueChange', { detail: 'p2' }));
     await harness.fixture.whenStable();
     expect(TestBed.inject(Router).url).toBe('/?project=p2');
+  });
+
+  describe('remembered project', () => {
+    const KEY = 'tracersaurus.project';
+    beforeEach(() => localStorage.clear());
+    afterEach(() => localStorage.clear());
+
+    it('asks to select a project', async () => {
+      const { el } = await render();
+      expect(prop(q(el, 'project-switcher')!, 'i18nPlaceholder')).toBe('Select project');
+    });
+
+    it('stores the selection in the browser', async () => {
+      const { el, harness } = await render();
+      q(el, 'project-switcher')!.dispatchEvent(new CustomEvent('valueChange', { detail: 'p2' }));
+      await harness.fixture.whenStable();
+      expect(localStorage.getItem(KEY)).toBe('p2');
+    });
+
+    it('selects the stored project again when the URL names none', async () => {
+      localStorage.setItem(KEY, 'p2');
+      const { el } = await render();
+      await vi.waitFor(() => expect(TestBed.inject(Router).url).toBe('/?project=p2'));
+      expect(prop(q(el, 'project-switcher')!, 'value')).toBe('p2');
+    });
+
+    it('keeps it when the user comes back to the dashboard from another page', async () => {
+      localStorage.setItem(KEY, 'p2');
+      const { harness } = await render('/settings');
+      await harness.navigateByUrl('/');
+      await vi.waitFor(() => expect(TestBed.inject(Router).url).toBe('/?project=p2'));
+    });
+
+    it('ignores a stored project that no longer exists', async () => {
+      localStorage.setItem(KEY, 'gone');
+      const { harness } = await render();
+      await harness.fixture.whenStable();
+      expect(TestBed.inject(Router).url).toBe('/');
+    });
+
+    it('does not redirect a deep link before the router has read the URL', async () => {
+      localStorage.setItem(KEY, 'p2');
+      TestBed.inject(ProjectsService).projects.set(projects);
+      const router = TestBed.inject(Router);
+      expect(router.navigated).toBe(false);
+      const navigate = vi.spyOn(router, 'navigateByUrl');
+      TestBed.createComponent(ProjectSwitcher);
+      expect(navigate).not.toHaveBeenCalled();
+    });
+
+    it('lets a shared link win and remembers its project', async () => {
+      localStorage.setItem(KEY, 'p1');
+      await render('/?project=p2');
+      await vi.waitFor(() => expect(localStorage.getItem(KEY)).toBe('p2'));
+      expect(TestBed.inject(Router).url).toBe('/?project=p2');
+    });
   });
 
   it('shows the error state with the traceId instead of the page when /me fails', async () => {

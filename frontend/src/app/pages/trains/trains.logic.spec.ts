@@ -62,7 +62,7 @@ describe('milestoneState', () => {
 describe('windowText', () => {
   it('shows the dates of a train', () => {
     expect(windowText({ startDate: '2027-02-01', endDate: '2027-03-31' })).toBe(
-      '2027-02-01 to 2027-03-31',
+      '01-02-2027 to 31-03-2027',
     );
   });
 });

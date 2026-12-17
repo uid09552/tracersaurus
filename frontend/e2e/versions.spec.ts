@@ -41,6 +41,19 @@ async function closed(page: Page, dialog: string) {
   );
 }
 
+/** WCAG contrast ratio of two computed `rgb(...)` colors. */
+function contrast(a: string, b: string): number {
+  const luminance = (color: string) => {
+    const [r, g, bl] = (color.match(/[\d.]+/g) ?? []).slice(0, 3).map((part) => {
+      const c = Number(part) / (color.startsWith('color(') ? 1 : 255);
+      return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * bl;
+  };
+  const [light, dark] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (light + 0.05) / (dark + 0.05);
+}
+
 const user: Scenario = { roles: ['user'] };
 const viewer: Scenario = { roles: ['viewer'] };
 const list = `/projects/${PROJECT}/services/${SERVICE}/versions`;
@@ -71,6 +84,58 @@ test.describe('version list', () => {
 });
 
 test.describe('version detail', () => {
+  test('back goes to the page the version was opened from', async ({ page }) => {
+    await open(page, user, list);
+    await byId(page, 'version-link').first().click();
+    await expect(byId(page, 'version-title')).toBeVisible();
+    await expect(byId(page, 'back')).toHaveText('Back to Versions');
+    await byId(page, 'back').click();
+    await expect(page).toHaveURL(new RegExp(`${list}$`));
+  });
+
+  test('opened from a link, back goes to the service; the breadcrumb does too', async ({
+    page,
+  }) => {
+    await open(page, user, detail(V240));
+    const service = `/projects/${PROJECT}/services/${SERVICE}`;
+    await expect(byId(page, 'back')).toHaveText('Back to service');
+    await expect(byId(page, 'back')).toHaveAttribute('href', service);
+    await expect(byId(page, 'crumb-service')).toHaveAttribute('href', service);
+    await expect(byId(page, 'crumb-dashboard')).toHaveAttribute('href', `/?project=${PROJECT}`);
+  });
+
+  test('the buttons in the card headers can be seen', async ({ page }) => {
+    await open(page, user, detail(V240));
+    for (const id of ['edit-notes', 'show-tag-form', 'add-component', 'upload-sbom']) {
+      const colors = await byId(page, id).evaluate((host) => {
+        const button = host.shadowRoot!.querySelector('button')!;
+        const clear = (color: string) => color === 'rgba(0, 0, 0, 0)' || /\/\s*0\)$/.test(color);
+        // What is behind the label: the first element upwards that paints a background.
+        let node: Element | null = button;
+        let behind = 'rgba(0, 0, 0, 0)';
+        while (node && clear(behind)) {
+          behind = getComputedStyle(node).backgroundColor;
+          node = node.parentElement ?? ((node.getRootNode() as ShadowRoot).host || null);
+        }
+        return { text: getComputedStyle(button).color, behind };
+      });
+      expect(contrast(colors.text, colors.behind), id).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  test('a tag can be edited', async ({ page }) => {
+    const state = await open(page, user, detail(V240));
+    await byId(page, 'tag-row').locator('[data-testid="edit-tag"]').click();
+    await expect(input(page, 'tag-key-input')).toHaveValue('commit');
+    await expect(input(page, 'tag-value-input')).toHaveValue('4f2a9c1');
+    await input(page, 'tag-value-input').fill('beef123');
+    await byId(page, 'add-tag').click();
+    await byId(page, 'save-tags').click();
+    await expect
+      .poll(() => state.versions.find((v) => v.id === V240)?.tags)
+      .toEqual({ commit: 'beef123' });
+  });
+
   test('release notes are rendered without running anything from them', async ({ page }) => {
     await open(page, user, detail(V240));
     const notes = byId(page, 'notes');
@@ -104,6 +169,7 @@ test.describe('version detail', () => {
   test('add a tag and save', async ({ page }) => {
     const v = await open(page, user, detail(V240));
     await expect(byId(page, 'save-tags')).toHaveAttribute('disabled', '');
+    await byId(page, 'show-tag-form').click();
     await input(page, 'tag-key-input').fill('Bad Key');
     await byId(page, 'add-tag').click();
     await expect(byId(page, 'error-tag')).toBeVisible();
@@ -165,6 +231,7 @@ test.describe('version detail', () => {
   test('amending asks for a reason and replaces the event', async ({ page }) => {
     const v = await open(page, user, detail(V240));
     const qa = card(page, 'qa');
+    await qa.locator('[data-testid="history-toggle"]').click();
     await qa.locator('[data-testid="amend-event"]').click();
     await expect(byId(page, 'event-dialog')).toContainText('Amend event');
     await input(page, 'event-date').fill('2027-01-20');
@@ -222,7 +289,7 @@ test.describe('staging board', () => {
     const cells = byId(page, 'board-cell');
     await expect(cells.nth(0)).toContainText('2.4.0');
     await expect(cells.nth(1)).toContainText('2.3.0');
-    await expect(cells.nth(1)).toContainText('Next: 2.4.0 on 2027-01-15');
+    await expect(cells.nth(1)).toContainText('Next: 2.4.0 on 15-01-2027');
     await expect(cells.nth(2)).toContainText('Not reached (mandatory)');
     await cells.nth(0).locator('a').click();
     await expect(byId(page, 'version-title')).toHaveText('payments 2.4.0');

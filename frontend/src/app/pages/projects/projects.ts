@@ -1,3 +1,4 @@
+import { formatDate } from '../../shared/dates';
 import {
   CUSTOM_ELEMENTS_SCHEMA,
   Component,
@@ -114,7 +115,7 @@ interface Modal {
                   }
                 </div>
               </td>
-              <td>{{ p.audit.createdAt.slice(0, 10) }}</td>
+              <td>{{ formatDate(p.audit.createdAt) }}</td>
               <td class="end">
                 <div class="actions">
                   <ix-button
@@ -220,31 +221,6 @@ interface Modal {
       gap: var(--theme-space-2, 0.5rem);
       margin-bottom: var(--theme-space-4, 1rem);
     }
-    .table {
-      width: 100%;
-      border-collapse: collapse;
-      border: 1px solid var(--si-sys-color-border-3);
-    }
-    th,
-    td {
-      padding: var(--theme-space-3, 0.75rem) var(--theme-space-4, 1rem);
-      text-align: start;
-      border-bottom: 1px solid var(--si-sys-color-border-3);
-    }
-    thead th {
-      background: var(--tr-raised, var(--si-sys-color-background-1));
-    }
-    .end {
-      text-align: end;
-    }
-    .sort {
-      all: unset;
-      cursor: pointer;
-      font-weight: 600;
-    }
-    .sort:focus-visible {
-      outline: 2px solid var(--si-sys-color-border-accent);
-    }
     .soft {
       color: var(--si-sys-color-text-weak);
     }
@@ -263,6 +239,7 @@ interface Modal {
   `,
 })
 export class Projects implements OnInit {
+  protected readonly formatDate = formatDate;
   private readonly api = inject(PROJECTS_API);
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);

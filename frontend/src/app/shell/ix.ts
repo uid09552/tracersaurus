@@ -1,16 +1,30 @@
 import { provideAppInitializer } from '@angular/core';
 import { addIcons } from '@siemens/ix-icons';
 import {
+  iconCalendar,
   iconCogwheel,
   iconHome,
   iconLogOut,
   iconPlus,
   iconProject,
   iconRocket,
+  iconSearch,
   iconUser,
 } from '@siemens/ix-icons/icons';
 import { defineCustomElements as defineIconElements } from '@siemens/ix-icons/loader';
 import { defineCustomElements as defineIxElements } from '@siemens/ix/loader';
+
+export const ICONS = {
+  iconCalendar,
+  iconCogwheel,
+  iconHome,
+  iconLogOut,
+  iconPlus,
+  iconProject,
+  iconRocket,
+  iconSearch,
+  iconUser,
+};
 
 /**
  * Registers the Siemens iX web components (DESIGN.md). The same two calls as
@@ -23,6 +37,6 @@ export function provideIx() {
   return provideAppInitializer(() => {
     defineIconElements();
     defineIxElements();
-    addIcons({ iconCogwheel, iconHome, iconLogOut, iconPlus, iconProject, iconRocket, iconUser });
+    addIcons(ICONS);
   });
 }

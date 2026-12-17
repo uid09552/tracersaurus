@@ -1,3 +1,4 @@
+import { formatDate } from '../../shared/dates';
 /** What one stage of one service version shows: `actual` when there is an actual date (a solid bar), `planned` with only a planned date (an outlined bar), `none` without dates. */
 export interface StageCell {
   kind: 'actual' | 'planned' | 'none';
@@ -12,8 +13,8 @@ export function stageCell(status: {
   actualAt?: string;
 }): StageCell {
   const lines: string[] = [];
-  if (status.plannedDate) lines.push(`planned ${status.plannedDate}`);
-  if (status.actualAt) lines.push(`actual ${utcDate(status.actualAt)}`);
+  if (status.plannedDate) lines.push(`planned ${formatDate(status.plannedDate)}`);
+  if (status.actualAt) lines.push(`actual ${formatDate(utcDate(status.actualAt))}`);
   const kind = status.actualAt ? 'actual' : status.plannedDate ? 'planned' : 'none';
   return { kind, lines };
 }

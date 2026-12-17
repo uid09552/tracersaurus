@@ -1,5 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { barOf, rangeOf, trainState, daysIn, stageSpans, spanBar } from './train-timeline.logic';
+import {
+  barOf,
+  dayMonth,
+  headerOf,
+  rangeOf,
+  rangeText,
+  stackBubbles,
+  trainState,
+  daysIn,
+  stageSpans,
+  spanBar,
+} from './train-timeline.logic';
 
 const train = (startDate: string, endDate: string, archived = false) => ({
   startDate,
@@ -56,5 +67,73 @@ describe('train timeline logic', () => {
     const range = { from: '2026-12-07', to: '2026-12-20' };
     expect(spanBar({ from: '2026-12-01', to: '2026-12-09' }, range)?.left).toBe(0);
     expect(spanBar({ from: '2026-11-01', to: '2026-11-09' }, range)).toBeUndefined();
+  });
+});
+
+describe('train timeline header and labels (REQ-DSH-041)', () => {
+  it('writes a day and a range with month names', () => {
+    expect(dayMonth('2026-12-05')).toBe('05 Dec');
+    expect(rangeText('2026-12-15', '2026-12-23')).toBe('15–23 Dec');
+    expect(rangeText('2026-12-24', '2027-01-02')).toBe('24 Dec – 02 Jan');
+    expect(rangeText('2026-12-24', '2026-12-24')).toBe('24 Dec');
+  });
+
+  it('has a column per ISO week, across the year end', () => {
+    const { weeks } = headerOf({ from: '2026-12-14', to: '2027-01-10' });
+    expect(weeks).toEqual([
+      { from: '2026-12-14', label: 'Week 51', dates: '14–20 Dec', left: 0, width: 25 },
+      { from: '2026-12-21', label: 'Week 52', dates: '21–27 Dec', left: 25, width: 25 },
+      { from: '2026-12-28', label: 'Week 53', dates: '28 Dec – 03 Jan', left: 50, width: 25 },
+      { from: '2027-01-04', label: 'Week 01', dates: '04–10 Jan', left: 75, width: 25 },
+    ]);
+  });
+
+  it('clips the first and last week to a range that does not start on a Monday', () => {
+    const { weeks } = headerOf({ from: '2026-12-17', to: '2026-12-22' });
+    expect(weeks.map((w) => [w.label, w.dates])).toEqual([
+      ['Week 51', '17–20 Dec'],
+      ['Week 52', '21–22 Dec'],
+    ]);
+  });
+
+  it('has a band per month', () => {
+    const { months } = headerOf({ from: '2026-12-14', to: '2027-01-10' });
+    expect(months.map((m) => m.label)).toEqual(['December 2026', 'January 2027']);
+    expect(months[0].width).toBeCloseTo((18 / 28) * 100);
+    expect(months[1].left).toBeCloseTo((18 / 28) * 100);
+  });
+});
+
+describe('milestone speech bubbles (REQ-DSH-042)', () => {
+  it('centers a bubble over its date', () => {
+    expect(stackBubbles([{ left: 50, width: 100 }], 1000)).toEqual([{ x: 450, level: 0 }]);
+  });
+
+  it('keeps a bubble inside the lane', () => {
+    expect(stackBubbles([{ left: 1, width: 100 }], 1000)[0].x).toBe(0);
+    expect(stackBubbles([{ left: 99, width: 100 }], 1000)[0].x).toBe(900);
+  });
+
+  it('puts a bubble that would overlap on the next level, and reuses a free one', () => {
+    const placed = stackBubbles(
+      [
+        { left: 30, width: 100 },
+        { left: 34, width: 100 },
+        { left: 80, width: 100 },
+      ],
+      1000,
+    );
+    expect(placed.map((b) => b.level)).toEqual([0, 1, 0]);
+  });
+
+  it('answers in the order given, whatever the order of the dates', () => {
+    const placed = stackBubbles(
+      [
+        { left: 34, width: 100 },
+        { left: 30, width: 100 },
+      ],
+      1000,
+    );
+    expect(placed.map((b) => b.level)).toEqual([1, 0]);
   });
 });

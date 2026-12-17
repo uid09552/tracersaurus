@@ -103,6 +103,7 @@ test.describe('project settings: stages', () => {
       .nth(3)
       .locator('[data-testid="archive-stage"]')
       .click();
+    await byId(page, 'confirm-ok').click();
     await expect(stageNames(page)).toHaveText(['dev', 'qa', 'prod']);
   });
 

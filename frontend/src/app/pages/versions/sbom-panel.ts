@@ -1,11 +1,15 @@
+import { formatDateTime } from '../../shared/dates';
+import { FormCard } from '../../shared/form-card';
 import {
   CUSTOM_ELEMENTS_SCHEMA,
   Component,
+  ElementRef,
   OnDestroy,
   OnInit,
   inject,
   input,
   signal,
+  viewChild,
 } from '@angular/core';
 import { ApiError } from '../../api/api';
 import { SBOMS_API, SbomItem, provideSbomsApi } from '../../api/sboms-api';
@@ -24,14 +28,25 @@ const POLL_MAX = 120;
   selector: 'app-sbom-panel',
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   providers: [provideSbomsApi()],
-  imports: [ErrorState],
+  imports: [ErrorState, FormCard],
   template: `
-    <section aria-labelledby="sbom-heading" data-testid="sbom-panel">
-      <h2 id="sbom-heading" class="ix-text-h2">SBOMs</h2>
+    <app-form-card heading="SBOMs" headingId="sbom-heading" icon="doc" data-testid="sbom-panel">
+      @if (session.canWrite()) {
+        <ix-button
+          cardActions
+          variant="secondary"
+          icon="plus"
+          data-testid="upload-sbom"
+          [disabled]="busy()"
+          (click)="fileInput()?.nativeElement?.click()"
+          >Upload SBOM</ix-button
+        >
+      }
       @if (session.canWrite()) {
         <div class="upload">
           <label for="sbom-file">SBOM file (CycloneDX or SPDX JSON)</label>
           <input
+            #file
             id="sbom-file"
             data-testid="sbom-file"
             type="file"
@@ -77,10 +92,7 @@ const POLL_MAX = 120;
           <tbody>
             @for (s of items(); track s.id) {
               <tr data-testid="sbom-row">
-                <td>
-                  {{ s.uploadedAt.slice(0, 16).replace('T', ' ')
-                  }}{{ s.current ? ' (current)' : '' }}
-                </td>
+                <td>{{ formatDateTime(s.uploadedAt) }}{{ s.current ? ' (current)' : '' }}</td>
                 <td>{{ s.format }} {{ s.specVersion ?? '' }}</td>
                 <td data-testid="sbom-status">{{ s.status }}</td>
                 <td data-testid="sbom-components">{{ s.componentCount ?? '' }}</td>
@@ -98,7 +110,7 @@ const POLL_MAX = 120;
           </tbody>
         </table>
       }
-    </section>
+    </app-form-card>
   `,
   styles: `
     .upload {
@@ -106,16 +118,6 @@ const POLL_MAX = 120;
       flex-direction: column;
       gap: var(--theme-space-2, 0.5rem);
       margin-block: var(--theme-space-3, 0.75rem);
-    }
-    .table {
-      width: 100%;
-      border-collapse: collapse;
-    }
-    th,
-    td {
-      padding: var(--theme-space-3, 0.75rem) var(--theme-space-4, 1rem);
-      text-align: start;
-      border-bottom: 1px solid var(--si-sys-color-border-3);
     }
     .soft {
       color: var(--si-sys-color-text-weak);
@@ -130,7 +132,9 @@ const POLL_MAX = 120;
   `,
 })
 export class SbomPanel implements OnInit, OnDestroy {
+  protected readonly formatDateTime = formatDateTime;
   readonly versionId = input.required<string>();
+  protected readonly fileInput = viewChild<ElementRef<HTMLInputElement>>('file');
   protected readonly session = inject(SessionService);
   private readonly api = inject(SBOMS_API);
 

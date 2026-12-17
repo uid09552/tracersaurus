@@ -15,3 +15,4 @@
 | REQ-STAGE-005 | Exactly one active stage per project is the release-of-record stage. Setting `releaseOfRecord` on another stage moves the flag; the release time of every service version in the project is then taken from the new stage, including for past releases. |
 | REQ-STAGE-006 | Archiving the release-of-record stage gets 409 until the flag has moved. |
 | REQ-STAGE-007 | An archived stage keeps its stage events. It is left out of `listStages`, the staging board and new stage events (422 when an event names it). |
+| REQ-STAGE-008 | The UI offers a `user` "Delete" on a stage. It asks for confirmation and archives the stage (REQ-STAGE-007). |

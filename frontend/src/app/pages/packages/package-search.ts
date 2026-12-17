@@ -11,6 +11,10 @@ import { SessionService } from '../../auth/session.service';
 import { ErrorState } from '../../states/error-state';
 import { checkTag } from '../settings/settings.logic';
 import { stateLabel } from '../versions/versions.logic';
+import { FormCard } from '../../shared/form-card';
+import { toSignal } from '@angular/core/rxjs-interop';
+import { Explore } from '../explore/explore';
+import { Icon } from '../dashboard/icon';
 
 /**
  * Global package search (T8.4, REQ-PKG-005): "which services contain X". Search
@@ -21,216 +25,255 @@ import { stateLabel } from '../versions/versions.logic';
   selector: 'app-package-search',
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   providers: [providePackagesApi()],
-  imports: [ErrorState],
+  imports: [ErrorState, Explore, FormCard, Icon],
   template: `
-    <h1 class="ix-text-h1" data-testid="page-title">Search packages</h1>
-    <form
-      class="filters"
-      role="search"
-      aria-label="Search packages"
-      (submit)="$event.preventDefault()"
-    >
-      <ix-input
-        data-testid="search-q"
-        label="Package"
-        placeholder="Name, namespace or purl"
-        [value]="q()"
-        (valueChange)="type($event.detail)"
-      ></ix-input>
-    </form>
-
-    @if (error(); as e) {
-      <app-error-state [title]="e.title" [traceId]="e.traceId" />
-    } @else if (q().length >= 2 && !loading() && results().length === 0) {
-      <ix-empty-state
-        data-testid="empty-state"
-        header="No package found"
-        subHeader="No package of this tenant matches the search."
-      ></ix-empty-state>
-    } @else if (results().length > 0) {
-      <table class="table" data-testid="package-table">
-        <caption class="visually-hidden">
-          Matching packages
-        </caption>
-        <thead>
-          <tr>
-            <th scope="col">Package</th>
-            <th scope="col">Type</th>
-            <th scope="col">Used by</th>
-          </tr>
-        </thead>
-        <tbody>
-          @for (p of results(); track p.id) {
-            <tr data-testid="package-row">
-              <td>
-                <a
-                  data-testid="package-link"
-                  [href]="'/search?package=' + p.id"
-                  (click)="open($event, p)"
-                  >{{ label(p) }}</a
-                >
-              </td>
-              <td>{{ p.type }}</td>
-              <td data-testid="row-count">{{ p.dependentCount }}</td>
-            </tr>
-          }
-        </tbody>
-      </table>
-      @if (next()) {
-        <ix-button variant="secondary" data-testid="more-packages" (click)="morePackages()"
-          >Show more</ix-button
+    <h1 class="ix-text-h1" data-testid="page-title">Search</h1>
+    <nav class="tabs" aria-label="Search views">
+      @for (t of tabs; track t.id) {
+        <a
+          [attr.data-testid]="'tab-' + t.id"
+          [href]="t.id === 'explore' ? '/search?tab=explore' : '/search'"
+          [attr.aria-current]="tab() === t.id ? 'page' : null"
+          (click)="openTab($event, t.id)"
+          ><app-icon [name]="t.icon" />{{ t.label }}</a
         >
       }
-    }
+    </nav>
 
-    @if (selected(); as p) {
-      <section aria-labelledby="package-title" data-testid="package-detail">
-        <h2 id="package-title" class="ix-text-h2">{{ label(p) }}</h2>
-        @if (p.purl) {
-          <p data-testid="detail-purl">{{ p.purl }}</p>
-        }
-        @if (p.licenses?.length) {
-          <p data-testid="detail-licenses">Licenses: {{ p.licenses!.join(', ') }}</p>
-        }
-        @if (tagList(p).length > 0) {
-          <ul class="tags" aria-label="Tags" data-testid="detail-tags">
-            @for (t of tagList(p); track t) {
-              <li>{{ t }}</li>
+    @if (tab() === 'explore') {
+      @defer (on immediate) {
+        <app-explore />
+      }
+    } @else {
+      <form
+        class="filters"
+        role="search"
+        aria-label="Search packages"
+        (submit)="$event.preventDefault()"
+      >
+        <ix-input
+          data-testid="search-q"
+          label="Package"
+          placeholder="Name, namespace or purl"
+          [value]="q()"
+          (valueChange)="type($event.detail)"
+        ></ix-input>
+      </form>
+
+      @if (error(); as e) {
+        <app-error-state [title]="e.title" [traceId]="e.traceId" />
+      } @else if (q().length >= 2 && !loading() && results().length === 0) {
+        <ix-empty-state
+          data-testid="empty-state"
+          header="No package found"
+          subHeader="No package of this tenant matches the search."
+        ></ix-empty-state>
+      } @else if (results().length > 0) {
+        <table class="table" data-testid="package-table">
+          <caption class="visually-hidden">
+            Matching packages
+          </caption>
+          <thead>
+            <tr>
+              <th scope="col">Package</th>
+              <th scope="col">Type</th>
+              <th scope="col">Used by</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (p of results(); track p.id) {
+              <tr data-testid="package-row">
+                <td>
+                  <a
+                    data-testid="package-link"
+                    [href]="'/search?package=' + p.id"
+                    (click)="open($event, p)"
+                    >{{ label(p) }}</a
+                  >
+                </td>
+                <td>{{ p.type }}</td>
+                <td data-testid="row-count">{{ p.dependentCount }}</td>
+              </tr>
             }
-          </ul>
+          </tbody>
+        </table>
+        @if (next()) {
+          <ix-button variant="secondary" data-testid="more-packages" (click)="morePackages()"
+            >Show more</ix-button
+          >
         }
-        @if (session.canWrite()) {
-          <section aria-labelledby="edit-tags-heading" data-testid="tag-editor">
-            <h3 id="edit-tags-heading" class="ix-text-h3">Edit tags</h3>
-            <ul class="list">
-              @for (t of draftEntries(); track t[0]) {
-                <li class="row" data-testid="tag-row">
-                  <span
-                    ><strong>{{ t[0] }}</strong> = {{ t[1] }}</span
-                  >
-                  <ix-button variant="secondary" data-testid="remove-tag" (click)="removeTag(t[0])"
-                    >Remove</ix-button
-                  >
-                </li>
+      }
+
+      @if (selected(); as p) {
+        <section aria-labelledby="package-title" data-testid="package-detail">
+          <h2 id="package-title" class="ix-text-h2">{{ label(p) }}</h2>
+          @if (p.purl) {
+            <p data-testid="detail-purl">{{ p.purl }}</p>
+          }
+          @if (p.licenses?.length) {
+            <p data-testid="detail-licenses">Licenses: {{ p.licenses!.join(', ') }}</p>
+          }
+          @if (tagList(p).length > 0) {
+            <ul class="tags" aria-label="Tags" data-testid="detail-tags">
+              @for (t of tagList(p); track t) {
+                <li>{{ t }}</li>
               }
             </ul>
-            <div class="filters">
-              <ix-input
-                data-testid="tag-key-input"
-                label="Key"
-                placeholder="license-file"
-                [value]="tagKey"
-                (valueChange)="tagKey = $event.detail"
-              ></ix-input>
-              <ix-input
-                data-testid="tag-value-input"
-                label="Value"
-                [value]="tagValue"
-                (valueChange)="tagValue = $event.detail"
-              ></ix-input>
-              <ix-button data-testid="add-tag" (click)="addTag()">Add tag</ix-button>
-            </div>
-            @if (tagMessage()) {
-              <p role="alert" data-testid="error-tag">{{ tagMessage() }}</p>
-            }
-            <ix-button data-testid="save-tags" [disabled]="!tagsChanged()" (click)="saveTags()"
-              >Save tags</ix-button
+          }
+          @if (session.canWrite()) {
+            <app-form-card
+              heading="Edit tags"
+              headingId="edit-tags-heading"
+              icon="tag"
+              data-testid="tag-editor"
             >
-            @if (saveMessage()) {
-              <p role="alert" data-testid="error-tags">{{ saveMessage() }}</p>
-            }
-          </section>
-        }
-
-        <h3 class="ix-text-h3">Service versions that contain it</h3>
-        <ix-checkbox
-          data-testid="transitive"
-          label="Include indirect dependents"
-          [checked]="transitive()"
-          (checkedChange)="setTransitive($event.detail)"
-        ></ix-checkbox>
-        @if (dependentsError(); as e) {
-          <app-error-state [title]="e.title" [traceId]="e.traceId" />
-        } @else if (dependents().length === 0 && !loadingDependents()) {
-          <ix-empty-state
-            data-testid="dependents-empty"
-            header="Nobody contains this package"
-            subHeader="No service version has it in a current SBOM or as a manual dependency."
-          ></ix-empty-state>
-        } @else {
-          @if (truncated()) {
-            <p role="alert" data-testid="truncated">
-              The list is incomplete: the search stopped at its limits.
-            </p>
-          }
-          @if (archivedHidden()) {
-            <p class="soft" data-testid="archived-hidden">
-              {{ archivedHidden() }} withdrawn
-              {{ archivedHidden() === 1 ? 'version is' : 'versions are' }} not shown.
-            </p>
-          }
-          <table class="table" data-testid="dependents-table">
-            <caption class="visually-hidden">
-              Service versions that contain the package
-            </caption>
-            <thead>
-              <tr>
-                <th scope="col">Service</th>
-                <th scope="col">Project</th>
-                <th scope="col">Version</th>
-                <th scope="col">Via</th>
-                <th scope="col">Stages</th>
-              </tr>
-            </thead>
-            <tbody>
-              @for (d of dependents(); track d.serviceVersion.serviceVersionId) {
-                <tr data-testid="dependent-row">
-                  <td data-testid="dependent-service">{{ d.serviceVersion.serviceName }}</td>
-                  <td>{{ d.projectName }}</td>
-                  <td>
-                    <a
-                      data-testid="dependent-version"
-                      [href]="
-                        '/projects/' +
-                        d.serviceVersion.projectId +
-                        '/versions/' +
-                        d.serviceVersion.serviceVersionId
-                      "
-                      (click)="goto($event, d)"
-                      >{{ d.serviceVersion.version }}</a
+              <ul class="list">
+                @for (t of draftEntries(); track t[0]) {
+                  <li class="row" data-testid="tag-row">
+                    <span
+                      ><strong>{{ t[0] }}</strong> = {{ t[1] }}</span
                     >
-                  </td>
-                  <td>{{ d.direct ? 'Direct' : (d.path ?? []).join(' → ') }}</td>
-                  <td>{{ stages(d) }}</td>
-                </tr>
+                    <ix-button
+                      variant="secondary"
+                      data-testid="remove-tag"
+                      (click)="removeTag(t[0])"
+                      >Remove</ix-button
+                    >
+                  </li>
+                }
+              </ul>
+              <div class="filters">
+                <ix-input
+                  data-testid="tag-key-input"
+                  label="Key"
+                  placeholder="license-file"
+                  [value]="tagKey"
+                  (valueChange)="tagKey = $event.detail"
+                ></ix-input>
+                <ix-input
+                  data-testid="tag-value-input"
+                  label="Value"
+                  [value]="tagValue"
+                  (valueChange)="tagValue = $event.detail"
+                ></ix-input>
+                <ix-button data-testid="add-tag" (click)="addTag()">Add tag</ix-button>
+              </div>
+              @if (tagMessage()) {
+                <p role="alert" data-testid="error-tag">{{ tagMessage() }}</p>
               }
-            </tbody>
-          </table>
-          @if (nextDependents()) {
-            <ix-button variant="secondary" data-testid="more-dependents" (click)="moreDependents()"
-              >Show more</ix-button
-            >
+              <ix-button data-testid="save-tags" [disabled]="!tagsChanged()" (click)="saveTags()"
+                >Save tags</ix-button
+              >
+              @if (saveMessage()) {
+                <p role="alert" data-testid="error-tags">{{ saveMessage() }}</p>
+              }
+            </app-form-card>
           }
-        }
-      </section>
+
+          <h3 class="ix-text-h3">Service versions that contain it</h3>
+          <ix-checkbox
+            data-testid="transitive"
+            label="Include indirect dependents"
+            [checked]="transitive()"
+            (checkedChange)="setTransitive($event.detail)"
+          ></ix-checkbox>
+          @if (dependentsError(); as e) {
+            <app-error-state [title]="e.title" [traceId]="e.traceId" />
+          } @else if (dependents().length === 0 && !loadingDependents()) {
+            <ix-empty-state
+              data-testid="dependents-empty"
+              header="Nobody contains this package"
+              subHeader="No service version has it in a current SBOM or as a manual dependency."
+            ></ix-empty-state>
+          } @else {
+            @if (truncated()) {
+              <p role="alert" data-testid="truncated">
+                The list is incomplete: the search stopped at its limits.
+              </p>
+            }
+            @if (archivedHidden()) {
+              <p class="soft" data-testid="archived-hidden">
+                {{ archivedHidden() }} withdrawn
+                {{ archivedHidden() === 1 ? 'version is' : 'versions are' }} not shown.
+              </p>
+            }
+            <table class="table" data-testid="dependents-table">
+              <caption class="visually-hidden">
+                Service versions that contain the package
+              </caption>
+              <thead>
+                <tr>
+                  <th scope="col">Service</th>
+                  <th scope="col">Project</th>
+                  <th scope="col">Version</th>
+                  <th scope="col">Via</th>
+                  <th scope="col">Stages</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (d of dependents(); track d.serviceVersion.serviceVersionId) {
+                  <tr data-testid="dependent-row">
+                    <td data-testid="dependent-service">{{ d.serviceVersion.serviceName }}</td>
+                    <td>{{ d.projectName }}</td>
+                    <td>
+                      <a
+                        data-testid="dependent-version"
+                        [href]="
+                          '/projects/' +
+                          d.serviceVersion.projectId +
+                          '/versions/' +
+                          d.serviceVersion.serviceVersionId
+                        "
+                        (click)="goto($event, d)"
+                        >{{ d.serviceVersion.version }}</a
+                      >
+                    </td>
+                    <td>{{ d.direct ? 'Direct' : (d.path ?? []).join(' → ') }}</td>
+                    <td>{{ stages(d) }}</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+            @if (nextDependents()) {
+              <ix-button
+                variant="secondary"
+                data-testid="more-dependents"
+                (click)="moreDependents()"
+                >Show more</ix-button
+              >
+            }
+          }
+        </section>
+      }
     }
   `,
   styles: `
+    .tabs {
+      display: flex;
+      gap: var(--theme-space-2, 0.5rem);
+      margin-block: var(--theme-space-4, 1rem);
+    }
+    .tabs a {
+      display: inline-flex;
+      align-items: center;
+      gap: var(--theme-space-2, 0.5rem);
+      padding: var(--theme-space-2, 0.5rem) var(--theme-space-4, 1rem);
+      border: 1px solid var(--si-sys-color-border-3);
+      border-radius: var(--theme-space-2, 0.5rem);
+      background: var(--si-sys-color-background-1);
+      color: inherit;
+      font-weight: 600;
+      text-decoration: none;
+    }
+    .tabs a[aria-current] {
+      border-color: transparent;
+      background: var(--si-sys-color-background-accent);
+      color: var(--si-sys-color-text-on-accent);
+    }
     .filters {
       display: flex;
       gap: var(--theme-space-3, 0.75rem);
       margin-block: var(--theme-space-4, 1rem);
-    }
-    .table {
-      width: 100%;
-      border-collapse: collapse;
-      margin-block-end: var(--theme-space-4, 1rem);
-    }
-    th,
-    td {
-      padding: var(--theme-space-3, 0.75rem) var(--theme-space-4, 1rem);
-      text-align: start;
-      border-bottom: 1px solid var(--si-sys-color-border-3);
     }
     .tags {
       display: flex;
@@ -266,6 +309,22 @@ export class PackageSearch implements OnInit {
   private readonly router = inject(Router);
   protected readonly session = inject(SessionService);
   private etag = '';
+  private readonly queryParams = toSignal(inject(ActivatedRoute).queryParamMap, {
+    requireSync: true,
+  });
+  protected readonly tabs = [
+    { id: 'search', label: 'Search', icon: 'search' },
+    { id: 'explore', label: 'Explore', icon: 'graph' },
+  ];
+  protected tab(): string {
+    return this.queryParams().get('tab') === 'explore' ? 'explore' : 'search';
+  }
+  protected openTab(event: Event, id: string): void {
+    event.preventDefault();
+    void this.router.navigate([], {
+      queryParams: id === 'explore' ? { tab: 'explore' } : {},
+    });
+  }
   protected tagKey = '';
   protected tagValue = '';
   protected readonly draft = signal<Record<string, string>>({});

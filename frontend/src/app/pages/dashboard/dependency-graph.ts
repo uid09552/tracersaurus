@@ -14,7 +14,7 @@ import type { Core, ElementDefinition } from 'cytoscape';
 import { ApiError } from '../../api/api';
 import { DEPENDENCIES_API, DependencyInfo } from '../../api/dependencies-api';
 import { Icon } from './icon';
-import { GraphView, buildGraph, collectDependencies } from './graph.logic';
+import { GraphView, buildGraph, collectDependencies, layoutGraph } from './graph.logic';
 import type { TreeRoot } from './dependency-tree';
 
 /**
@@ -262,6 +262,7 @@ export class DependencyGraph implements OnChanges, OnDestroy {
         data: { id: e.id, source: e.source, target: e.target },
       })),
     ];
+    const positions = layoutGraph(data);
     const text = this.token('--si-sys-color-text-primary', 'black');
     const accent = '#1f6fe0';
     this.cy = cytoscape({
@@ -270,16 +271,10 @@ export class DependencyGraph implements OnChanges, OnDestroy {
       minZoom: 0.3,
       maxZoom: 1,
       layout: {
-        name: 'breadthfirst',
-        directed: true,
-        roots: [`sv:${root.id}`],
+        name: 'preset',
         padding: 16,
-        spacingFactor: 1.25,
-        // Left to right, like the reference: swap the axes of the top-down layout.
-        transform: (_node: unknown, position: { x: number; y: number }) => ({
-          x: position.y,
-          y: position.x,
-        }),
+        fit: true,
+        positions: (node: { id(): string }) => positions.get(node.id()) ?? { x: 0, y: 0 },
       } as never,
       style: [
         {

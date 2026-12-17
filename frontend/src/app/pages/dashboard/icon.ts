@@ -21,6 +21,12 @@ const PATHS: Record<string, string> = {
   plus: 'M12 5v14 M5 12h14',
   rocket: 'M5 19c0-3 1-4 3-4l-1-3 5-7c2-2 6-2 7-2 0 1 0 5-2 7l-7 5-3-1c0 2-1 3-4 3z M14 9h.01',
   arrow: 'M5 12h14 M13 6l6 6-6 6',
+  back: 'M19 12H5 M11 6l-6 6 6 6',
+  info: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z M12 11v6 M12 7h.01',
+  history: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z M12 7v5l3 2',
+  rules: 'M4 6l1.5 1.5L8 5 M4 12l1.5 1.5L8 11 M4 18l1.5 1.5L8 17 M12 6h8 M12 12h8 M12 18h8',
+  cog: 'M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7z M12 2v3 M12 19v3 M2 12h3 M19 12h3 M5 5l2 2 M17 17l2 2 M19 5l-2 2 M7 17l-2 2',
+  save: 'M4 4h13l3 3v13H4z M8 4v5h8V4 M8 20v-6h8v6',
 };
 
 /** An inline line icon; decorative unless a label is set by the parent. */

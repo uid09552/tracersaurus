@@ -1,8 +1,10 @@
+import { formatDate } from '../../shared/dates';
 import { CUSTOM_ELEMENTS_SCHEMA, Component, OnInit, inject, signal } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { ApiError } from '../../api/api';
 import { BoardInfo, VERSIONS_API, provideVersionsApi } from '../../api/versions-api';
 import { ErrorState } from '../../states/error-state';
+import { Icon } from '../dashboard/icon';
 
 type Cell = BoardInfo['rows'][number]['cells'][number];
 
@@ -15,10 +17,13 @@ type Cell = BoardInfo['rows'][number]['cells'][number];
   selector: 'app-staging-board',
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   providers: [provideVersionsApi()],
-  imports: [ErrorState],
+  imports: [Icon, ErrorState],
   template: `
-    <a [href]="'/projects/' + projectId" (click)="go($event, ['/projects', projectId])"
-      >Back to the project</a
+    <a
+      class="back-link"
+      [href]="'/projects/' + projectId"
+      (click)="go($event, ['/projects', projectId])"
+      ><app-icon name="back" />Back to the project</a
     >
     <h1 class="ix-text-h1">Staging board</h1>
 
@@ -40,7 +45,7 @@ type Cell = BoardInfo['rows'][number]['cells'][number];
             subHeader="Add a service to the project to see where its versions are."
           ></ix-empty-state>
         } @else {
-          <div class="scroll">
+          <div class="table-scroll">
             <table class="table" data-testid="board-table">
               <caption class="visually-hidden">
                 Newest version per service and stage
@@ -68,13 +73,13 @@ type Cell = BoardInfo['rows'][number]['cells'][number];
                             "
                             >{{ r.version }}</a
                           >
-                          <span class="soft">{{ r.actualAt.slice(0, 10) }}</span>
+                          <span class="soft">{{ formatDate(r.actualAt) }}</span>
                         } @else {
                           <span class="soft" data-testid="board-none">{{ none(cell) }}</span>
                         }
                         @if (cell.nextPlanned; as p) {
                           <div class="soft" data-testid="board-planned">
-                            Next: {{ p.version }} on {{ p.plannedDate }}
+                            Next: {{ p.version }} on {{ formatDate(p.plannedDate) }}
                           </div>
                         }
                       </td>
@@ -92,21 +97,6 @@ type Cell = BoardInfo['rows'][number]['cells'][number];
     }
   `,
   styles: `
-    .scroll {
-      overflow-x: auto;
-    }
-    .table {
-      width: 100%;
-      border-collapse: collapse;
-      border: 1px solid var(--si-sys-color-border-3);
-      margin-block: var(--theme-space-4, 1rem);
-    }
-    th,
-    td {
-      padding: var(--theme-space-3, 0.75rem) var(--theme-space-4, 1rem);
-      text-align: start;
-      border-bottom: 1px solid var(--si-sys-color-border-3);
-    }
     .soft {
       color: var(--si-sys-color-text-weak);
     }
@@ -120,6 +110,7 @@ type Cell = BoardInfo['rows'][number]['cells'][number];
   `,
 })
 export class StagingBoard implements OnInit {
+  protected readonly formatDate = formatDate;
   private readonly api = inject(VERSIONS_API);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);

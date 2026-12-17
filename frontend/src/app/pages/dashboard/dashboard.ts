@@ -1,3 +1,4 @@
+import { formatDateTime } from '../../shared/dates';
 import {
   CUSTOM_ELEMENTS_SCHEMA,
   Component,
@@ -253,7 +254,9 @@ type Failure = { title: string; traceId?: string };
                         <dt>Components</dt>
                         <dd>{{ b.componentCount ?? '—' }}</dd>
                         <dt>Licenses</dt>
-                        <dd data-testid="sbom-licenses">{{ b.licenses.length ? b.licenses.join(', ') : '—' }}</dd>
+                        <dd data-testid="sbom-licenses">
+                          {{ b.licenses.length ? b.licenses.join(', ') : '—' }}
+                        </dd>
                         <dt>Status</dt>
                         <dd>{{ b.status }}</dd>
                       </dl>
@@ -752,7 +755,7 @@ export class Dashboard implements OnInit, OnDestroy {
   }
 
   protected when(timestamp: string | undefined): string {
-    return timestamp ? new Date(timestamp).toLocaleString() : '—';
+    return timestamp ? formatDateTime(timestamp) : '—';
   }
 
   protected chooseTrain(value: string | string[]): void {

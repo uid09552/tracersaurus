@@ -63,7 +63,7 @@ test.describe('main dashboard', () => {
     await expect(bar(page, 'orders', 'dev')).toHaveAttribute('data-kind', 'actual');
     await expect(bar(page, 'orders', 'qa')).toHaveAttribute('data-kind', 'actual');
     await expect(bar(page, 'cart', 'prod')).toHaveAttribute('data-kind', 'planned');
-    await expect(bar(page, 'cart', 'prod')).toContainText('planned 2026-12-28');
+    await expect(bar(page, 'cart', 'prod')).toContainText('planned 28-12-2026');
   });
 
   test('REQ-DSH-002: only the selected stages are in the timeline', async ({ page }) => {
@@ -95,8 +95,8 @@ test.describe('main dashboard', () => {
     await page.locator('summary').click();
 
     const qa = page.locator('[data-testid="dates-row"][data-service="orders"] td[data-stage="qa"]');
-    await expect(qa).toContainText('planned 2026-12-20');
-    await expect(qa).toContainText('actual 2026-12-22');
+    await expect(qa).toContainText('planned 20-12-2026');
+    await expect(qa).toContainText('actual 22-12-2026');
     // No date outside a stage column: the name and version cells never show a date.
     await expect(
       page
@@ -104,7 +104,7 @@ test.describe('main dashboard', () => {
         .filter({ hasText: /planned|actual/ }),
     ).toHaveCount(0);
     await expect(bar(page, 'orders', 'qa')).toContainText(
-      'qa: planned 2026-12-20, actual 2026-12-22',
+      'qa: planned 20-12-2026, actual 22-12-2026',
     );
   });
 
@@ -259,7 +259,7 @@ test.describe('release table tree and timeline', () => {
     await toggle(page, 'orders').click();
 
     await expect(bar(page, 'payments', 'dev')).toHaveAttribute('data-kind', 'actual');
-    await expect(bar(page, 'payments', 'dev')).toContainText('actual 2026-12-04');
+    await expect(bar(page, 'payments', 'dev')).toContainText('actual 04-12-2026');
   });
 
   test('REQ-DSH-019: selecting a dependency row shows its details', async ({ page }) => {
@@ -299,8 +299,8 @@ test.describe('release table tree and timeline', () => {
 
     const weeks = page.locator('th.week');
     await expect(weeks).toHaveCount(9);
-    await expect(weeks.first()).toContainText('11-30');
-    await expect(weeks.last()).toContainText('01-25');
+    await expect(weeks.first()).toContainText('30-11');
+    await expect(weeks.last()).toContainText('25-01');
     await expect(byId(page, 'stage-band').first()).toBeVisible();
     // 2026-12-28 is in the fifth week column (index 4).
     await expect(
@@ -333,7 +333,7 @@ test.describe('overview', () => {
     await expect(step('dev')).toHaveAttribute('data-state', 'done');
     await expect(step('qa')).toHaveAttribute('data-state', 'done');
     await expect(step('prod')).toHaveAttribute('data-state', 'expected');
-    await expect(step('prod')).toContainText('Expected 2026-12-29');
+    await expect(step('prod')).toContainText('Expected 29-12-2026');
   });
 
   test('REQ-DSH-023: related releases list the other trains and select one', async ({ page }) => {
@@ -341,7 +341,7 @@ test.describe('overview', () => {
 
     const related = byId(page, 'related-train');
     await expect(related).toHaveCount(3);
-    await expect(related.filter({ hasText: 'RTrain-2026.11' })).toContainText('2026-11-04');
+    await expect(related.filter({ hasText: 'RTrain-2026.11' })).toContainText('04-11-2026');
     await expect(related.filter({ hasText: 'RTrain-2026.10' })).toBeVisible();
 
     await related.filter({ hasText: 'RTrain-2026.11' }).getByRole('button').click();
@@ -585,11 +585,11 @@ test.describe('train panel (REQ-DSH-034 to 036)', () => {
   test('REQ-DSH-035: a preset or a custom date range', async ({ page }) => {
     await open(page, user, dashboard(TRAIN));
     await byId(page, 'range-2W').click();
-    await expect(byId(page, 'train-range-text')).toHaveText('Dec 14 – Dec 27');
+    await expect(byId(page, 'train-range-text')).toHaveText('14-12-2026 – 27-12-2026');
     await byId(page, 'range-custom').click();
     await byId(page, 'range-from').fill('2026-12-01');
     await byId(page, 'range-to').fill('2026-12-31');
-    await expect(byId(page, 'train-range-text')).toHaveText('Dec 1 – Dec 31');
+    await expect(byId(page, 'train-range-text')).toHaveText('01-12-2026 – 31-12-2026');
   });
 
   test('REQ-DSH-037: each train is cut into its stages, in color', async ({ page }) => {
@@ -605,7 +605,11 @@ test.describe('train panel (REQ-DSH-034 to 036)', () => {
     await expect(spans.nth(0)).toHaveAttribute('data-done', 'true');
     await expect(spans.nth(2)).toHaveAttribute('data-stage', 'prod');
     await expect(spans.nth(2)).toHaveAttribute('data-done', 'false');
-    await expect(spans.nth(0)).toContainText('Dec 1–Dec 2');
+    // Too narrow for its dates: the name only, the dates on hover.
+    await expect(spans.nth(0)).toHaveText('dev');
+    await expect(spans.nth(0)).toHaveAttribute('title', 'dev: 01-12-2026 – 02-12-2026');
+    // Wide enough: name and dates.
+    await expect(spans.nth(2)).toHaveText(/prod · .*\d\d Dec/);
   });
 
   test('REQ-DSH-038: the shown train is remembered and preselected', async ({ page }) => {
@@ -646,8 +650,46 @@ test.describe('train panel (REQ-DSH-034 to 036)', () => {
       `[data-testid="train-row"][data-train="${TRAIN}"] [data-testid="train-milestone"]`,
     );
     await expect(marker).toHaveCount(1);
-    await expect(marker).toContainText('Dec 20');
-    await expect(marker).toHaveAttribute('title', 'code-freeze: 2026-12-20');
+    await expect(marker).toContainText('20 Dec · code-freeze');
+    await expect(marker).toHaveAttribute('title', 'code-freeze: 20-12-2026');
+  });
+
+  test('REQ-DSH-041: the panel has month and week headers', async ({ page }) => {
+    await open(page, user, dashboard(TRAIN));
+    await expect(byId(page, 'train-week')).toHaveCount(4);
+    await expect(byId(page, 'train-week').first()).toContainText(/Week \d\d/);
+    await expect(byId(page, 'train-month').first()).toContainText(/[A-Z][a-z]+ 20\d\d/);
+  });
+
+  test('REQ-DSH-042: milestone bubbles do not overlap each other or the bars', async ({ page }) => {
+    await open(page, user, dashboard(TRAIN), {
+      milestones: {
+        [TRAIN]: [
+          { name: 'code-freeze', plannedDate: '2026-12-15' },
+          { name: 'staging-gate', plannedDate: '2026-12-16' },
+          { name: 'go-live', plannedDate: '2026-12-17' },
+        ],
+      },
+    });
+    const row = page.locator(`[data-testid="train-row"][data-train="${TRAIN}"]`);
+    const bubbles = row.locator('[data-testid="milestone-bubble"]');
+    await expect(bubbles).toHaveCount(3);
+    const boxes = await Promise.all((await bubbles.all()).map((b) => b.boundingBox()));
+    for (const [i, a] of boxes.entries()) {
+      for (const b of boxes.slice(i + 1)) {
+        const apart =
+          a!.x + a!.width <= b!.x ||
+          b!.x + b!.width <= a!.x ||
+          a!.y + a!.height <= b!.y ||
+          b!.y + b!.height <= a!.y;
+        expect(apart).toBe(true);
+      }
+    }
+    const bar = await row
+      .locator('[data-testid="train-bar"], [data-testid="train-stage"]')
+      .first()
+      .boundingBox();
+    for (const box of boxes) expect(box!.y + box!.height).toBeLessThan(bar!.y);
   });
 
   test('REQ-DSH-036: the panel can be hidden, and the browser remembers it', async ({ page }) => {
@@ -664,13 +706,33 @@ test.describe('train panel (REQ-DSH-034 to 036)', () => {
   });
 });
 
+test.describe('overview steps (REQ-DSH-022)', () => {
+  test('REQ-DSH-022: in a narrow card the steps are stacked, so dates cannot overlap', async ({
+    page,
+  }) => {
+    await open(page, user, dashboard(TRAIN));
+    await expect(byId(page, 'progress-step').first()).toBeVisible();
+    await byId(page, 'train-overview').evaluate((e) => (e.style.width = '360px'));
+    const boxes = await byId(page, 'progress-step').evaluateAll((steps) =>
+      steps.map((step) => {
+        const { top, bottom } = step.getBoundingClientRect();
+        return { top, bottom };
+      }),
+    );
+    expect(boxes.length).toBeGreaterThan(1);
+    for (const [i, box] of boxes.slice(1).entries()) {
+      expect(box.top).toBeGreaterThanOrEqual(boxes[i].bottom - 1);
+    }
+  });
+});
+
 test.describe('stage bar dates (REQ-DSH-033)', () => {
   test('REQ-DSH-033: a stage bar shows its date', async ({ page }) => {
     await open(page, user, dashboard(TRAIN));
     await expect(bar(page, 'orders', 'dev').locator('[data-testid="bar-date"]')).toHaveText(
-      '12-02',
+      '02-12',
     );
-    await expect(bar(page, 'cart', 'prod').locator('[data-testid="bar-date"]')).toHaveText('12-28');
+    await expect(bar(page, 'cart', 'prod').locator('[data-testid="bar-date"]')).toHaveText('28-12');
   });
 });
 

@@ -45,7 +45,7 @@ This file defines how the Tracersaurus UI looks and behaves. It is about the use
 * **Dev mode:** when `/me` reports `devMode`, a permanent, non-dismissible banner says "Dev mode: authorization is disabled" on every page.
 * **API keys (personal settings):** a table of my keys (name, prefix, role, expiry, last used), a create dialog (name, role limited to my role, expiry), and a one-time secret view with a copy button and a warning that it cannot be shown again. Revoking asks for confirmation.
 * Every screen has loading, empty, error and partial-data states. The error state shows the `traceId` from the API problem response.
-* Dates: show planned and actual separately, in the user's locale, with the time zone on hover. Never show a date without saying which stage it belongs to.
+* Dates: show planned and actual separately, as DD-MM-YYYY (`src/app/shared/dates.ts`), with the time zone on hover. Never show a date without saying which stage it belongs to.
 * Truncated graph or list responses say so ("Showing 5,000 of more nodes") and offer a narrower view.
 * Amending release history asks for a reason and shows that the old value stays in the history.
 * The UI never shows data from another tenant and never sends a tenant ID. The API decides.

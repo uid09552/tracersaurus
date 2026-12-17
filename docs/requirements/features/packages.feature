@@ -81,3 +81,52 @@ Feature: Packages and dependents
     When I open the search page and search "lodash"
     And I open "lodash 4.17.21"
     Then the dependents table shows "orders 3.4.0" and "cart 2.0.0"
+
+  @REQ-PKG-006 @ui
+  Scenario: Explore is limited to a time range
+    Given today is "2026-12-17"
+    When I open the search page and choose the tab "Explore"
+    Then I see the releases from "2026-09-17" to "2026-12-17"
+    When I choose "12 months"
+    Then I see the releases from "2025-12-17" to "2026-12-17"
+    And the URL records the tab and the time range
+
+  @REQ-PKG-007 @ui
+  Scenario: Explore drills down from a release to sub-components
+    Given the release train "RT-2026.12" contains "payments 2.4.0", released to "dev"
+    And "payments 2.4.0" depends on "auth 1.3.0" and on the package "express 4.19.0"
+    And "express 4.19.0" depends on the package "qs 6.0.0" in that version
+    When I open the Explore tab
+    Then the graph shows "RT-2026.12", "payments 2.4.0", "dev" and "auth 1.3.0"
+    And the graph does not show "express 4.19.0"
+    When I open the components of "payments 2.4.0"
+    Then the graph shows "express 4.19.0"
+    When I open the sub-components of "express 4.19.0"
+    Then the graph shows "qs 6.0.0"
+
+  @REQ-PKG-008 @ui
+  Scenario: A selected release grays out the other paths
+    Given the release train "RT-2026.12" contains "payments 2.4.0"
+    And the release train "RT-2026.11" contains "orders 9.0.0"
+    When I select "RT-2026.12" in Explore
+    Then "RT-2026.11" and "orders 9.0.0" are grayed out
+    And "RT-2026.12" and "payments 2.4.0" are not
+    When I close the details
+    Then nothing is grayed out
+
+  @REQ-PKG-008 @ui
+  Scenario: A selected stage grays out what is not in that stage
+    Given "payments 2.4.0" in "RT-2026.12" is planned for "qa"
+    And "orders 9.0.0" in "RT-2026.11" is only released to "dev"
+    When I select the stage "qa" in Explore
+    Then "RT-2026.11", "orders 9.0.0" and "dev" are grayed out
+    And "qa", "payments 2.4.0" and "RT-2026.12" are not
+
+  @REQ-PKG-009 @ui
+  Scenario: Details with dates are shown to the left of the graph
+    Given the release train "RT-2026.12" runs from "2026-12-01" to "2026-12-19" with the milestone "code freeze" planned for "2026-12-10"
+    And "payments 2.4.0" in it was released to "dev" on "2026-12-05" and is planned for "qa" on "2026-12-12"
+    When I select "RT-2026.12" in Explore
+    Then left of the graph I see "01-12-2026", "19-12-2026" and "code freeze"
+    When I select "payments 2.4.0"
+    Then left of the graph I see "Released 05-12-2026" for "dev" and "Planned 12-12-2026" for "qa"

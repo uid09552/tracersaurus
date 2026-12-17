@@ -1,3 +1,4 @@
+import { formatDate } from '../../shared/dates';
 import { CUSTOM_ELEMENTS_SCHEMA, Component, OnInit, inject, signal } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { ApiError } from '../../api/api';
@@ -103,7 +104,7 @@ import {
         {{ items().length }} {{ items().length === 1 ? 'entry' : 'entries'
         }}{{ next() ? ' so far' : '' }}
       </p>
-      <div class="scroll">
+      <div class="table-scroll">
         <table class="table" data-testid="schedule-table">
           <caption class="visually-hidden">
             Planned and actual stage dates
@@ -129,7 +130,7 @@ import {
           <tbody>
             @for (e of items(); track e.serviceVersionId + e.stageId) {
               <tr data-testid="schedule-row">
-                <td data-testid="row-date">{{ dateOf(e) }}</td>
+                <td data-testid="row-date">{{ formatDate(dateOf(e)) }}</td>
                 <td data-testid="row-service">{{ e.serviceName }}</td>
                 <td data-testid="row-project">{{ e.projectName }}</td>
                 <td>
@@ -161,34 +162,6 @@ import {
       gap: var(--theme-space-3, 0.75rem);
       margin-block: var(--theme-space-4, 1rem);
     }
-    .scroll {
-      max-height: 70vh;
-      overflow: auto;
-      border: 1px solid var(--si-sys-color-border-3);
-    }
-    .table {
-      width: 100%;
-      border-collapse: collapse;
-    }
-    th,
-    td {
-      padding: var(--theme-space-3, 0.75rem) var(--theme-space-4, 1rem);
-      text-align: start;
-      border-bottom: 1px solid var(--si-sys-color-border-3);
-    }
-    thead th {
-      position: sticky;
-      top: 0;
-      background: var(--tr-raised, var(--si-sys-color-background-1));
-    }
-    .sort {
-      all: unset;
-      cursor: pointer;
-      font-weight: 600;
-    }
-    .sort:focus-visible {
-      outline: 2px solid var(--si-sys-color-focus-border, currentColor);
-    }
     .soft {
       color: var(--si-sys-color-text-weak);
     }
@@ -202,6 +175,7 @@ import {
   `,
 })
 export class ScheduleTable implements OnInit {
+  protected readonly formatDate = formatDate;
   private readonly api = inject(SCHEDULE_API);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);

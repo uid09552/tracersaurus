@@ -1,3 +1,4 @@
+import { formatDate } from '../../shared/dates';
 export interface TrainDraft {
   name: string;
   startDate: string;
@@ -49,5 +50,5 @@ export function milestoneState(m: { state: string; late: boolean }): string {
 }
 
 export function windowText(train: { startDate: string; endDate: string }): string {
-  return `${train.startDate} to ${train.endDate}`;
+  return `${formatDate(train.startDate)} to ${formatDate(train.endDate)}`;
 }

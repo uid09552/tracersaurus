@@ -1,3 +1,5 @@
+import { VersionList } from '../versions/version-list';
+import { Icon } from '../dashboard/icon';
 import { CUSTOM_ELEMENTS_SCHEMA, Component, OnInit, inject, signal } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { provideSettingsApi } from '../../api/settings-api';
@@ -11,6 +13,8 @@ import {
 } from '../../api/api';
 import { SessionService } from '../../auth/session.service';
 import { ErrorState } from '../../states/error-state';
+import { FormCard } from '../../shared/form-card';
+import { PageHeader } from '../../shared/page-header';
 import { fieldErrors } from '../projects/projects.logic';
 import { checkTag, suggestKeys, tagKeysOf } from './settings.logic';
 
@@ -24,141 +28,174 @@ import { checkTag, suggestKeys, tagKeysOf } from './settings.logic';
   selector: 'app-service-detail',
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   providers: [provideSettingsApi()],
-  imports: [ErrorState],
+  imports: [VersionList, Icon, ErrorState, FormCard, PageHeader],
   template: `
-    <a [href]="'/projects/' + projectId" class="back" (click)="back($event)">Back to the project</a>
-    <h1 class="ix-text-h1" data-testid="service-title">{{ service()?.name ?? 'Service' }}</h1>
-    <p>
-      <a
-        data-testid="versions-link"
-        [href]="'/projects/' + projectId + '/services/' + serviceId + '/versions'"
-        (click)="openVersions($event)"
-        >Versions</a
-      >
-    </p>
+    <a [href]="'/projects/' + projectId" class="back-link" (click)="back($event)"
+      ><app-icon name="back" />Back to the project</a
+    >
+    <app-page-header
+      icon="cog"
+      titleTestId="service-title"
+      subtitle="Versions, details, tags and stage rules of this service"
+      [heading]="service()?.name ?? 'Service'"
+    >
+    </app-page-header>
 
     @if (error(); as e) {
       <app-error-state [title]="e.title" [traceId]="e.traceId" />
     } @else if (service()) {
-      <section aria-labelledby="details-heading">
-        <h2 id="details-heading" class="ix-text-h2">Details</h2>
-        <ix-input
-          data-testid="detail-purl"
-          label="Package URL"
-          [disabled]="!session.canWrite()"
-          [value]="purl"
-          (valueChange)="purl = $event.detail"
-          [class.ix-invalid]="!!messages()['purl']"
-        ></ix-input>
-        @if (messages()['purl']; as message) {
-          <p role="alert" data-testid="error-purl">{{ message }}</p>
-        }
-        <ix-textarea
-          data-testid="detail-description"
-          label="Description"
-          [disabled]="!session.canWrite()"
-          [value]="description"
-          (valueChange)="description = $event.detail"
-        ></ix-textarea>
-        @if (session.canWrite()) {
-          <ix-button data-testid="save-service-details" (click)="saveDetails()"
-            >Save details</ix-button
-          >
-        }
-        @if (messages()['details']; as message) {
-          <p role="alert" data-testid="error-details">{{ message }}</p>
-        }
-      </section>
-
-      <section aria-labelledby="tags-heading">
-        <h2 id="tags-heading" class="ix-text-h2">Tags</h2>
-        <ul class="list" data-testid="tag-list">
-          @for (t of tagEntries(); track t[0]) {
-            <li class="row" data-testid="tag-row">
-              <span
-                ><strong data-testid="tag-key-text">{{ t[0] }}</strong> =
-                <span data-testid="tag-value-text">{{ t[1] }}</span></span
-              >
-              @if (session.canWrite()) {
-                <ix-button variant="secondary" data-testid="remove-tag" (click)="removeTag(t[0])"
-                  >Remove</ix-button
-                >
-              }
-            </li>
-          }
-        </ul>
-        @if (session.canWrite()) {
-          <div class="toolbar">
-            <ix-input
-              data-testid="tag-key-input"
-              label="Key"
-              [value]="tagKey"
-              (valueChange)="typeKey($event.detail)"
-            ></ix-input>
-            <ix-input
-              data-testid="tag-value-input"
-              label="Value"
-              [value]="tagValue"
-              (valueChange)="tagValue = $event.detail"
-            ></ix-input>
-            <ix-button data-testid="add-tag" (click)="addTag()">Add tag</ix-button>
-          </div>
-          @if (suggestions().length > 0) {
-            <div class="chips" role="group" aria-label="Known tag keys">
-              @for (k of suggestions(); track k) {
-                <ix-button variant="secondary" data-testid="key-suggestion" (click)="pickKey(k)">{{
-                  k
-                }}</ix-button>
-              }
+      <div class="layout">
+        <section class="versions" aria-label="Versions">
+          <app-version-list [embedded]="true" />
+        </section>
+        <div class="settings">
+          <app-form-card heading="Details" headingId="details-heading" icon="info">
+            <div class="form-split">
+              <div>
+                <ix-input
+                  data-testid="detail-purl"
+                  label="Package URL"
+                  [disabled]="!session.canWrite()"
+                  [value]="purl"
+                  (valueChange)="purl = $event.detail"
+                  [class.ix-invalid]="!!messages()['purl']"
+                ></ix-input>
+                @if (messages()['purl']; as message) {
+                  <p role="alert" data-testid="error-purl">{{ message }}</p>
+                }
+                @if (session.canWrite()) {
+                  <div class="form-actions">
+                    <ix-button data-testid="save-service-details" (click)="saveDetails()"
+                      ><app-icon class="btn-icon" name="save" />Save details</ix-button
+                    >
+                  </div>
+                }
+              </div>
+              <div>
+                <ix-textarea
+                  data-testid="detail-description"
+                  label="Description"
+                  rows="4"
+                  [disabled]="!session.canWrite()"
+                  [value]="description"
+                  (valueChange)="description = $event.detail"
+                ></ix-textarea>
+              </div>
             </div>
-          }
-          @if (messages()['tag']; as message) {
-            <p role="alert" data-testid="error-tag">{{ message }}</p>
-          }
-          <ix-button data-testid="save-tags" [disabled]="!tagsChanged()" (click)="saveTags()"
-            >Save tags</ix-button
-          >
-          @if (messages()['tags']; as message) {
-            <p role="alert" data-testid="error-tags">{{ message }}</p>
-          }
-          @if (saved() === 'tags') {
-            <p role="status" data-testid="saved-tags">Tags saved.</p>
-          }
-        }
-      </section>
+            @if (messages()['details']; as message) {
+              <p role="alert" data-testid="error-details">{{ message }}</p>
+            }
+          </app-form-card>
 
-      <section aria-labelledby="rules-heading">
-        <h2 id="rules-heading" class="ix-text-h2">Stage rules</h2>
-        <p class="hint">A stage without a rule is optional.</p>
-        <ul class="list" data-testid="rule-list">
-          @for (s of stages(); track s.id) {
-            <li class="row" data-testid="rule-row">
-              <ix-checkbox
-                [attr.data-testid]="'rule-mandatory-' + s.name"
-                [label]="s.name + ' is mandatory'"
-                [disabled]="!session.canWrite()"
-                [checked]="mandatory().has(s.id)"
-                (checkedChange)="setMandatory(s.id, $event.detail)"
-              ></ix-checkbox>
-            </li>
-          }
-        </ul>
-        @if (session.canWrite()) {
-          <ix-button data-testid="save-rules" (click)="saveRules()">Save rules</ix-button>
-          @if (messages()['rules']; as message) {
-            <p role="alert" data-testid="error-rules">{{ message }}</p>
-          }
-          @if (saved() === 'rules') {
-            <p role="status" data-testid="saved-rules">Rules saved.</p>
-          }
-        }
-      </section>
+          <app-form-card heading="Tags" headingId="tags-heading" icon="tag">
+            <ul class="list" data-testid="tag-list">
+              @for (t of tagEntries(); track t[0]) {
+                <li class="row" data-testid="tag-row">
+                  <span
+                    ><strong data-testid="tag-key-text">{{ t[0] }}</strong> =
+                    <span data-testid="tag-value-text">{{ t[1] }}</span></span
+                  >
+                  @if (session.canWrite()) {
+                    <ix-button
+                      variant="secondary"
+                      data-testid="remove-tag"
+                      (click)="removeTag(t[0])"
+                      >Remove</ix-button
+                    >
+                  }
+                </li>
+              }
+            </ul>
+            @if (session.canWrite()) {
+              <div class="toolbar">
+                <ix-input
+                  data-testid="tag-key-input"
+                  label="Key"
+                  [value]="tagKey"
+                  (valueChange)="typeKey($event.detail)"
+                ></ix-input>
+                <ix-input
+                  data-testid="tag-value-input"
+                  label="Value"
+                  [value]="tagValue"
+                  (valueChange)="tagValue = $event.detail"
+                ></ix-input>
+                <ix-button data-testid="add-tag" (click)="addTag()"
+                  ><app-icon class="btn-icon" name="plus" />Add tag</ix-button
+                >
+              </div>
+              @if (suggestions().length > 0) {
+                <div class="chips" role="group" aria-label="Known tag keys">
+                  @for (k of suggestions(); track k) {
+                    <ix-button
+                      variant="secondary"
+                      data-testid="key-suggestion"
+                      (click)="pickKey(k)"
+                      >{{ k }}</ix-button
+                    >
+                  }
+                </div>
+              }
+              @if (messages()['tag']; as message) {
+                <p role="alert" data-testid="error-tag">{{ message }}</p>
+              }
+              <ix-button data-testid="save-tags" [disabled]="!tagsChanged()" (click)="saveTags()"
+                ><app-icon class="btn-icon" name="save" />Save tags</ix-button
+              >
+              @if (messages()['tags']; as message) {
+                <p role="alert" data-testid="error-tags">{{ message }}</p>
+              }
+              @if (saved() === 'tags') {
+                <p role="status" data-testid="saved-tags">Tags saved.</p>
+              }
+            }
+          </app-form-card>
+
+          <app-form-card heading="Stage rules" headingId="rules-heading" icon="rules">
+            <p class="hint">A stage without a rule is optional.</p>
+            <ul class="list" data-testid="rule-list">
+              @for (s of stages(); track s.id) {
+                <li class="row" data-testid="rule-row">
+                  <ix-checkbox
+                    [attr.data-testid]="'rule-mandatory-' + s.name"
+                    [label]="s.name + ' is mandatory'"
+                    [disabled]="!session.canWrite()"
+                    [checked]="mandatory().has(s.id)"
+                    (checkedChange)="setMandatory(s.id, $event.detail)"
+                  ></ix-checkbox>
+                </li>
+              }
+            </ul>
+            @if (session.canWrite()) {
+              <ix-button data-testid="save-rules" (click)="saveRules()"
+                ><app-icon class="btn-icon" name="save" />Save rules</ix-button
+              >
+              @if (messages()['rules']; as message) {
+                <p role="alert" data-testid="error-rules">{{ message }}</p>
+              }
+              @if (saved() === 'rules') {
+                <p role="status" data-testid="saved-rules">Rules saved.</p>
+              }
+            }
+          </app-form-card>
+        </div>
+      </div>
     }
   `,
   styles: `
-    .back {
-      display: inline-block;
-      margin-block: var(--theme-space-2, 0.5rem);
+    .layout {
+      display: grid;
+      grid-template-columns: minmax(0, 3fr) minmax(20rem, 2fr);
+      gap: var(--theme-space-6, 1.5rem);
+      align-items: start;
+    }
+    .versions {
+      margin-block: var(--theme-space-4, 1rem);
+    }
+    @media (max-width: 80rem) {
+      .layout {
+        grid-template-columns: minmax(0, 1fr);
+      }
     }
     .hint {
       color: var(--theme-color-soft-text);
@@ -181,9 +218,6 @@ import { checkTag, suggestKeys, tagKeysOf } from './settings.logic';
       align-items: flex-end;
       gap: var(--theme-space-2, 0.5rem);
       margin-block: var(--theme-space-3, 0.75rem);
-    }
-    section {
-      margin-block-end: var(--theme-space-6, 1.5rem);
     }
   `,
 })
@@ -217,17 +251,6 @@ export class ServiceDetail implements OnInit {
   protected back(event: Event): void {
     event.preventDefault();
     void this.router.navigate(['/projects', this.projectId]);
-  }
-
-  protected openVersions(event: Event): void {
-    event.preventDefault();
-    void this.router.navigate([
-      '/projects',
-      this.projectId,
-      'services',
-      this.serviceId,
-      'versions',
-    ]);
   }
 
   protected tagEntries(): [string, string][] {

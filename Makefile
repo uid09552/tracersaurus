@@ -20,7 +20,7 @@ endef
 
 .DEFAULT_GOAL := help
 .PHONY: help check-tools check-backend-tools check-frontend-tools check-verify-tools install build build-backend build-frontend release release-backend release-frontend \
-        run run-backend run-frontend dev dev-db dev-db-stop dev-backend dev-frontend debug debug-backend debug-frontend \
+        run run-backend run-frontend dev bootstrap nuke dev-db dev-db-stop dev-migrate dev-backend dev-worker dev-frontend debug debug-backend debug-frontend \
         verify verify-backend verify-frontend verify-ci clean \
         docker-build-backend docker-test-backend docker-scan-backend \
         docker-build-frontend docker-test-frontend docker-scan-frontend \
@@ -89,8 +89,8 @@ run-frontend: check-frontend-tools ## Run the frontend dev server (proxies /api 
 
 # ---- local development ------------------------------------------------------
 
-dev: ## Backend and frontend together, with auto-reload for the UI. Stop with Ctrl-C.
-	@$(MAKE) -j2 --output-sync=line dev-backend dev-frontend
+dev: ## Backend, SBOM worker and frontend together, with auto-reload for the UI. Stop with Ctrl-C.
+	@$(MAKE) -j3 --output-sync=line dev-backend dev-worker dev-frontend
 
 dev-db: ## Start the local dev Postgres (docker; data kept in a volume)
 	$(call need,docker,Install Docker: https://docs.docker.com/get-docker/)
@@ -104,8 +104,20 @@ dev-db: ## Start the local dev Postgres (docker; data kept in a volume)
 dev-db-stop: ## Stop the local dev Postgres (data is kept)
 	docker stop $(DEV_DB_NAME)
 
-dev-backend: check-backend-tools dev-db
-	cd $(BACKEND) && export TRACERSAURUS_DATABASE_URL="$${TRACERSAURUS_DATABASE_URL:-$(DEV_DB_URL)}" && cargo run -q -- migrate && RUST_LOG=info cargo run -- serve --dev-mode --bind $(BIND)
+bootstrap: ## Fill the dev database with example data (needs `make dev` running)
+	@TRACERSAURUS_URL=http://$(BIND) node $(BACKEND)/scripts/dev-data.mjs bootstrap
+
+nuke: dev-db ## Delete all data in the local dev database (asks first; YES=1 to skip)
+	@DEV_DB_NAME=$(DEV_DB_NAME) node $(BACKEND)/scripts/dev-data.mjs nuke $(if $(YES),--yes)
+
+dev-migrate: check-backend-tools dev-db
+	cd $(BACKEND) && export TRACERSAURUS_DATABASE_URL="$${TRACERSAURUS_DATABASE_URL:-$(DEV_DB_URL)}" && cargo run -q -- migrate
+
+dev-backend: dev-migrate
+	cd $(BACKEND) && export TRACERSAURUS_DATABASE_URL="$${TRACERSAURUS_DATABASE_URL:-$(DEV_DB_URL)}" && RUST_LOG=info cargo run -- serve --dev-mode --bind $(BIND)
+
+dev-worker: dev-migrate
+	cd $(BACKEND) && export TRACERSAURUS_DATABASE_URL="$${TRACERSAURUS_DATABASE_URL:-$(DEV_DB_URL)}" && RUST_LOG=info cargo run -q -- worker
 
 dev-frontend: check-frontend-tools
 	cd $(FRONTEND) && npm start -- --configuration development
@@ -113,10 +125,10 @@ dev-frontend: check-frontend-tools
 # ---- debug (verbose logs, backtraces, source maps) ---------------------------
 
 debug: ## Like dev, with debug logging and Rust backtraces
-	@$(MAKE) -j2 --output-sync=line debug-backend debug-frontend
+	@$(MAKE) -j3 --output-sync=line debug-backend dev-worker debug-frontend
 
-debug-backend: check-backend-tools dev-db ## Backend with RUST_LOG=debug and full backtraces
-	cd $(BACKEND) && export TRACERSAURUS_DATABASE_URL="$${TRACERSAURUS_DATABASE_URL:-$(DEV_DB_URL)}" && cargo run -q -- migrate && RUST_LOG=debug RUST_BACKTRACE=full cargo run -- serve --dev-mode --bind $(BIND)
+debug-backend: dev-migrate ## Backend with RUST_LOG=debug and full backtraces
+	cd $(BACKEND) && export TRACERSAURUS_DATABASE_URL="$${TRACERSAURUS_DATABASE_URL:-$(DEV_DB_URL)}" && RUST_LOG=debug RUST_BACKTRACE=full cargo run -- serve --dev-mode --bind $(BIND)
 
 debug-frontend: check-frontend-tools ## Frontend dev server with source maps (open browser dev tools)
 	cd $(FRONTEND) && npm start -- --configuration development --source-map

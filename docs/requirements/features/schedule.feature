@@ -91,3 +91,45 @@ Feature: Schedule, calendar and table
     Then the table shows 2 rows
     When I sort by date descending
     Then the rows are in descending date order
+
+  @REQ-SCH-007 @ui
+  Scenario: A calendar entry names its release train
+    Given "orders 3.4.0" is planned for "prod" on "2027-01-25" and is a member of train "RT-2027.01"
+    When I open the calendar in month view for January 2027
+    Then I see "orders 3.4.0" on 25 January with the train "RT-2027.01"
+
+  @REQ-SCH-008 @ui
+  Scenario: The calendar shows current release trains, past ones on request
+    Given train "RT-2027.01" runs from "2027-01-04" to "2027-01-29" with 1 reached and 1 open milestone
+    And train "RT-2026.12" ran from "2026-12-01" to "2026-12-19"
+    When I open the calendar in month view for January 2027
+    Then I see the train "RT-2027.01" with 2 milestone points
+    And I do not see the train "RT-2026.12"
+    When I turn on "Show past releases"
+    Then I see the train "RT-2026.12"
+
+  @REQ-SCH-009 @ui
+  Scenario: A release train opens beside the calendar
+    Given a member of train "RT-2027.01" is planned for "prod" on "2027-01-15" and not released
+    When I open the train "RT-2027.01" from the calendar
+    Then a panel shows the train as "Delayed" with its stages and members
+    And the URL records the open train
+
+  @REQ-SCH-009 @ui
+  Scenario: An unknown release train is not shown
+    When I open the calendar with a train in the URL that the API answers with 404
+    Then the panel shows "Release train not found"
+
+  @REQ-SCH-010 @ui
+  Scenario: The calendar filters by release train and stage
+    Given "orders 3.4.0" is planned for "int" and "prod" in January 2027 and is a member of train "RT-2027.01"
+    And "cart 2.0.0" is planned for "prod" in January 2027 and is in no train
+    When I filter the calendar by train "RT-2027.01" and stage "prod"
+    Then I see exactly the entry "orders 3.4.0" / "prod"
+    And the URL records both filters
+
+  @REQ-SCH-011 @ui
+  Scenario: The shown entries are exported
+    Given a service named "=cmd" has a shown entry
+    When I export the calendar
+    Then I get a CSV file in which that service name starts with "'="

@@ -1,4 +1,16 @@
-import { CUSTOM_ELEMENTS_SCHEMA, Component, OnInit, computed, inject, signal } from '@angular/core';
+import { formatDate } from '../../shared/dates';
+import {
+  CUSTOM_ELEMENTS_SCHEMA,
+  Component,
+  ElementRef,
+  OnInit,
+  computed,
+  inject,
+  signal,
+  viewChild,
+} from '@angular/core';
+import { SessionService } from '../../auth/session.service';
+import { ConfirmDialog } from '../../shared/confirm-dialog';
 import { ActivatedRoute, Router } from '@angular/router';
 import { ApiError } from '../../api/api';
 import { SERVICES_TABLE_API, provideServicesTableApi } from '../../api/services-table-api';
@@ -25,9 +37,27 @@ import {
   selector: 'app-services-table',
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   providers: [provideServicesTableApi()],
-  imports: [ErrorState],
+  imports: [ConfirmDialog, ErrorState],
   template: `
-    <h1 class="ix-text-h1" data-testid="page-title">Services</h1>
+    <div class="title-row">
+      <h1 class="ix-text-h1" data-testid="page-title">Services</h1>
+      @if (session.canWrite() && projects().length > 0) {
+        <ix-button icon="plus" data-testid="new-service" (click)="openCreate()"
+          >New service</ix-button
+        >
+      }
+    </div>
+    @if (failure(); as message) {
+      <p role="alert" data-testid="service-failure">{{ message }}</p>
+    }
+    @if (deleted(); as d) {
+      <p class="deleted" role="status">
+        Service {{ d.name }} was deleted.
+        <ix-button variant="secondary" outline data-testid="undo-delete" (click)="undo(d)"
+          >Undo</ix-button
+        >
+      </p>
+    }
 
     <form
       class="filters"
@@ -78,8 +108,8 @@ import {
           Not every project or service was read. Narrow the filter by project.
         </p>
       }
-      <div class="sheet" tabindex="0" role="region" aria-label="Services table">
-        <table data-testid="services-table">
+      <div class="table-scroll" tabindex="0" role="region" aria-label="Services table">
+        <table class="table" data-testid="services-table">
           <caption class="visually-hidden">
             Services of all projects
           </caption>
@@ -99,6 +129,9 @@ import {
               }
               <th scope="col">Tags</th>
               <th scope="col">Description</th>
+              @if (session.canWrite()) {
+                <th scope="col">Actions</th>
+              }
             </tr>
           </thead>
           <tbody>
@@ -125,17 +158,96 @@ import {
                 </td>
                 <td>{{ r.latestVersion }}</td>
                 <td class="mono">{{ r.purl }}</td>
-                <td>{{ r.createdAt }}</td>
+                <td>{{ formatDate(r.createdAt) }}</td>
                 <td>{{ r.tags }}</td>
                 <td>{{ r.description }}</td>
+                @if (session.canWrite()) {
+                  <td class="row-actions">
+                    <ix-button
+                      variant="secondary"
+                      outline
+                      data-testid="edit-service"
+                      (click)="edit(r)"
+                      >Edit</ix-button
+                    >
+                    @if (!r.archived) {
+                      <ix-button
+                        variant="secondary"
+                        outline
+                        data-testid="delete-service"
+                        (click)="remove(r)"
+                        >Delete</ix-button
+                      >
+                    }
+                  </td>
+                }
               </tr>
             }
           </tbody>
         </table>
       </div>
     }
+
+    <ix-modal #dialog data-testid="new-service-dialog">
+      <ix-modal-header>New service</ix-modal-header>
+      <ix-modal-content>
+        @if (createError(); as message) {
+          <p role="alert" data-testid="new-service-error">{{ message }}</p>
+        }
+        <div class="fields">
+          <ix-select
+            label="Project"
+            [value]="newProject"
+            (valueChange)="newProject = one($event.detail)"
+          >
+            @for (p of projects(); track p.id) {
+              <ix-select-item [label]="p.name" [value]="p.id" />
+            }
+          </ix-select>
+          <ix-input
+            data-testid="new-service-name"
+            label="Name"
+            [value]="newName"
+            (valueChange)="newName = $event.detail"
+          ></ix-input>
+          <ix-textarea
+            label="Description"
+            [value]="newDescription"
+            (valueChange)="newDescription = $event.detail"
+          ></ix-textarea>
+        </div>
+      </ix-modal-content>
+      <ix-modal-footer>
+        <ix-button variant="secondary" (click)="dialog.dismissModal()">Cancel</ix-button>
+        <ix-button data-testid="save-new-service" [disabled]="saving()" (click)="create()"
+          >Create</ix-button
+        >
+      </ix-modal-footer>
+    </ix-modal>
+    <app-confirm-dialog />
   `,
   styles: `
+    .title-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--theme-space-3, 0.75rem);
+    }
+    .row-actions {
+      display: flex;
+      gap: var(--theme-space-2, 0.5rem);
+    }
+    .deleted {
+      display: flex;
+      align-items: center;
+      gap: var(--theme-space-3, 0.75rem);
+    }
+    .fields {
+      display: flex;
+      flex-direction: column;
+      gap: var(--theme-space-3, 0.75rem);
+    }
     .filters {
       display: flex;
       flex-wrap: wrap;
@@ -143,48 +255,8 @@ import {
       gap: var(--theme-space-3, 0.75rem);
       margin-block: var(--theme-space-4, 1rem);
     }
-    .sheet {
-      max-height: 75vh;
-      overflow: auto;
-      border: 1px solid var(--si-sys-color-border-3);
-    }
-    table {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: var(--theme-font-size-small, 0.875rem);
-    }
-    th,
-    td {
-      padding: var(--theme-space-1, 0.25rem) var(--theme-space-3, 0.75rem);
-      text-align: start;
-      white-space: nowrap;
-      border: 1px solid var(--si-sys-color-border-3);
-    }
-    td:nth-child(n + 6) {
-      white-space: normal;
-      min-width: 12rem;
-    }
-    thead th {
-      position: sticky;
-      top: 0;
-      background: var(--tr-raised, var(--si-sys-color-background-1));
-    }
-    tbody tr:nth-child(even) {
-      background: var(--si-sys-color-background-2, transparent);
-    }
-    tbody tr:hover {
-      background: var(--si-sys-color-background-hover, var(--si-sys-color-background-2));
-    }
     tr.archived td {
       color: var(--si-sys-color-text-weak);
-    }
-    .sort {
-      all: unset;
-      cursor: pointer;
-      font-weight: 600;
-    }
-    .sort:focus-visible {
-      outline: 2px solid var(--si-sys-color-focus-border, currentColor);
     }
     .mono {
       font-family: var(--theme-font-family-mono, monospace);
@@ -203,9 +275,23 @@ import {
   `,
 })
 export class ServicesTable implements OnInit {
+  protected readonly formatDate = formatDate;
   private readonly api = inject(SERVICES_TABLE_API);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
+  protected readonly session = inject(SessionService);
+  private readonly confirm = viewChild.required(ConfirmDialog);
+  private readonly dialog =
+    viewChild.required<
+      ElementRef<HTMLElement & { showModal(): void; dismissModal(): Promise<void> }>
+    >('dialog');
+  protected readonly failure = signal('');
+  protected readonly createError = signal('');
+  protected readonly saving = signal(false);
+  protected readonly deleted = signal<ServiceRow | null>(null);
+  protected newProject = '';
+  protected newName = '';
+  protected newDescription = '';
 
   protected readonly columns: { key: Column; label: string }[] = [
     { key: 'name', label: 'Service' },
@@ -229,6 +315,10 @@ export class ServicesTable implements OnInit {
 
   async ngOnInit(): Promise<void> {
     this.filters.set(readQuery(this.route.snapshot.queryParamMap));
+    await this.load();
+  }
+
+  private async load(): Promise<void> {
     try {
       const result = await this.api.load();
       this.all.set(
@@ -251,6 +341,67 @@ export class ServicesTable implements OnInit {
       this.error.set(e instanceof ApiError ? e : new ApiError(0, 'Request failed'));
     } finally {
       this.loading.set(false);
+    }
+  }
+
+  protected one(value: string | string[]): string {
+    return Array.isArray(value) ? (value[0] ?? '') : value;
+  }
+
+  private reason(e: unknown): string {
+    if (!(e instanceof ApiError)) return 'Request failed';
+    return e.errors[0]?.message ?? e.detail ?? e.title;
+  }
+
+  protected openCreate(): void {
+    this.newProject = this.filters().project || (this.projects()[0]?.id ?? '');
+    this.newName = '';
+    this.newDescription = '';
+    this.createError.set('');
+    this.dialog().nativeElement.showModal();
+  }
+
+  protected async create(): Promise<void> {
+    this.saving.set(true);
+    this.createError.set('');
+    try {
+      await this.api.create(this.newProject, {
+        name: this.newName,
+        ...(this.newDescription ? { description: this.newDescription } : {}),
+      });
+      await this.dialog().nativeElement.dismissModal();
+      await this.load();
+    } catch (e) {
+      this.createError.set(this.reason(e));
+    } finally {
+      this.saving.set(false);
+    }
+  }
+
+  protected edit(row: ServiceRow): void {
+    void this.router.navigate(['/projects', row.projectId, 'services', row.id]);
+  }
+
+  protected async remove(row: ServiceRow): Promise<void> {
+    const yes = await this.confirm().ask(
+      'Delete service',
+      `Delete the service ${row.name}? It is archived: its versions and history are kept.`,
+    );
+    if (yes) await this.setArchived(row, true);
+  }
+
+  protected undo(row: ServiceRow): Promise<void> {
+    return this.setArchived(row, false);
+  }
+
+  private async setArchived(row: ServiceRow, archived: boolean): Promise<void> {
+    this.failure.set('');
+    try {
+      await this.api.setArchived(row.id, archived);
+      this.deleted.set(archived ? row : null);
+      await this.load();
+    } catch (e) {
+      this.failure.set(this.reason(e));
     }
   }
 

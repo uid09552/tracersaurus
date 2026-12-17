@@ -13,6 +13,7 @@ import { SessionService } from '../../auth/session.service';
 import { ErrorState } from '../../states/error-state';
 import { fieldErrors } from '../projects/projects.logic';
 import { checkTrain, windowText } from './trains.logic';
+import { Icon } from '../dashboard/icon';
 
 interface Modal {
   showModal(): Promise<void>;
@@ -24,10 +25,13 @@ interface Modal {
   selector: 'app-train-list',
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   providers: [provideTrainsApi()],
-  imports: [ErrorState],
+  imports: [Icon, ErrorState],
   template: `
-    <a [href]="'/projects/' + projectId" (click)="go($event, ['/projects', projectId])"
-      >Back to the project</a
+    <a
+      class="back-link"
+      [href]="'/projects/' + projectId"
+      (click)="go($event, ['/projects', projectId])"
+      ><app-icon name="back" />Back to the project</a
     >
     <div class="head">
       <h1 class="ix-text-h1" data-testid="page-title">Release trains</h1>
@@ -146,18 +150,6 @@ interface Modal {
       align-items: flex-end;
       justify-content: space-between;
       gap: var(--theme-space-4, 1rem);
-    }
-    .table {
-      width: 100%;
-      border-collapse: collapse;
-      border: 1px solid var(--si-sys-color-border-3);
-      margin-block: var(--theme-space-4, 1rem);
-    }
-    th,
-    td {
-      padding: var(--theme-space-3, 0.75rem) var(--theme-space-4, 1rem);
-      text-align: start;
-      border-bottom: 1px solid var(--si-sys-color-border-3);
     }
     .visually-hidden {
       position: absolute;

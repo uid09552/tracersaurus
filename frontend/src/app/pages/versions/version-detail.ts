@@ -1,3 +1,6 @@
+import { Location } from '@angular/common';
+import { formatDate, formatDateTime } from '../../shared/dates';
+import { Icon } from '../dashboard/icon';
 import {
   CUSTOM_ELEMENTS_SCHEMA,
   Component,
@@ -24,7 +27,9 @@ import { checkTag } from '../settings/settings.logic';
 import { MarkdownView } from './markdown-view';
 import { DependentsPanel } from './dependents-panel';
 import { SbomPanel } from './sbom-panel';
+import { ComponentsPanel } from './components-panel';
 import {
+  backLabel,
   EventInfo,
   EventKind,
   checkEvent,
@@ -32,6 +37,7 @@ import {
   liveEvent,
   stateLabel,
 } from './versions.logic';
+import { FormCard } from '../../shared/form-card';
 
 interface Modal {
   showModal(): Promise<void>;
@@ -48,136 +54,258 @@ const DIALOGS = ['eventDialog', 'withdrawDialog', 'conflictDialog'] as const;
  * reason. Every change carries the ETag it was read with; a 412 opens the
  * conflict dialog instead of overwriting someone else's change.
  */
+function cameFrom(router: Router): { url: string; label: string } | null {
+  const url = router.getCurrentNavigation()?.previousNavigation?.finalUrl?.toString();
+  const label = url ? backLabel(url) : null;
+  return url && label ? { url, label } : null;
+}
+
 @Component({
   selector: 'app-version-detail',
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   providers: [provideVersionsApi()],
-  imports: [DependentsPanel, ErrorState, MarkdownView, SbomPanel],
+  imports: [ComponentsPanel, Icon, FormCard, DependentsPanel, ErrorState, MarkdownView, SbomPanel],
   template: `
-    <a
-      [href]="'/projects/' + projectId + '/services/' + (version()?.serviceId ?? '') + '/versions'"
-      (click)="
-        go($event, ['/projects', projectId, 'services', version()?.serviceId ?? '', 'versions'])
-      "
-      >Back to the versions</a
-    >
+    <div class="way">
+      <a class="back-link" data-testid="back" [href]="backHref()" (click)="goBack($event)"
+        ><app-icon name="back" />Back to
+        {{ came?.label ?? (version() ? 'service' : 'Dashboard') }}</a
+      >
+      @if (version(); as v) {
+        <nav aria-label="Breadcrumb">
+          <ol class="crumbs">
+            <li>
+              <a
+                data-testid="crumb-dashboard"
+                [href]="dashboardHref()"
+                (click)="follow($event, dashboardHref())"
+                >Dashboard</a
+              >
+            </li>
+            <li>
+              <a
+                data-testid="crumb-service"
+                [href]="serviceHref(v)"
+                (click)="follow($event, serviceHref(v))"
+                >{{ v.serviceName || 'Service' }}</a
+              >
+            </li>
+            <li aria-current="page">{{ v.version }}</li>
+          </ol>
+        </nav>
+      }
+    </div>
     @if (error(); as e) {
       <app-error-state [title]="e.title" [traceId]="e.traceId" />
     } @else if (version(); as v) {
-      <h1 class="ix-text-h1" data-testid="version-title">{{ v.serviceName }} {{ v.version }}</h1>
+      <div class="head">
+        <app-icon class="head-icon" name="cube" [size]="80" />
+        <div class="head-text">
+          <div class="title-row">
+            <h1 class="ix-text-h1" data-testid="version-title">
+              {{ v.serviceName }} {{ v.version }}
+            </h1>
+            <span class="status" data-testid="version-status" [attr.data-state]="status()">{{
+              status()
+            }}</span>
+          </div>
+          <p class="soft">Manage release notes, tags and stages</p>
+        </div>
+        <ol class="stepper" aria-label="Release progress">
+          @for (s of steps(); track s.id) {
+            <li [attr.data-phase]="s.phase" [attr.aria-current]="s.phase === 'current' || null">
+              <span class="dot" aria-hidden="true">
+                @if (s.phase === 'done') {
+                  <app-icon name="check" [size]="16" />
+                }
+              </span>
+              <strong>{{ s.name }}</strong>
+              <span class="soft">{{ s.date || '—' }}</span>
+            </li>
+          }
+        </ol>
+        <div class="head-actions">
+          <ix-button variant="secondary" data-testid="view-calendar" (click)="openCalendar()"
+            ><app-icon class="btn-icon" name="calendar" />View in Calendar</ix-button
+          >
+          @if (session.canWrite()) {
+            @if (v.archived) {
+              <ix-button variant="secondary" data-testid="restore" (click)="restore()"
+                >Restore version</ix-button
+              >
+            } @else {
+              <ix-button variant="secondary" data-testid="withdraw" (click)="openWithdraw()"
+                >Withdraw version</ix-button
+              >
+            }
+          }
+        </div>
+      </div>
       @if (v.archived) {
         <p class="note" role="note" data-testid="archived-note">
           This version is withdrawn. It accepts no new stage events; its history stays.
         </p>
       }
-      @if (session.canWrite()) {
-        <div class="toolbar">
-          @if (v.archived) {
-            <ix-button variant="secondary" data-testid="restore" (click)="restore()"
-              >Restore version</ix-button
-            >
-          } @else {
-            <ix-button variant="secondary" data-testid="withdraw" (click)="openWithdraw()"
-              >Withdraw version</ix-button
-            >
-          }
-        </div>
-      }
       @if (messages()['form']; as message) {
         <p role="alert" data-testid="error-form">{{ message }}</p>
       }
 
-      <section aria-labelledby="notes-heading">
-        <h2 id="notes-heading" class="ix-text-h2">Release notes</h2>
-        @if (editing()) {
-          <ix-textarea
-            data-testid="notes-input"
-            label="Release notes (Markdown)"
-            rows="10"
-            [value]="notes"
-            (valueChange)="notes = $event.detail"
-          ></ix-textarea>
-          @if (messages()['notes']; as message) {
-            <p role="alert" data-testid="error-notes">{{ message }}</p>
-          }
-          @if (preview()) {
-            <app-markdown class="notes" data-testid="notes-preview" [source]="draftNotes()" />
-          }
-          <div class="toolbar">
-            <ix-button variant="secondary" data-testid="toggle-preview" (click)="togglePreview()">{{
-              preview() ? 'Hide preview' : 'Preview'
-            }}</ix-button>
-            <ix-button data-testid="save-notes" (click)="saveNotes()">Save notes</ix-button>
-            <ix-button variant="secondary" data-testid="cancel-notes" (click)="cancelNotes()"
-              >Cancel</ix-button
-            >
-          </div>
-        } @else {
-          @if (v.releaseNotes) {
-            <app-markdown class="notes" data-testid="notes" [source]="v.releaseNotes ?? ''" />
+      <nav class="tabs" aria-label="Sections of this version">
+        @for (t of tabs; track t.id) {
+          <button
+            type="button"
+            [attr.data-testid]="'section-tab-' + t.id"
+            [attr.aria-current]="activeTab() === t.id || null"
+            (click)="jump(t.id)"
+          >
+            <app-icon [name]="t.icon" />{{ t.label }}
+          </button>
+        }
+      </nav>
+
+      <app-form-card
+        id="section-notes"
+        heading="Release notes"
+        headingId="notes-heading"
+        icon="doc"
+      >
+        @if (session.canWrite() && !editing()) {
+          <ix-button
+            cardActions
+            variant="secondary"
+            data-testid="edit-notes"
+            (click)="editNotes()"
+            >{{ v.releaseNotes ? 'Edit notes' : 'Add release notes' }}</ix-button
+          >
+        }
+        <div class="notes-body">
+          @if (editing()) {
+            <ix-textarea
+              data-testid="notes-input"
+              label="Release notes (Markdown)"
+              rows="10"
+              [value]="notes"
+              (valueChange)="notes = $event.detail"
+            ></ix-textarea>
+            @if (messages()['notes']; as message) {
+              <p role="alert" data-testid="error-notes">{{ message }}</p>
+            }
+            @if (preview()) {
+              <app-markdown data-testid="notes-preview" [source]="draftNotes()" />
+            }
+            <div class="toolbar">
+              <ix-button
+                variant="secondary"
+                data-testid="toggle-preview"
+                (click)="togglePreview()"
+                >{{ preview() ? 'Hide preview' : 'Preview' }}</ix-button
+              >
+              <ix-button data-testid="save-notes" (click)="saveNotes()"
+                ><app-icon class="btn-icon" name="save" />Save notes</ix-button
+              >
+              <ix-button variant="secondary" data-testid="cancel-notes" (click)="cancelNotes()"
+                >Cancel</ix-button
+              >
+            </div>
+          } @else if (v.releaseNotes) {
+            <app-markdown data-testid="notes" [source]="v.releaseNotes ?? ''" />
           } @else {
             <p class="soft" data-testid="no-notes">No release notes.</p>
           }
-          @if (session.canWrite()) {
-            <ix-button variant="secondary" data-testid="edit-notes" (click)="editNotes()"
-              >Edit notes</ix-button
-            >
-          }
-        }
-      </section>
+        </div>
+      </app-form-card>
 
-      <section aria-labelledby="tags-heading">
-        <h2 id="tags-heading" class="ix-text-h2">Tags</h2>
-        <ul class="list" data-testid="tag-list">
-          @for (t of tagEntries(); track t[0]) {
-            <li class="row" data-testid="tag-row">
-              <span
-                ><strong data-testid="tag-key-text">{{ t[0] }}</strong> =
-                <span data-testid="tag-value-text">{{ t[1] }}</span></span
-              >
-              @if (session.canWrite()) {
-                <ix-button variant="secondary" data-testid="remove-tag" (click)="removeTag(t[0])"
-                  >Remove</ix-button
-                >
-              }
-            </li>
-          }
-        </ul>
+      <app-form-card id="section-tags" heading="Tags" headingId="tags-heading" icon="tag">
         @if (session.canWrite()) {
-          <div class="toolbar">
-            <ix-input
-              data-testid="tag-key-input"
-              label="Key"
-              [value]="tagKey"
-              (valueChange)="tagKey = $event.detail"
-            ></ix-input>
-            <ix-input
-              data-testid="tag-value-input"
-              label="Value"
-              [value]="tagValue"
-              (valueChange)="tagValue = $event.detail"
-            ></ix-input>
-            <ix-button data-testid="add-tag" (click)="addTag()">Add tag</ix-button>
-          </div>
-          @if (messages()['tag']; as message) {
-            <p role="alert" data-testid="error-tag">{{ message }}</p>
-          }
-          <ix-button data-testid="save-tags" [disabled]="!tagsChanged()" (click)="saveTags()"
-            >Save tags</ix-button
+          <ix-button
+            cardActions
+            variant="secondary"
+            data-testid="show-tag-form"
+            [attr.aria-expanded]="addingTag()"
+            (click)="toggleTagForm()"
           >
-          @if (messages()['tags']; as message) {
-            <p role="alert" data-testid="error-tags">{{ message }}</p>
-          }
+            @if (addingTag()) {
+              Close
+            } @else {
+              <app-icon class="btn-icon" name="plus" />Add tag
+            }
+          </ix-button>
         }
-      </section>
+        <div class="card-body">
+          <p class="soft">
+            {{ tagEntries().length }} {{ tagEntries().length === 1 ? 'tag' : 'tags' }}
+          </p>
+          <ul class="tags" data-testid="tag-list">
+            @for (t of tagEntries(); track t[0]) {
+              <li data-testid="tag-row">
+                <span class="tag"
+                  ><strong data-testid="tag-key-text">{{ t[0] }}</strong> =
+                  <span data-testid="tag-value-text">{{ t[1] }}</span></span
+                >
+                @if (session.canWrite()) {
+                  <ix-button
+                    variant="secondary"
+                    data-testid="edit-tag"
+                    (click)="editTag(t[0], t[1])"
+                    >Edit</ix-button
+                  >
+                  <ix-button variant="secondary" data-testid="remove-tag" (click)="removeTag(t[0])"
+                    >Remove</ix-button
+                  >
+                }
+              </li>
+            }
+          </ul>
+          @if (session.canWrite()) {
+            @if (addingTag()) {
+              <div class="toolbar">
+                <ix-input
+                  data-testid="tag-key-input"
+                  label="Key"
+                  [value]="tagKey"
+                  (valueChange)="tagKey = $event.detail"
+                ></ix-input>
+                <ix-input
+                  data-testid="tag-value-input"
+                  label="Value"
+                  [value]="tagValue"
+                  (valueChange)="tagValue = $event.detail"
+                ></ix-input>
+                <ix-button data-testid="add-tag" (click)="addTag()">{{
+                  editedTag ? 'Apply' : 'Add'
+                }}</ix-button>
+              </div>
+            }
+            @if (messages()['tag']; as message) {
+              <p role="alert" data-testid="error-tag">{{ message }}</p>
+            }
+            <ix-button data-testid="save-tags" [disabled]="!tagsChanged()" (click)="saveTags()"
+              ><app-icon class="btn-icon" name="save" />Save tags</ix-button
+            >
+            @if (messages()['tags']; as message) {
+              <p role="alert" data-testid="error-tags">{{ message }}</p>
+            }
+          }
+        </div>
+      </app-form-card>
 
-      <section aria-labelledby="timeline-heading">
-        <h2 id="timeline-heading" class="ix-text-h2">Stages</h2>
-        @for (h of history(); track h.stageId) {
-          <article class="stage" data-testid="stage-card" [attr.aria-label]="stageName(h.stageId)">
-            <header class="row">
-              <h3 class="ix-text-h3" data-testid="stage-name">{{ stageName(h.stageId) }}</h3>
+      <app-form-card
+        id="section-stages"
+        heading="Stages"
+        headingId="timeline-heading"
+        icon="history"
+      >
+        <div class="pipeline">
+          @for (h of history(); track h.stageId; let last = $last) {
+            <article
+              class="stage"
+              data-testid="stage-card"
+              [attr.data-state]="stateOf(h.stageId)"
+              [attr.aria-label]="stageName(h.stageId)"
+            >
+              <h3 data-testid="stage-name">{{ stageName(h.stageId) }}</h3>
               <span data-testid="stage-state">{{ stateText(h.stageId) }}</span>
+              <span class="stage-date">{{ stageDate(h.stageId) }}</span>
               @if (session.canWrite() && !v.archived) {
                 <ix-button
                   variant="secondary"
@@ -186,40 +314,52 @@ const DIALOGS = ['eventDialog', 'withdrawDialog', 'conflictDialog'] as const;
                   >Record event</ix-button
                 >
               }
-            </header>
-            @if (h.events.length === 0) {
-              <p class="soft" data-testid="no-history">No events yet.</p>
-            } @else {
-              <ol class="list" data-testid="stage-history">
-                @for (e of h.events; track e.id) {
-                  <li class="row" data-testid="event-row" [class.superseded]="e.superseded">
-                    <span data-testid="event-text">{{ eventText(e) }}</span>
-                    @if (e.reason) {
-                      <span class="soft" data-testid="event-reason">Reason: {{ e.reason }}</span>
+              @if (h.events.length === 0) {
+                <span class="soft" data-testid="no-history">No events yet.</span>
+              } @else {
+                <details>
+                  <summary data-testid="history-toggle">History ({{ h.events.length }})</summary>
+                  <ol class="events" data-testid="stage-history">
+                    @for (e of h.events; track e.id) {
+                      <li data-testid="event-row" [class.superseded]="e.superseded">
+                        <span data-testid="event-text">{{ eventText(e) }}</span>
+                        @if (e.reason) {
+                          <span class="soft" data-testid="event-reason"
+                            >Reason: {{ e.reason }}</span
+                          >
+                        }
+                        <span class="soft"
+                          >{{ formatDateTime(e.recordedAt) }}
+                          {{ e.recordedBy?.displayName ?? '' }}</span
+                        >
+                        @if (e.superseded) {
+                          <span data-testid="event-superseded">Replaced</span>
+                        } @else if (session.canWrite() && !v.archived) {
+                          <ix-button
+                            variant="secondary"
+                            data-testid="amend-event"
+                            (click)="openAmend(e)"
+                            >Amend</ix-button
+                          >
+                        }
+                      </li>
                     }
-                    <span class="soft"
-                      >{{ e.recordedAt.slice(0, 16).replace('T', ' ') }}
-                      {{ e.recordedBy?.displayName ?? '' }}</span
-                    >
-                    @if (e.superseded) {
-                      <span data-testid="event-superseded">Replaced</span>
-                    } @else if (session.canWrite() && !v.archived) {
-                      <ix-button
-                        variant="secondary"
-                        data-testid="amend-event"
-                        (click)="openAmend(e)"
-                        >Amend</ix-button
-                      >
-                    }
-                  </li>
-                }
-              </ol>
+                  </ol>
+                </details>
+              }
+            </article>
+            @if (!last) {
+              <app-icon class="chevron" name="right" [size]="22" />
             }
-          </article>
-        }
-      </section>
-      <app-sbom-panel [versionId]="v.id" />
-      <app-dependents-panel [versionId]="v.id" />
+          }
+        </div>
+      </app-form-card>
+
+      <div id="section-dependencies">
+        <app-components-panel [versionId]="v.id" />
+        <app-sbom-panel [versionId]="v.id" />
+        <app-dependents-panel [versionId]="v.id" />
+      </div>
     }
 
     <ix-modal data-testid="event-dialog">
@@ -316,12 +456,158 @@ const DIALOGS = ['eventDialog', 'withdrawDialog', 'conflictDialog'] as const;
     </ix-modal>
   `,
   styles: `
-    section {
-      margin-block: var(--theme-space-6, 1.5rem);
+    .way {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: var(--theme-space-2, 0.5rem) var(--theme-space-6, 1.5rem);
+    }
+    .crumbs {
+      display: flex;
+      flex-wrap: wrap;
+      margin: 0;
+      padding: 0;
+      list-style: none;
+      color: var(--si-sys-color-text-weak);
+    }
+    .crumbs li:not(:last-child)::after {
+      content: '›';
+      margin-inline: var(--theme-space-2, 0.5rem);
+    }
+    .crumbs a {
+      color: var(--si-sys-color-text-accent);
+    }
+    .head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: var(--theme-space-4, 1rem);
+      margin-block: var(--theme-space-4, 1rem);
+    }
+    .head-icon {
+      color: var(--si-sys-color-text-accent);
+    }
+    .head-text {
+      flex: 1 1 16rem;
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
+    .title-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: var(--theme-space-3, 0.75rem);
+    }
+    h1,
+    h2,
+    h3,
+    p {
+      margin: 0;
+    }
+    .soft {
+      color: var(--si-sys-color-text-weak);
+    }
+    .status {
+      padding: var(--theme-space-1, 0.25rem) var(--theme-space-4, 1rem);
+      border-radius: 999rem;
+      border: 1px solid var(--si-sys-color-border-information);
+      background: var(--si-sys-color-background-information-subtle);
+    }
+    .status[data-state='Released'] {
+      border-color: var(--si-sys-color-border-success);
+      background: var(--si-sys-color-background-success-subtle);
+    }
+    .status[data-state='Withdrawn'] {
+      border-color: var(--si-sys-color-border-warning);
+      background: var(--si-sys-color-background-warning-subtle);
+    }
+    .stepper {
+      display: flex;
+      flex: 2 1 22rem;
+      list-style: none;
+      margin: 0;
+      padding: 0;
+    }
+    .stepper li {
+      position: relative;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: var(--theme-space-1, 0.25rem);
+      text-align: center;
+    }
+    .stepper li:not(:last-child)::after {
+      content: '';
+      position: absolute;
+      top: 0.7rem;
+      left: calc(50% + 0.75rem);
+      right: calc(-50% + 0.75rem);
+      border-top: 2px solid var(--si-sys-color-border-3);
+    }
+    .stepper li[data-phase='done']:not(:last-child)::after {
+      border-color: var(--si-sys-color-border-accent);
+    }
+    .dot {
+      box-sizing: border-box;
+      width: 1.5rem;
+      height: 1.5rem;
+      border-radius: 50%;
+      border: 2px solid var(--si-sys-color-border-3);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    li[data-phase='done'] .dot {
+      border-color: var(--si-sys-color-border-accent);
+      background: var(--si-sys-color-background-accent);
+      color: var(--si-sys-color-text-on-accent);
+    }
+    li[data-phase='current'] .dot {
+      border-color: var(--si-sys-color-border-information);
+      background: var(--si-sys-color-background-information);
+    }
+    .head-actions {
+      display: flex;
+      flex-direction: column;
+      align-items: stretch;
+      gap: var(--theme-space-2, 0.5rem);
     }
     .note {
       padding: var(--theme-space-3, 0.75rem) var(--theme-space-4, 1rem);
       border: 1px solid var(--si-sys-color-border-3);
+      margin-block-end: var(--theme-space-4, 1rem);
+    }
+    .tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--theme-space-3, 0.75rem);
+      margin-block: var(--theme-space-4, 1rem);
+    }
+    .tabs button {
+      display: inline-flex;
+      align-items: center;
+      gap: var(--theme-space-2, 0.5rem);
+      padding: var(--theme-space-3, 0.75rem) var(--theme-space-4, 1rem);
+      border: 1px solid var(--si-sys-color-border-3);
+      border-radius: var(--theme-space-2, 0.5rem);
+      background: var(--si-sys-color-background-1);
+      color: var(--si-sys-color-text-primary);
+      font: inherit;
+      cursor: pointer;
+    }
+    .tabs button[aria-current] {
+      border-color: var(--si-sys-color-border-accent);
+      background: var(--si-sys-color-background-accent);
+      color: var(--si-sys-color-text-on-accent);
+    }
+    .tabs button:focus-visible,
+    summary:focus-visible {
+      outline: 2px solid var(--si-sys-color-border-accent);
+      outline-offset: 2px;
+    }
+    .notes-body {
+      overflow-wrap: anywhere;
     }
     .toolbar {
       display: flex;
@@ -330,38 +616,97 @@ const DIALOGS = ['eventDialog', 'withdrawDialog', 'conflictDialog'] as const;
       gap: var(--theme-space-2, 0.5rem);
       margin-block: var(--theme-space-3, 0.75rem);
     }
-    .list {
+    .tags {
       list-style: none;
+      margin: 0;
       padding: 0;
-    }
-    .row {
       display: flex;
-      flex-wrap: wrap;
+      flex-direction: column;
+      gap: var(--theme-space-2, 0.5rem);
+    }
+    .tags li {
+      display: flex;
       align-items: center;
       gap: var(--theme-space-3, 0.75rem);
-      padding-block: var(--theme-space-2, 0.5rem);
-      border-bottom: 1px solid var(--si-sys-color-border-3);
+    }
+    .tag {
+      flex: 0 1 28rem;
+      min-width: 0;
+      overflow-wrap: anywhere;
+      padding: var(--theme-space-2, 0.5rem) var(--theme-space-4, 1rem);
+      border-radius: var(--theme-space-2, 0.5rem);
+      background: var(--si-sys-color-background-2);
+    }
+    .pipeline {
+      display: flex;
+      align-items: stretch;
+      gap: var(--theme-space-2, 0.5rem);
+      overflow-x: auto;
+    }
+    .chevron {
+      align-self: center;
+      color: var(--si-sys-color-text-weak);
     }
     .stage {
-      margin-block-end: var(--theme-space-4, 1rem);
+      flex: 1 1 0;
+      min-width: 11rem;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: var(--theme-space-1, 0.25rem);
+      padding: var(--theme-space-3, 0.75rem) var(--theme-space-4, 1rem);
+      border: 1px solid var(--si-sys-color-border-3);
+      border-radius: var(--theme-space-2, 0.5rem);
+      background: var(--si-sys-color-background-2);
+    }
+    .stage[data-state='released'] {
+      border-color: var(--si-sys-color-border-success);
+      background: var(--si-sys-color-background-success-subtle);
+    }
+    .stage[data-state='planned'] {
+      border-color: var(--si-sys-color-border-information);
+      background: var(--si-sys-color-background-information-subtle);
+    }
+    .stage[data-state='skipped'] {
+      border-color: var(--si-sys-color-border-warning);
+      background: var(--si-sys-color-background-warning-subtle);
+    }
+    .stage h3 {
+      font-weight: 600;
+    }
+    .stage-date {
+      min-height: 1lh;
+    }
+    summary {
+      cursor: pointer;
+    }
+    .events {
+      list-style: none;
+      margin: var(--theme-space-2, 0.5rem) 0 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: var(--theme-space-3, 0.75rem);
+    }
+    .events li {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: var(--theme-space-1, 0.25rem);
     }
     .superseded [data-testid='event-text'] {
       text-decoration: line-through;
     }
-    .soft {
-      color: var(--si-sys-color-text-weak);
-    }
-    .notes {
-      padding: var(--theme-space-3, 0.75rem);
-      border: 1px solid var(--si-sys-color-border-3);
-      overflow-wrap: anywhere;
-    }
   `,
 })
 export class VersionDetail implements OnInit {
+  protected readonly formatDateTime = formatDateTime;
   private readonly api = inject(VERSIONS_API);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
+  private readonly location = inject(Location);
+  /** The page of the app this one was opened from; null after a reload or from a shared link. */
+  protected readonly came = cameFrom(this.router);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   protected readonly session = inject(SessionService);
 
@@ -398,13 +743,82 @@ export class VersionDetail implements OnInit {
     ),
   );
 
-  protected go(event: Event, commands: string[]): void {
+  protected readonly addingTag = signal(false);
+  protected readonly activeTab = signal('notes');
+  protected readonly tabs = [
+    { id: 'notes', label: 'Release notes', icon: 'doc' },
+    { id: 'tags', label: 'Tags', icon: 'tag' },
+    { id: 'stages', label: 'Stages', icon: 'history' },
+    { id: 'dependencies', label: 'Dependencies', icon: 'graph' },
+  ];
+
+  protected readonly status = computed(() => {
+    const v = this.version();
+    if (v?.archived) return 'Withdrawn';
+    if (v?.releasedAt) return 'Released';
+    return v?.stages.some((s) => s.state !== 'notPlanned') ? 'Planned' : 'Not planned';
+  });
+
+  protected readonly steps = computed(() => {
+    const stages = this.version()?.stages ?? [];
+    const finished = (state: string) => state === 'released' || state === 'skipped';
+    const current = stages.find((s) => !finished(s.state));
+    return stages.map((s) => ({
+      id: s.stageId,
+      name: s.stageName,
+      phase: finished(s.state) ? 'done' : s === current ? 'current' : 'open',
+      date: formatDate(s.actualAt ?? s.plannedDate),
+    }));
+  });
+
+  protected stateOf(stageId: string): string {
+    return this.version()?.stages.find((s) => s.stageId === stageId)?.state ?? 'notPlanned';
+  }
+
+  protected stageDate(stageId: string): string {
+    const status = this.version()?.stages.find((s) => s.stageId === stageId);
+    return status?.actualAt ? formatDateTime(status.actualAt) : formatDate(status?.plannedDate);
+  }
+
+  protected jump(id: string): void {
+    this.activeTab.set(id);
+    this.host.nativeElement
+      .querySelector(`#section-${id}`)
+      ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  protected dashboardHref(): string {
+    return `/?project=${this.projectId}`;
+  }
+
+  protected serviceHref(v: VersionInfo): string {
+    return `/projects/${this.projectId}/services/${v.serviceId}`;
+  }
+
+  protected backHref(): string {
+    const v = this.version();
+    return this.came?.url ?? (v ? this.serviceHref(v) : this.dashboardHref());
+  }
+
+  protected follow(event: Event, url: string): void {
     event.preventDefault();
-    void this.router.navigate(commands);
+    void this.router.navigateByUrl(url);
+  }
+
+  /** Back in the history when the visitor came from a page of the app, so its filters and scroll stay. */
+  protected goBack(event: Event): void {
+    if (!this.came) return this.follow(event, this.backHref());
+    event.preventDefault();
+    this.location.back();
+  }
+
+  protected openCalendar(): void {
+    void this.router.navigate(['/calendar']);
   }
 
   protected dialog(name: (typeof DIALOGS)[number]): Modal {
-    return this.host.nativeElement.querySelectorAll('ix-modal')[
+    // Only this page's own dialogs: the panels on it have dialogs of their own.
+    return this.host.nativeElement.querySelectorAll(':scope > ix-modal')[
       DIALOGS.indexOf(name)
     ] as unknown as Modal;
   }
@@ -461,9 +875,9 @@ export class VersionDetail implements OnInit {
   protected eventText(e: EventInfo): string {
     switch (e.kind) {
       case 'planned':
-        return `Planned for ${e.plannedDate}`;
+        return `Planned for ${formatDate(e.plannedDate)}`;
       case 'released':
-        return `Released ${e.actualAt?.slice(0, 16).replace('T', ' ')}`;
+        return `Released ${formatDateTime(e.actualAt)}`;
       default:
         return 'Skipped';
     }
@@ -533,12 +947,34 @@ export class VersionDetail implements OnInit {
     return keys.length !== Object.keys(saved).length || keys.some((k) => saved[k] !== now[k]);
   }
 
+  /** The key of the tag that is being edited; empty while a new tag is added. */
+  protected editedTag = '';
+
+  protected toggleTagForm(): void {
+    this.editedTag = '';
+    this.tagKey = '';
+    this.tagValue = '';
+    this.addingTag.set(!this.addingTag());
+  }
+
+  protected editTag(key: string, value: string): void {
+    this.editedTag = key;
+    this.tagKey = key;
+    this.tagValue = value;
+    this.messages.update((m) => ({ ...m, tag: '' }));
+    this.addingTag.set(true);
+  }
+
   protected addTag(): void {
     const key = this.tagKey.trim();
-    const message = checkTag(key, this.tagValue, this.tags());
+    const others = Object.fromEntries(
+      Object.entries(this.tags()).filter(([k]) => k !== this.editedTag),
+    );
+    const message = checkTag(key, this.tagValue, others);
     this.messages.update((m) => ({ ...m, tag: message ?? '' }));
     if (message) return;
-    this.tags.update((t) => ({ ...t, [key]: this.tagValue }));
+    this.tags.set({ ...others, [key]: this.tagValue });
+    this.editedTag = '';
     this.tagKey = '';
     this.tagValue = '';
   }

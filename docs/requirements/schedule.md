@@ -14,3 +14,8 @@
 | REQ-SCH-004 | A range with `to` before `from`, or longer than 400 days, gets 422. |
 | REQ-SCH-005 | The UI release calendar shows the schedule in a week view and a month view, with planned and actual dates told apart, late entries marked, and its filters kept in the URL. |
 | REQ-SCH-006 | The UI table view shows the schedule with sorting and filtering on its columns. |
+| REQ-SCH-007 | A calendar entry names the release train its service version is a member of (the first by name and a count, when there are several). |
+| REQ-SCH-008 | The calendar shows the release trains around the shown month, each with its dates, its phase and its milestones as progress points. Trains that ended before today are shown only with "Show past releases". |
+| REQ-SCH-009 | Opening a release train from the calendar shows a side panel with its dates, its status and stage progress (by the dashboard's rules) and its members. The open train is in the URL; a train the API does not know shows "Release train not found". |
+| REQ-SCH-010 | The calendar filters by one release train and by one or more stages, both kept in the URL. |
+| REQ-SCH-011 | The calendar exports the shown entries as CSV. Cells that a spreadsheet would read as a formula are neutralized. |

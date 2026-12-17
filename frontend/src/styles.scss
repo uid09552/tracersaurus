@@ -42,3 +42,131 @@ body {
 html[data-ix-color-schema='dark'] body {
   @include tint;
 }
+
+// Layout helpers for the content of `app-form-card` (edit pages).
+app-form-card {
+  .form-split {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: var(--theme-space-6, 1.5rem);
+
+    > :last-child {
+      padding-inline-start: var(--theme-space-6, 1.5rem);
+      border-inline-start: 1px solid var(--si-sys-color-border-3);
+    }
+
+    @media (max-width: 48rem) {
+      grid-template-columns: minmax(0, 1fr);
+
+      > :last-child {
+        padding-inline-start: 0;
+        border-inline-start: 0;
+      }
+    }
+  }
+
+  .form-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--theme-space-3, 0.75rem);
+    margin-block-start: var(--theme-space-4, 1rem);
+  }
+
+  [role='alert'] {
+    margin-block: var(--theme-space-3, 0.75rem) 0;
+    padding: var(--theme-space-2, 0.5rem) var(--theme-space-3, 0.75rem);
+    border-radius: var(--theme-space-2, 0.5rem);
+    background: var(--si-sys-color-background-2);
+  }
+}
+
+.back-link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--theme-space-2, 0.5rem);
+  color: var(--si-sys-color-text-accent);
+  text-decoration: none;
+
+  &:hover {
+    text-decoration: underline;
+  }
+}
+
+.btn-icon {
+  margin-inline-end: var(--theme-space-2, 0.5rem);
+}
+
+// Every data table looks the same: give the <table> the class `table`, and wrap
+// it in `.table-scroll` when it has to scroll. Components add no table styles.
+.table {
+  width: 100%;
+  margin-block: var(--theme-space-4, 1rem);
+  border-collapse: separate;
+  border-spacing: 0;
+  border: 1px solid var(--si-sys-color-border-3);
+  border-radius: var(--theme-space-2, 0.5rem);
+  background: var(--si-sys-color-background-1);
+
+  th,
+  td {
+    padding: var(--theme-space-3, 0.75rem) var(--theme-space-4, 1rem);
+    text-align: start;
+    vertical-align: middle;
+    border-bottom: 1px solid var(--si-sys-color-border-3);
+  }
+
+  thead th {
+    background: var(--si-sys-color-background-2);
+    font-weight: 600;
+
+    &:first-child {
+      border-start-start-radius: var(--theme-space-2, 0.5rem);
+    }
+
+    &:last-child {
+      border-start-end-radius: var(--theme-space-2, 0.5rem);
+    }
+  }
+
+  tbody tr:last-child > * {
+    border-bottom: 0;
+  }
+
+  tbody tr:hover {
+    background: var(--si-sys-color-background-2);
+  }
+
+  .end {
+    text-align: end;
+  }
+
+  .sort {
+    all: unset;
+    cursor: pointer;
+    font-weight: 600;
+
+    &:focus-visible {
+      outline: 2px solid var(--si-sys-color-border-accent);
+    }
+  }
+}
+
+.table-scroll {
+  max-height: 70vh;
+  overflow: auto;
+  margin-block: var(--theme-space-4, 1rem);
+  border: 1px solid var(--si-sys-color-border-3);
+  border-radius: var(--theme-space-2, 0.5rem);
+
+  .table {
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+  }
+
+  thead th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+  }
+}

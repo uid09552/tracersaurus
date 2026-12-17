@@ -1,3 +1,4 @@
+import { FormCard } from '../../shared/form-card';
 import { CUSTOM_ELEMENTS_SCHEMA, Component, OnInit, inject, input, signal } from '@angular/core';
 import { Router } from '@angular/router';
 import { ApiError } from '../../api/api';
@@ -14,10 +15,14 @@ import { stateLabel } from './versions.logic';
   selector: 'app-dependents-panel',
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   providers: [provideDependentsApi()],
-  imports: [ErrorState],
+  imports: [ErrorState, FormCard],
   template: `
-    <section aria-labelledby="dependents-heading" data-testid="dependents-panel">
-      <h2 id="dependents-heading" class="ix-text-h2">Used by</h2>
+    <app-form-card
+      heading="Used by"
+      headingId="dependents-heading"
+      icon="graph"
+      data-testid="dependents-panel"
+    >
       <ix-checkbox
         data-testid="dependents-transitive"
         label="Include indirect dependents"
@@ -83,19 +88,9 @@ import { stateLabel } from './versions.logic';
           >
         }
       }
-    </section>
+    </app-form-card>
   `,
   styles: `
-    .table {
-      width: 100%;
-      border-collapse: collapse;
-    }
-    th,
-    td {
-      padding: var(--theme-space-3, 0.75rem) var(--theme-space-4, 1rem);
-      text-align: start;
-      border-bottom: 1px solid var(--si-sys-color-border-3);
-    }
     .soft {
       color: var(--si-sys-color-text-weak);
     }

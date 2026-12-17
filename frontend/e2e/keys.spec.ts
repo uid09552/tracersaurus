@@ -134,7 +134,7 @@ test.describe('personal settings: API keys', () => {
     await expect(states).toHaveText(['Active', 'Expired', 'Revoked']);
     await expect(page.locator('[data-testid="revoke-key"]')).toHaveCount(1);
     await expect(page.locator('[data-testid="key-last-used"]').first()).toHaveText(
-      '2027-01-02 10:30',
+      '02-01-2027 10:30',
     );
   });
 

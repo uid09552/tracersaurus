@@ -5,6 +5,7 @@ import {
   OnInit,
   inject,
   signal,
+  viewChild,
 } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { provideSettingsApi } from '../../api/settings-api';
@@ -13,6 +14,10 @@ import { SessionService } from '../../auth/session.service';
 import { ErrorState } from '../../states/error-state';
 import { fieldErrors } from '../projects/projects.logic';
 import { move } from './settings.logic';
+import { Icon } from '../dashboard/icon';
+import { FormCard } from '../../shared/form-card';
+import { PageHeader } from '../../shared/page-header';
+import { ConfirmDialog } from '../../shared/confirm-dialog';
 
 interface Modal {
   showModal(): Promise<void>;
@@ -29,44 +34,50 @@ interface Modal {
   selector: 'app-project-settings',
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   providers: [provideSettingsApi()],
-  imports: [ErrorState],
+  imports: [ConfirmDialog, ErrorState, FormCard, Icon, PageHeader],
   template: `
-    <a href="/projects" class="back" (click)="back($event)">All projects</a>
+    <a href="/projects" class="back-link" (click)="back($event)"
+      ><app-icon name="back" />All projects</a
+    >
 
     @if (error(); as e) {
       <app-error-state [title]="e.title" [traceId]="e.traceId" />
     } @else {
-      <section aria-labelledby="stages-heading">
-        <div class="head">
-          <div>
-            <h1 id="stages-heading" class="ix-text-h1" data-testid="settings-title">
-              Release Stages
-            </h1>
-            <p>
-              <a
-                data-testid="staging-link"
-                [href]="'/projects/' + projectId + '/staging'"
-                (click)="openBoard($event)"
-                >Staging board</a
-              >
-              ·
-              <a
-                data-testid="trains-link"
-                [href]="'/projects/' + projectId + '/trains'"
-                (click)="openTrains($event)"
-                >Release trains</a
-              >
-            </p>
-            @if (session.canWrite()) {
-              <p class="sub">Drag a stage to reorder it, or use the Up and Down buttons.</p>
-            }
-          </div>
-          @if (session.canWrite()) {
-            <ix-button data-testid="add-stage" icon="plus" (click)="openStage(null)"
-              >Add Stage</ix-button
-            >
-          }
-        </div>
+      <app-page-header
+        icon="rules"
+        titleTestId="settings-title"
+        heading="Stages and services"
+        subtitle="Manage the release stages and services of this project"
+      />
+      <p>
+        <a
+          data-testid="staging-link"
+          [href]="'/projects/' + projectId + '/staging'"
+          (click)="openBoard($event)"
+          >Staging board</a
+        >
+        ·
+        <a
+          data-testid="trains-link"
+          [href]="'/projects/' + projectId + '/trains'"
+          (click)="openTrains($event)"
+          >Release trains</a
+        >
+      </p>
+      <app-form-card heading="Release stages" headingId="stages-heading" icon="rules">
+        @if (session.canWrite()) {
+          <ix-button
+            cardActions
+            variant="secondary"
+            data-testid="add-stage"
+            icon="plus"
+            (click)="openStage(null)"
+            >Add stage</ix-button
+          >
+        }
+        @if (session.canWrite()) {
+          <p class="sub">Drag a stage to reorder it, or use the Up and Down buttons.</p>
+        }
         <div class="card">
           <div class="row header" aria-hidden="true">
             <span class="grip"></span>
@@ -133,7 +144,7 @@ interface Modal {
                       data-testid="archive-stage"
                       [disabled]="s.releaseOfRecord"
                       (click)="archive(s)"
-                      >Archive</ix-button
+                      >Delete</ix-button
                     >
                   </div>
                 }
@@ -144,28 +155,19 @@ interface Modal {
         @if (stageError(); as message) {
           <p role="alert" data-testid="stage-error">{{ message }}</p>
         }
-      </section>
+      </app-form-card>
 
-      <section aria-labelledby="services-heading">
-        <div class="head">
-          <div class="title">
-            <ix-icon name="project" size="32" class="accent" aria-hidden="true"></ix-icon>
-            <div>
-              <h2 id="services-heading" class="ix-text-h2">Services</h2>
-              <p class="sub">Configure services for this release configuration.</p>
-            </div>
-          </div>
-          @if (session.canWrite()) {
-            <ix-button
-              variant="secondary"
-              outline
-              data-testid="create-service"
-              icon="plus"
-              (click)="openService()"
-              >New service</ix-button
-            >
-          }
-        </div>
+      <app-form-card heading="Services" headingId="services-heading" icon="cube">
+        @if (session.canWrite()) {
+          <ix-button
+            cardActions
+            variant="secondary"
+            data-testid="create-service"
+            icon="plus"
+            (click)="openService()"
+            >New service</ix-button
+          >
+        }
         @if (services().length === 0) {
           <div class="empty" data-testid="services-empty">
             <ix-icon name="project" size="48" class="accent" aria-hidden="true"></ix-icon>
@@ -185,19 +187,47 @@ interface Modal {
                     <div>{{ s.description }}</div>
                   }
                 </div>
-                <ix-button
-                  variant="secondary"
-                  outline
-                  data-testid="open-service"
-                  (click)="openDetail(s)"
-                  >Open</ix-button
-                >
+                <div class="actions service-actions">
+                  <ix-button
+                    variant="secondary"
+                    outline
+                    data-testid="open-service"
+                    (click)="openDetail(s)"
+                    >{{ session.canWrite() ? 'Edit' : 'Open' }}</ix-button
+                  >
+                  @if (session.canWrite()) {
+                    <ix-button
+                      variant="secondary"
+                      outline
+                      data-testid="delete-service"
+                      (click)="removeService(s)"
+                      >Delete</ix-button
+                    >
+                  }
+                </div>
               </li>
             }
           </ul>
         }
-      </section>
+        @if (deletedService(); as d) {
+          <p role="status">
+            Service {{ d.name }} was deleted.
+            <ix-button
+              variant="secondary"
+              outline
+              data-testid="undo-delete"
+              (click)="restoreService(d)"
+              >Undo</ix-button
+            >
+          </p>
+        }
+        @if (serviceError(); as message) {
+          <p role="alert" data-testid="service-error">{{ message }}</p>
+        }
+      </app-form-card>
     }
+
+    <app-confirm-dialog />
 
     <ix-modal
       #stageDialog
@@ -277,33 +307,9 @@ interface Modal {
     </ix-modal>
   `,
   styles: `
-    .back {
-      display: inline-block;
-      margin-block: var(--theme-space-2, 0.5rem);
-    }
-    .head {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      margin-block: var(--theme-space-4, 1rem);
-    }
-    .head .title {
-      display: flex;
-      align-items: center;
-      gap: var(--theme-space-3, 0.75rem);
-    }
-    h1 {
-      margin: 0;
-    }
     .sub {
       margin: 0;
       color: var(--si-sys-color-text-weak);
-    }
-    .accent {
-      color: var(--si-sys-color-text-accent);
-    }
-    section + section {
-      margin-block-start: var(--theme-space-8, 2rem);
     }
     .card {
       border: 1px solid var(--si-sys-color-border-3);
@@ -357,6 +363,9 @@ interface Modal {
       justify-content: flex-end;
       gap: var(--theme-space-2, 0.5rem);
     }
+    .service-actions {
+      margin-inline-start: auto;
+    }
     .badge {
       margin-inline-start: var(--theme-space-2, 0.5rem);
       color: var(--si-sys-color-text-weak);
@@ -377,6 +386,9 @@ export class ProjectSettings implements OnInit {
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly confirm = viewChild.required(ConfirmDialog);
+  protected readonly serviceError = signal('');
+  protected readonly deletedService = signal<ServiceInfo | null>(null);
   protected readonly session = inject(SessionService);
 
   protected projectId = '';
@@ -489,6 +501,11 @@ export class ProjectSettings implements OnInit {
   }
 
   protected async archive(stage: StageInfo): Promise<void> {
+    const yes = await this.confirm().ask(
+      'Delete stage',
+      `Delete the stage ${stage.name}? It disappears from the project. Its release history is kept.`,
+    );
+    if (!yes) return;
     this.stageError.set('');
     try {
       await this.api.updateStage(this.projectId, stage.id, { archived: true });
@@ -563,6 +580,31 @@ export class ProjectSettings implements OnInit {
       this.errors.set(this.problems(e));
     } finally {
       this.saving.set(false);
+    }
+  }
+
+  protected async removeService(service: ServiceInfo): Promise<void> {
+    const yes = await this.confirm().ask(
+      'Delete service',
+      `Delete the service ${service.name}? It is archived: its versions and history are kept.`,
+    );
+    if (yes) await this.setServiceArchived(service, true);
+  }
+
+  protected restoreService(service: ServiceInfo): Promise<void> {
+    return this.setServiceArchived(service, false);
+  }
+
+  private async setServiceArchived(service: ServiceInfo, archived: boolean): Promise<void> {
+    this.serviceError.set('');
+    try {
+      const { etag } = await this.api.service(service.id);
+      await this.api.updateService(service.id, etag, { archived });
+      this.deletedService.set(archived ? service : null);
+      this.services.set(await this.api.services(this.projectId));
+    } catch (e) {
+      const problem = e instanceof ApiError ? e : new ApiError(0, 'Request failed');
+      this.serviceError.set(problem.detail ?? problem.title);
     }
   }
 

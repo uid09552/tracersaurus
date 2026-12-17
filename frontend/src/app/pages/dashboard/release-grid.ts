@@ -1,3 +1,4 @@
+import { formatDayMonth } from '../../shared/dates';
 import {
   CUSTOM_ELEMENTS_SCHEMA,
   Component,
@@ -147,7 +148,7 @@ interface BandSegment {
                     >
                       <span aria-hidden="true" class="stage-name">{{ b.stage }}</span>
                       <span aria-hidden="true" class="stage-date" data-testid="bar-date">{{
-                        b.date.slice(5)
+                        formatDayMonth(b.date)
                       }}</span>
                       <span class="visually-hidden">{{ b.text }}</span>
                     </span>
@@ -408,6 +409,7 @@ interface BandSegment {
   `,
 })
 export class ReleaseGrid implements OnChanges {
+  protected readonly formatDayMonth = formatDayMonth;
   private readonly api = inject(DEPENDENCIES_API);
 
   readonly members = input.required<MemberInfo[]>();

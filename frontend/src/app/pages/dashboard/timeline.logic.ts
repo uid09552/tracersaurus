@@ -1,3 +1,4 @@
+import { formatDayMonth } from '../../shared/dates';
 import { stageCell } from './dashboard.logic';
 
 const DAY = 86_400_000;
@@ -41,7 +42,7 @@ export function weeksOf(start: string, end: string): Week[] {
   ) {
     weeks.push({
       index: weeks.length,
-      label: format(m).slice(5),
+      label: formatDayMonth(format(m)),
       start: format(m),
     });
   }
