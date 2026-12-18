@@ -58,9 +58,133 @@ test.describe('dev mode', () => {
   test('shows the banner on every page and sends no token', async ({ page }) => {
     const seen = await open(page, { roles: ['user'], devMode: true });
     await expect(byId(page, 'dev-banner')).toContainText('Dev mode: authorization is disabled');
+    await byId(page, 'nav-workspace').click();
     await byId(page, 'nav-projects').click();
     await expect(byId(page, 'dev-banner')).toBeVisible();
     expect(seen.meAuthorization.every((h) => h === undefined)).toBe(true);
+  });
+});
+
+test.describe('navigation (REQ-NAV-001)', () => {
+  test('groups related routes and navigates to a workspace view', async ({ page }) => {
+    await open(page, { roles: ['user'] });
+
+    const rootLabels = await byId(page, 'side-menu').evaluate((menu) =>
+      Array.from(menu.children)
+        .filter((item) => ['ix-menu-item', 'ix-menu-category'].includes(item.localName))
+        .map((item) => (item as HTMLElement & { label: string }).label),
+    );
+    expect(rootLabels).toEqual(['Dashboard', 'Workspace', 'Release Management', 'Search']);
+
+    const workspaceLabels = await byId(page, 'nav-workspace').evaluate((category) =>
+      Array.from(category.children)
+        .filter((item) => item.localName === 'ix-menu-item')
+        .map((item) => (item as HTMLElement & { label: string }).label),
+    );
+    expect(workspaceLabels).toEqual(['Projects', 'Services']);
+
+    await byId(page, 'nav-workspace').click();
+    await byId(page, 'nav-services').click();
+    await expect(page).toHaveURL(/\/services$/);
+    await expect(byId(page, 'nav-services')).toHaveJSProperty('active', true);
+    expect(
+      await byId(page, 'nav-workspace').evaluate(
+        (category) =>
+          (
+            category.shadowRoot?.querySelector('ix-menu-item') as
+              (HTMLElement & { active: boolean }) | null
+          )?.active ?? false,
+      ),
+    ).toBe(true);
+  });
+
+  test('marks Projects active on a project-specific route', async ({ page }) => {
+    await open(page, { roles: ['user'] }, '/projects/00000000-0000-4000-8000-000000000001');
+    await expect(byId(page, 'nav-projects')).toHaveJSProperty('active', true);
+    expect(
+      await byId(page, 'nav-workspace').evaluate(
+        (category) =>
+          (
+            category.shadowRoot?.querySelector('ix-menu-item') as
+              (HTMLElement & { active: boolean }) | null
+          )?.active ?? false,
+      ),
+    ).toBe(true);
+  });
+
+  test('selected category icon remains visible against its background', async ({ page }) => {
+    await open(page, { roles: ['user'] }, '/projects');
+    await expect(byId(page, 'nav-projects')).toHaveJSProperty('active', true);
+
+    await expect
+      .poll(() =>
+        byId(page, 'nav-workspace').evaluate((category) => {
+          const trigger = category.shadowRoot?.querySelector('ix-menu-item');
+          const tab = trigger?.shadowRoot?.querySelector('.tab');
+          const icon = trigger?.shadowRoot?.querySelector('.tab-icon');
+          if (!trigger?.classList.contains('active') || !tab || !icon) return 0;
+
+          const luminance = (color: string) => {
+            const channels = color.match(/\d+/g)?.slice(0, 3).map(Number);
+            if (!channels || channels.length !== 3) throw new Error(`Invalid color: ${color}`);
+            const [r, g, b] = channels.map((channel) => {
+              const normalized = channel / 255;
+              return normalized <= 0.04045
+                ? normalized / 12.92
+                : ((normalized + 0.055) / 1.055) ** 2.4;
+            });
+            return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+          };
+          const foreground = luminance(getComputedStyle(icon).color);
+          const background = luminance(getComputedStyle(tab).backgroundColor);
+          return (
+            (Math.max(foreground, background) + 0.05) / (Math.min(foreground, background) + 0.05)
+          );
+        }),
+      )
+      .toBeGreaterThanOrEqual(3);
+  });
+
+  test('navigates to Calendar from Release Management', async ({ page }) => {
+    await open(page, { roles: ['user'] });
+    await byId(page, 'nav-release-management').click();
+    await byId(page, 'nav-calendar').click();
+    await expect(page).toHaveURL(/\/calendar$/);
+    await expect(byId(page, 'nav-calendar')).toHaveJSProperty('active', true);
+  });
+
+  test('opens a collapsed category with the keyboard and restores focus on Escape', async ({
+    page,
+  }) => {
+    await open(page, { roles: ['user'] });
+    const category = byId(page, 'nav-workspace');
+
+    await category.evaluate((host) => {
+      const trigger = host.shadowRoot?.querySelector('ix-menu-item');
+      if (!trigger) throw new Error('Workspace category trigger was not rendered');
+      trigger.focus();
+    });
+    await page.keyboard.press('Enter');
+    await expect(byId(page, 'nav-projects')).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect
+      .poll(() =>
+        category.evaluate(
+          (host) => host.shadowRoot?.querySelector('ix-menu-item')?.matches(':focus') ?? false,
+        ),
+      )
+      .toBe(true);
+  });
+
+  test('grouped navigation passes axe when expanded and at compact width', async ({ page }) => {
+    await open(page, { roles: ['user'] });
+    await byId(page, 'nav-workspace').click();
+    await byId(page, 'nav-release-management').click();
+    expect(await axe(page)).toEqual([]);
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByRole('button', { name: 'More Menu' }).click();
+    expect(await axe(page)).toEqual([]);
   });
 });
 

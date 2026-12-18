@@ -55,7 +55,7 @@ interface Modal extends HTMLElement {
   providers: [provideDependenciesApi()],
   imports: [ConfirmDialog, ErrorState, FormCard],
   template: `
-    <app-form-card heading="Components" headingId="components-heading" icon="cube">
+    <app-form-card heading="Components" headingId="components-heading" icon="cube" [compact]="true">
       @if (session.canWrite()) {
         <ix-button
           cardActions

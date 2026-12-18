@@ -15,3 +15,4 @@
 | REQ-PROJ-005 | A `user` renames, relabels or archives a project (200). An archived project keeps all its data, is left out of `listProjects`, and can still be read with `getProject`. Projects are never deleted. |
 | REQ-PROJ-006 | `listProjects` finds projects by case-insensitive name substring (`q`), by exact name (`name`) and by labels (all given labels must match), sorted by `name` by default, in pages with `nextCursor`. |
 | REQ-PROJ-007 | The UI project list searches by name, filters by label chips, and opens create and edit dialogs; write controls are hidden from a `viewer`. |
+| REQ-PROJ-008 | On the project list, Open and a double-click on a project's non-interactive row area open the dashboard for that project. Row actions remain independently operable. Open, Stages and services, and Edit are compact icon buttons with accessible names and tooltips; Edit is hidden from a `viewer`. A keyboard user can open the same dashboard using Open. |

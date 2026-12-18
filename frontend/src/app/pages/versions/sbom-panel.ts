@@ -30,7 +30,13 @@ const POLL_MAX = 120;
   providers: [provideSbomsApi()],
   imports: [ErrorState, FormCard],
   template: `
-    <app-form-card heading="SBOMs" headingId="sbom-heading" icon="doc" data-testid="sbom-panel">
+    <app-form-card
+      heading="SBOMs"
+      headingId="sbom-heading"
+      icon="doc"
+      data-testid="sbom-panel"
+      [compact]="true"
+    >
       @if (session.canWrite()) {
         <ix-button
           cardActions

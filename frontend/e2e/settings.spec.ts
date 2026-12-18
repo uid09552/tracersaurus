@@ -2,6 +2,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import { mockBackend, type Scenario } from './mock-backend';
 import { mockSettings, type Settings } from './mock-settings';
+import { mockVersions } from './mock-versions';
 
 const SHOP = '00000000-0000-4000-8000-000000000001';
 const byId = (page: Page, id: string) => page.locator(`[data-testid="${id}"]`);
@@ -162,6 +163,33 @@ test.describe('project settings: services', () => {
 });
 
 test.describe('service detail: tags and stage rules', () => {
+  for (const viewport of [
+    { width: 1280, height: 720 },
+    { width: 390, height: 844 },
+  ]) {
+    test(`service details fit the page at ${viewport.width}px`, async ({ page }) => {
+      await page.setViewportSize(viewport);
+      await mockBackend(page, user);
+      await mockVersions(page);
+      const state = await mockSettings(page);
+      const id = '00000000-0000-4000-8000-000000002001';
+      state.services.push({
+        id,
+        projectId: SHOP,
+        name: 'payments',
+        tags: { team: 'checkout'.repeat(20) },
+        archived: false,
+        version: 1,
+      });
+      await page.goto(`/projects/${SHOP}/services/${id}`);
+      await expect(byId(page, 'service-title')).toHaveText('payments');
+      await expect(byId(page, 'detail-purl')).toBeVisible();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+        viewport.width,
+      );
+    });
+  }
+
   async function seeded(page: Page): Promise<Settings> {
     const s = await open(page, user, `/projects/${SHOP}`);
     for (const name of ['orders', 'cart']) {

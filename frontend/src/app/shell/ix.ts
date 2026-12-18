@@ -1,11 +1,13 @@
 import { provideAppInitializer } from '@angular/core';
 import { addIcons } from '@siemens/ix-icons';
 import {
+  iconArrowRight,
   iconCalendar,
   iconCogwheel,
   iconHome,
   iconLogOut,
   iconPlus,
+  iconPen,
   iconProject,
   iconRocket,
   iconSearch,
@@ -15,11 +17,13 @@ import { defineCustomElements as defineIconElements } from '@siemens/ix-icons/lo
 import { defineCustomElements as defineIxElements } from '@siemens/ix/loader';
 
 export const ICONS = {
+  iconArrowRight,
   iconCalendar,
   iconCogwheel,
   iconHome,
   iconLogOut,
   iconPlus,
+  iconPen,
   iconProject,
   iconRocket,
   iconSearch,

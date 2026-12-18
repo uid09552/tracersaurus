@@ -60,8 +60,114 @@ test.describe('projects', () => {
     expect(page.url()).toContain('label=web');
 
     await rows(page).first().locator('[data-testid="open-project"]').click();
-    await expect(page).toHaveURL(/project=/);
+    await expect(page).toHaveURL(
+      'http://localhost:4300/?project=00000000-0000-4000-8000-000000000001',
+    );
   });
+
+  test('REQ-PROJ-008: double-clicking a project opens its dashboard without list filters', async ({
+    page,
+  }) => {
+    await open(
+      page,
+      { roles: ['user'], projects: [{ name: 'shop', labels: ['web'] }] },
+      '/projects?q=shop&label=web&sort=-name',
+    );
+    await expect(rows(page)).toHaveCount(1);
+    await rows(page).first().getByTestId('project-name-text').dblclick();
+    await expect(page).toHaveURL(
+      'http://localhost:4300/?project=00000000-0000-4000-8000-000000000001',
+    );
+  });
+
+  test('REQ-PROJ-008: row action buttons have names and do not trigger row navigation', async ({
+    page,
+  }) => {
+    await open(page, { roles: ['user'], projects: [{ name: 'shop', labels: [] }] });
+    const row = rows(page).first();
+    await expect(row.getByRole('button', { name: 'Open shop dashboard' })).toBeVisible();
+    await expect(row.getByRole('button', { name: 'Stages and services for shop' })).toBeVisible();
+    await row.getByRole('button', { name: 'Edit shop' }).dblclick();
+    await expect(byId(page, 'save-project')).toBeVisible();
+    await expect(page).toHaveURL('http://localhost:4300/projects');
+  });
+
+  test('REQ-PROJ-008: stages and services opens independently of row navigation', async ({
+    page,
+  }) => {
+    await open(page, { roles: ['user'], projects: [{ name: 'shop', labels: [] }] });
+    await rows(page)
+      .first()
+      .getByRole('button', { name: 'Stages and services for shop' })
+      .dblclick();
+    await expect(page).toHaveURL(
+      'http://localhost:4300/projects/00000000-0000-4000-8000-000000000001',
+    );
+  });
+
+  test('REQ-PROJ-008: a viewer can open a project with the keyboard', async ({ page }) => {
+    await open(page, { roles: ['viewer'], projects: [{ name: 'shop', labels: [] }] });
+    const row = rows(page).first();
+    await expect(row.getByTestId('edit-project')).toHaveCount(0);
+    await row.getByRole('button', { name: 'Open shop dashboard' }).focus();
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(
+      'http://localhost:4300/?project=00000000-0000-4000-8000-000000000001',
+    );
+  });
+
+  test('REQ-PROJ-008: action tooltip appears on focus and hover', async ({ page }) => {
+    await open(page, { roles: ['user'], projects: [{ name: 'shop', labels: [] }] });
+    const button = rows(page).first().getByRole('button', { name: 'Open shop dashboard' });
+    const tooltip = page.locator('ix-tooltip').filter({ hasText: 'Open shop dashboard' });
+    const shown = () =>
+      tooltip.evaluate((host) =>
+        host.shadowRoot?.querySelector('dialog')?.matches(':popover-open'),
+      );
+    await button.focus();
+    await expect.poll(shown).toBe(true);
+    await button.blur();
+    await expect.poll(shown).toBe(false);
+    await button.hover();
+    await expect.poll(shown).toBe(true);
+  });
+
+  test('the project table scrolls within the page at compact width', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await open(page, { roles: ['user'], projects: [{ name: 'shop', labels: ['a'.repeat(63)] }] });
+    const table = page.getByRole('region', { name: 'Projects table' });
+    await expect(rows(page)).toHaveCount(1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      390,
+    );
+    expect(await table.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true);
+    await table.focus();
+    await page.keyboard.press('ArrowRight');
+    await expect.poll(() => table.evaluate((element) => element.scrollLeft)).toBeGreaterThan(0);
+  });
+
+  for (const viewport of [
+    { width: 1280, height: 720 },
+    { width: 390, height: 844 },
+  ]) {
+    test(`project edit fields are stacked at ${viewport.width}px`, async ({ page }) => {
+      await page.setViewportSize(viewport);
+      await open(page, { roles: ['user'], projects: [{ name: 'shop', labels: ['web'] }] });
+      await rows(page).first().getByRole('button', { name: 'Edit shop' }).click();
+      const name = byId(page, 'project-name');
+      const description = byId(page, 'project-description');
+      const labels = byId(page, 'project-labels');
+      await expect(labels).toBeVisible();
+      const bounds = await Promise.all(
+        [name, description, labels].map((field) => field.boundingBox()),
+      );
+      expect(bounds.every((box) => box !== null)).toBe(true);
+      expect(bounds[1]!.y).toBeGreaterThanOrEqual(bounds[0]!.y + bounds[0]!.height);
+      expect(bounds[2]!.y).toBeGreaterThanOrEqual(bounds[1]!.y + bounds[1]!.height);
+      const textarea = await description.locator('textarea').boundingBox();
+      expect(textarea!.width).toBeGreaterThanOrEqual(bounds[0]!.width - 2);
+    });
+  }
 
   test('problem details show on the fields and the dialog stays open', async ({ page }) => {
     await open(page, { roles: ['user'], projects: [] });

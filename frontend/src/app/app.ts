@@ -8,6 +8,7 @@ import {
   IxContent,
   IxDropdownItem,
   IxMenu,
+  IxMenuCategory,
   IxMenuItem,
 } from '@siemens/ix-angular/standalone';
 import { AuthService } from './auth/auth.service';
@@ -27,6 +28,7 @@ import { NAV } from './shell/nav';
     IxContent,
     IxDropdownItem,
     IxMenu,
+    IxMenuCategory,
     IxMenuItem,
     NgComponentOutlet,
     ErrorState,

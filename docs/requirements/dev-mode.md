@@ -16,7 +16,7 @@
 | REQ-DEV-006 | The UI shows a permanent banner while `devMode` is true. |
 | REQ-DEV-007 | Dev mode can be turned on only by the command-line flag: no environment variable or config key enables it. |
 | REQ-DEV-008 | Outside dev mode, the tenant `demo` is rejected: a token for it gets 403. |
-| REQ-DEV-009 | The Docker image's entry point and the Helm chart never pass `--dev-mode`; a chart test fails if any rendered template contains it. |
+| REQ-DEV-009 | The Docker image's entry point and the Helm chart never pass `--dev-mode`; a chart test fails if any rendered template contains it. The only exception is `deploy/compose/compose.dev.yaml` (local use by `make stack-up-dev`, host network, loopback only; ADR 0008 amendment). |
 | REQ-DEV-010 | Without the flag, unauthenticated requests are rejected (401). |
 | REQ-DEV-011 | In dev mode the server accepts only requests whose `Host` is `localhost`, `127.0.0.1` or `[::1]` and whose `Origin`, if present, is a loopback origin; others get 403. The metrics address must also be loopback. |
 | REQ-DEV-012 | Dev mode runs as a real user record `dev` in tenant `demo`. Tokens and API keys sent in dev mode are ignored, so keys created there are not usable outside it. |

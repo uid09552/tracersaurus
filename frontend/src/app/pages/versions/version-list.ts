@@ -39,7 +39,7 @@ import { Icon } from '../dashboard/icon';
     }
     <div class="title-row">
       @if (embedded()) {
-        <h2 class="ix-text-h3">Versions</h2>
+        <h2 class="ix-text-h4">Versions</h2>
       } @else {
         <h1 class="ix-text-h1" data-testid="versions-title">{{ serviceName() }} versions</h1>
       }

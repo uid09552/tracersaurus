@@ -23,6 +23,7 @@ import { stateLabel } from './versions.logic';
       headingId="dependents-heading"
       icon="graph"
       data-testid="dependents-panel"
+      [compact]="true"
     >
       <ix-checkbox
         data-testid="dependents-transitive"

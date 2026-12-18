@@ -84,6 +84,23 @@ test.describe('version list', () => {
 });
 
 test.describe('version detail', () => {
+  for (const viewport of [
+    { width: 1280, height: 720 },
+    { width: 390, height: 844 },
+  ]) {
+    test(`version details fit the page at ${viewport.width}px`, async ({ page }) => {
+      await page.setViewportSize(viewport);
+      await mockBackend(page, user);
+      const state = await mockVersions(page);
+      state.versions[0].releaseNotes = `Long notes: ${'unbroken'.repeat(30)}`;
+      await page.goto(detail(V240));
+      await expect(byId(page, 'notes')).toContainText('unbroken');
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+        viewport.width,
+      );
+    });
+  }
+
   test('back goes to the page the version was opened from', async ({ page }) => {
     await open(page, user, list);
     await byId(page, 'version-link').first().click();

@@ -10,6 +10,11 @@ DEV_DB_PORT  ?= 55432
 DEV_DB_URL   ?= postgres://tracersaurus:dev-only@127.0.0.1:$(DEV_DB_PORT)/tracersaurus
 BACKEND_IMAGE ?= tracersaurus:local
 FRONTEND_IMAGE ?= tracersaurus-ui:local
+# Frontend dev server runs in Node from the same pinned image as frontend/Dockerfile, so the host Node version does not matter.
+NODE_DEV_IMAGE ?= node:24.15.0-trixie-slim@sha256:291be77873bc04731968cacf82f0fcef17cee8cf200c6b6951e2bcab41560eb7
+# Host network so the proxy reaches the backend on 127.0.0.1 and the UI is on http://localhost:4200.
+NODE_DEV_RUN = docker run --rm --network host --user $$(id -u):$$(id -g) -e HOME=/tmp -e NG_CLI_ANALYTICS=false \
+  -v $(CURDIR)/api:/api -v $(CURDIR)/$(FRONTEND):/work -w /work $(NODE_DEV_IMAGE)
 # Image scanner, pinned by digest (a tag can be moved). Update tag and digest together.
 TRIVY_IMAGE := aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
 
@@ -25,7 +30,7 @@ endef
         docker-build-backend docker-test-backend docker-scan-backend \
         docker-build-frontend docker-test-frontend docker-scan-frontend \
         docker-test-gateway helm-test kind-test-helm keycloak-test \
-        docker-build stack-up stack-down stack-reset stack-logs stack-test
+        docker-build stack-up stack-down stack-reset stack-logs stack-test stack-up-dev stack-down-dev stack-logs-dev
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-18s %s\n", $$1, $$2}'
@@ -119,8 +124,9 @@ dev-backend: dev-migrate
 dev-worker: dev-migrate
 	cd $(BACKEND) && export TRACERSAURUS_DATABASE_URL="$${TRACERSAURUS_DATABASE_URL:-$(DEV_DB_URL)}" && RUST_LOG=info cargo run -q -- worker
 
-dev-frontend: check-frontend-tools
-	cd $(FRONTEND) && npm start -- --configuration development
+dev-frontend:
+	$(call need,docker,Install Docker: https://docs.docker.com/get-docker/)
+	$(NODE_DEV_RUN) sh -c 'npm ci --no-audit --no-fund && npm start -- --configuration development'
 
 # ---- debug (verbose logs, backtraces, source maps) ---------------------------
 
@@ -130,8 +136,9 @@ debug: ## Like dev, with debug logging and Rust backtraces
 debug-backend: dev-migrate ## Backend with RUST_LOG=debug and full backtraces
 	cd $(BACKEND) && export TRACERSAURUS_DATABASE_URL="$${TRACERSAURUS_DATABASE_URL:-$(DEV_DB_URL)}" && RUST_LOG=debug RUST_BACKTRACE=full cargo run -- serve --dev-mode --bind $(BIND)
 
-debug-frontend: check-frontend-tools ## Frontend dev server with source maps (open browser dev tools)
-	cd $(FRONTEND) && npm start -- --configuration development --source-map
+debug-frontend: ## Frontend dev server with source maps (open browser dev tools)
+	$(call need,docker,Install Docker: https://docs.docker.com/get-docker/)
+	$(NODE_DEV_RUN) sh -c 'npm ci --no-audit --no-fund && npm start -- --configuration development --source-map'
 
 # ---- verify -----------------------------------------------------------------
 
@@ -220,6 +227,16 @@ stack-up: ## Local stack with a gateway, login and database: https://localhost:9
 	$(call need,docker,Install Docker: https://docs.docker.com/get-docker/)
 	$(call need,openssl,Install openssl)
 	deploy/compose/stack.sh up
+
+stack-up-dev: ## Dev stack in containers, no Keycloak or gateway: http://localhost:4200 (dev mode, docker compose)
+	$(call need,docker,Install Docker: https://docs.docker.com/get-docker/)
+	deploy/compose/stack.sh up-dev
+
+stack-down-dev: ## Stop the dev stack (the database is kept)
+	deploy/compose/stack.sh down-dev
+
+stack-logs-dev: ## Follow the logs of the dev stack (SERVICE=frontend for one)
+	deploy/compose/stack.sh logs-dev $(SERVICE)
 
 stack-down: ## Stop the local stack (the database is kept)
 	deploy/compose/stack.sh down

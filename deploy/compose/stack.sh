@@ -11,6 +11,11 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 local_dir="$here/.local"
 compose() { docker compose -f "$here/compose.yaml" "$@"; }
+dev_compose() {
+  HOST_UID="$(stat -c '%u' "$here/../../frontend")" \
+    HOST_GID="$(stat -c '%g' "$here/../../frontend")" \
+    docker compose -f "$here/compose.dev.yaml" "$@"
+}
 
 certificate() {
   mkdir -p "$local_dir"
@@ -58,8 +63,24 @@ case "${1:-}" in
     shift
     compose logs --follow --tail 100 "$@"
     ;;
+  up-dev)
+    [ -n "${SKIP_BUILD:-}" ] || dev_compose build migrate
+    dev_compose up -d --wait postgres
+    dev_compose run -T --rm migrate
+    dev_compose up -d
+    echo
+    echo "UI:      http://localhost:4200  (first start installs npm packages; follow with make stack-logs-dev)"
+    echo "API:     http://localhost:8080  (dev mode: no login, tenant demo)"
+    ;;
+  down-dev)
+    dev_compose down --remove-orphans
+    ;;
+  logs-dev)
+    shift
+    dev_compose logs --follow --tail 100 "$@"
+    ;;
   *)
-    echo "usage: $0 up|down|reset|logs|build" >&2
+    echo "usage: $0 up|down|reset|logs|build|up-dev|down-dev|logs-dev" >&2
     exit 2
     ;;
 esac

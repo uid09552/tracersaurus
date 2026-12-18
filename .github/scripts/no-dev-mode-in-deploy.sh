@@ -15,6 +15,8 @@ mapfile -t files < <(
 
 bad=0
 for f in "${files[@]}"; do
+  # The one exemption: ADR 0008 amendment (local development compose file).
+  [ "$f" = "./deploy/compose/compose.dev.yaml" ] && continue
   if grep -n -e '--dev-mode' -e 'dev_mode' -e 'DEV_MODE' "$f" >/tmp/dev-mode-hit.$$ 2>/dev/null; then
     sed "s|^|$f:|" /tmp/dev-mode-hit.$$
     bad=1

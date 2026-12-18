@@ -16,7 +16,7 @@ This file defines how the Tracersaurus UI looks and behaves. It is about the use
 
 * **App shell (the cockpit):** `ix-application` with
   * a header (`ix-application-header`) that shows the product name, and on its **right** the **profile menu**: an `ix-avatar` whose dropdown has **User Profile**, **Settings** and **Logout** (`ix-dropdown-item`). Tenant name and project switcher go next to the title when they exist;
-  * a **side menu on the left** (`ix-menu` with `ix-menu-item`s): Dashboard, Projects, Releases, Services. The item of the current page is marked active. The menu collapses to icons and expands on demand;
+  * a **side menu on the left** (`ix-menu`): Dashboard; an expandable Workspace category (Projects, Services); an expandable Release Management category (Releases, Calendar); and Search. The active item is marked active. The menu collapses to icons and expands on demand;
   * the page area (`ix-content`) with the router outlet.
 * Pages: Dashboard, Projects, Project overview, Releases, Release detail, Calendar, Dependency graph, Services, User Profile, Settings, Signed out. Settings has two parts: project settings (stages, stage rules) and personal settings (API keys). User Profile shows name, tenant and role (read-only).
 * Every page starts with one `h1` (iX class `ix-text-h1`) that names it. A page that is not built yet says so.

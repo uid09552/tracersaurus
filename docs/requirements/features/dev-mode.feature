@@ -85,6 +85,11 @@ Feature: Dev mode
     When the backend image's entry point and every rendered Helm template are inspected
     Then none contains "--dev-mode"
 
+  @REQ-DEV-009
+  Scenario: Only the local development compose file may pass dev mode
+    When every Dockerfile, compose file, chart, manifest and workflow is inspected
+    Then "--dev-mode" appears only in "deploy/compose/compose.dev.yaml"
+
   @REQ-DEV-010
   Scenario: A normal start requires authentication
     Given the server runs "serve --bind 127.0.0.1:8080" with an OIDC issuer configured

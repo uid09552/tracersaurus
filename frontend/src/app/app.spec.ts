@@ -105,10 +105,24 @@ describe('Cockpit shell', () => {
     expect(prop(q(el, 'app-title')!, 'name')).toBe('Tracersaurus');
   });
 
-  it('has a side menu with the main sections, in order', async () => {
+  it('groups the main sections under four root destinations', async () => {
     const { el } = await render();
-    const labels = all(el, '[data-testid="side-menu"] ix-menu-item').map((i) => prop(i, 'label'));
-    expect(labels).toEqual(['Dashboard', 'Projects', 'Releases', 'Calendar', 'Search', 'Services']);
+    const menu = q(el, 'side-menu')!;
+    const roots = Array.from(menu.children).filter((item) =>
+      ['ix-menu-item', 'ix-menu-category'].includes(item.localName),
+    );
+    expect(roots.map((item) => prop(item, 'label'))).toEqual([
+      'Dashboard',
+      'Workspace',
+      'Release Management',
+      'Search',
+    ]);
+    expect(all(q(el, 'nav-workspace')!, 'ix-menu-item').map((item) => prop(item, 'label'))).toEqual(
+      ['Projects', 'Services'],
+    );
+    expect(
+      all(q(el, 'nav-release-management')!, 'ix-menu-item').map((item) => prop(item, 'label')),
+    ).toEqual(['Releases', 'Calendar']);
   });
 
   it('marks the menu item of the current page as active', async () => {
@@ -117,6 +131,11 @@ describe('Cockpit shell', () => {
       (i) => prop(i, 'active') === true,
     );
     expect(active.map((i) => prop(i, 'label'))).toEqual(['Releases']);
+  });
+
+  it('marks Projects active on a project-specific route', async () => {
+    const { el } = await render('/projects/p1');
+    expect(prop(q(el, 'nav-projects')!, 'active')).toBe(true);
   });
 
   it('has a profile menu on the right with profile, settings and logout', async () => {

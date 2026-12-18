@@ -49,7 +49,7 @@ import { checkTag, suggestKeys, tagKeysOf } from './settings.logic';
           <app-version-list [embedded]="true" />
         </section>
         <div class="settings">
-          <app-form-card heading="Details" headingId="details-heading" icon="info">
+          <app-form-card heading="Details" headingId="details-heading" icon="info" [compact]="true">
             <div class="form-split">
               <div>
                 <ix-input
@@ -63,31 +63,32 @@ import { checkTag, suggestKeys, tagKeysOf } from './settings.logic';
                 @if (messages()['purl']; as message) {
                   <p role="alert" data-testid="error-purl">{{ message }}</p>
                 }
-                @if (session.canWrite()) {
-                  <div class="form-actions">
-                    <ix-button data-testid="save-service-details" (click)="saveDetails()"
-                      ><app-icon class="btn-icon" name="save" />Save details</ix-button
-                    >
-                  </div>
-                }
               </div>
               <div>
                 <ix-textarea
                   data-testid="detail-description"
                   label="Description"
-                  rows="4"
+                  textarea-rows="3"
+                  textarea-width="100%"
                   [disabled]="!session.canWrite()"
                   [value]="description"
                   (valueChange)="description = $event.detail"
                 ></ix-textarea>
               </div>
+              @if (session.canWrite()) {
+                <div class="form-actions">
+                  <ix-button data-testid="save-service-details" (click)="saveDetails()"
+                    ><app-icon class="btn-icon" name="save" />Save details</ix-button
+                  >
+                </div>
+              }
             </div>
             @if (messages()['details']; as message) {
               <p role="alert" data-testid="error-details">{{ message }}</p>
             }
           </app-form-card>
 
-          <app-form-card heading="Tags" headingId="tags-heading" icon="tag">
+          <app-form-card heading="Tags" headingId="tags-heading" icon="tag" [compact]="true">
             <ul class="list" data-testid="tag-list">
               @for (t of tagEntries(); track t[0]) {
                 <li class="row" data-testid="tag-row">
@@ -151,7 +152,12 @@ import { checkTag, suggestKeys, tagKeysOf } from './settings.logic';
             }
           </app-form-card>
 
-          <app-form-card heading="Stage rules" headingId="rules-heading" icon="rules">
+          <app-form-card
+            heading="Stage rules"
+            headingId="rules-heading"
+            icon="rules"
+            [compact]="true"
+          >
             <p class="hint">A stage without a rule is optional.</p>
             <ul class="list" data-testid="rule-list">
               @for (s of stages(); track s.id) {
@@ -186,13 +192,13 @@ import { checkTag, suggestKeys, tagKeysOf } from './settings.logic';
     .layout {
       display: grid;
       grid-template-columns: minmax(0, 3fr) minmax(20rem, 2fr);
-      gap: var(--theme-space-6, 1.5rem);
+      gap: var(--theme-space-4, 1rem);
       align-items: start;
     }
     .versions {
-      margin-block: var(--theme-space-4, 1rem);
+      margin-block: var(--theme-space-2, 0.5rem);
     }
-    @media (max-width: 80rem) {
+    @media (max-width: 56rem) {
       .layout {
         grid-template-columns: minmax(0, 1fr);
       }
@@ -200,9 +206,26 @@ import { checkTag, suggestKeys, tagKeysOf } from './settings.logic';
     .hint {
       color: var(--theme-color-soft-text);
     }
+    .settings {
+      min-width: 0;
+    }
+    .settings .form-split {
+      grid-template-columns: minmax(0, 1fr);
+      gap: var(--theme-space-3, 0.75rem);
+    }
+    .settings .form-split > :last-child {
+      padding-inline-start: 0;
+      border-inline-start: 0;
+    }
+    .settings .form-split ix-input,
+    .settings .form-split ix-textarea {
+      display: block;
+      width: 100%;
+    }
     .list {
       list-style: none;
       padding: 0;
+      margin-block: var(--theme-space-2, 0.5rem);
     }
     .row {
       display: flex;
@@ -210,6 +233,10 @@ import { checkTag, suggestKeys, tagKeysOf } from './settings.logic';
       align-items: center;
       padding-block: var(--theme-space-2, 0.5rem);
       border-bottom: 1px solid var(--theme-color-soft-bdr);
+    }
+    .row > span {
+      min-width: 0;
+      overflow-wrap: anywhere;
     }
     .toolbar,
     .chips {

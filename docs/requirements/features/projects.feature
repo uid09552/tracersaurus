@@ -96,3 +96,28 @@ Feature: Projects, labels and search
     Given I am a "viewer" of tenant "acme"
     When I open the project list
     Then there is no "New project" button and no edit action
+
+  @REQ-PROJ-008 @ui
+  Scenario: Open a project dashboard
+    Given the project list shows the project "shop"
+    When I activate the Open action for "shop"
+    Then the dashboard opens with "shop" selected
+
+  @REQ-PROJ-008 @ui
+  Scenario: Open a project by double-clicking its row
+    Given the project list shows the project "shop"
+    When I double-click a non-interactive area of the "shop" row
+    Then the dashboard opens with "shop" selected
+
+  @REQ-PROJ-008 @ui
+  Scenario: Row actions stay independent
+    Given I am a user and the project list shows "shop"
+    When I activate Edit for "shop"
+    Then the edit project dialog opens without navigating to the dashboard
+
+  @REQ-PROJ-008 @ui
+  Scenario: Keyboard and viewer access
+    Given I am a viewer and the project list shows "shop"
+    When I focus and activate Open for "shop" using the keyboard
+    Then the dashboard opens with "shop" selected
+    And no Edit action is offered

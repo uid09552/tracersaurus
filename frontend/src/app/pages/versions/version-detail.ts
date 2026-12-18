@@ -99,7 +99,7 @@ function cameFrom(router: Router): { url: string; label: string } | null {
       <app-error-state [title]="e.title" [traceId]="e.traceId" />
     } @else if (version(); as v) {
       <div class="head">
-        <app-icon class="head-icon" name="cube" [size]="80" />
+        <app-icon class="head-icon" name="cube" [size]="48" />
         <div class="head-text">
           <div class="title-row">
             <h1 class="ix-text-h1" data-testid="version-title">
@@ -168,6 +168,7 @@ function cameFrom(router: Router): { url: string; label: string } | null {
         heading="Release notes"
         headingId="notes-heading"
         icon="doc"
+        [compact]="true"
       >
         @if (session.canWrite() && !editing()) {
           <ix-button
@@ -215,7 +216,13 @@ function cameFrom(router: Router): { url: string; label: string } | null {
         </div>
       </app-form-card>
 
-      <app-form-card id="section-tags" heading="Tags" headingId="tags-heading" icon="tag">
+      <app-form-card
+        id="section-tags"
+        heading="Tags"
+        headingId="tags-heading"
+        icon="tag"
+        [compact]="true"
+      >
         @if (session.canWrite()) {
           <ix-button
             cardActions
@@ -294,6 +301,7 @@ function cameFrom(router: Router): { url: string; label: string } | null {
         heading="Stages"
         headingId="timeline-heading"
         icon="history"
+        [compact]="true"
       >
         <div class="pipeline">
           @for (h of history(); track h.stageId; let last = $last) {
@@ -482,7 +490,7 @@ function cameFrom(router: Router): { url: string; label: string } | null {
       flex-wrap: wrap;
       align-items: center;
       gap: var(--theme-space-4, 1rem);
-      margin-block: var(--theme-space-4, 1rem);
+      margin-block: var(--theme-space-2, 0.5rem);
     }
     .head-icon {
       color: var(--si-sys-color-text-accent);
@@ -581,14 +589,14 @@ function cameFrom(router: Router): { url: string; label: string } | null {
     .tabs {
       display: flex;
       flex-wrap: wrap;
-      gap: var(--theme-space-3, 0.75rem);
-      margin-block: var(--theme-space-4, 1rem);
+      gap: var(--theme-space-2, 0.5rem);
+      margin-block: var(--theme-space-2, 0.5rem);
     }
     .tabs button {
       display: inline-flex;
       align-items: center;
       gap: var(--theme-space-2, 0.5rem);
-      padding: var(--theme-space-3, 0.75rem) var(--theme-space-4, 1rem);
+      padding: var(--theme-space-2, 0.5rem) var(--theme-space-3, 0.75rem);
       border: 1px solid var(--si-sys-color-border-3);
       border-radius: var(--theme-space-2, 0.5rem);
       background: var(--si-sys-color-background-1);

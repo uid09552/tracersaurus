@@ -26,6 +26,7 @@ What Tracersaurus does for users and API clients, as identified requirements (`R
 | PKG, PURL | [packages.md](packages.md), case tables in the [glossary](00-glossary.md#4-purl-normalization-and-package-identity) | [packages.feature](features/packages.feature) |
 | MCP | [mcp.md](mcp.md) | [mcp.feature](features/mcp.feature) |
 | DEV | [dev-mode.md](dev-mode.md) | [dev-mode.feature](features/dev-mode.feature) |
+| NAV | [navigation.md](navigation.md) | [navigation.feature](features/navigation.feature) |
 | SCOPE | [scope.md](scope.md) | [scope.feature](features/scope.feature) |
 
 ## Traceability: README feature to requirements

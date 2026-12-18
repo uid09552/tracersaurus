@@ -44,3 +44,13 @@ Pending approval.
 * **Security.** A02: the loopback and no-issuer rules stop the common accident; the reserved tenant keeps dev data unreachable in a real deployment that shares the database.
 * **Operations.** CI deployment manifests, the Dockerfile and Helm chart are checked for the flag.
 * **Rollout.** T1.12.
+
+## Amendment: local development compose file (2026-12-18)
+
+**Context.** `make stack-up-dev` should run the whole stack in containers without Keycloak and the gateway. Without an identity provider the backend needs `--dev-mode`, which REQ-DEV-009 and the CI guard forbid in every compose file.
+
+**Options.** (A) Keep the backend on the host with cargo; no change to the rule. (B) One named compose file may pass the flag, under strict conditions. A person chose B in the session of 2026-12-18.
+
+**Decision (B).** Exactly one file, `deploy/compose/compose.dev.yaml`, may contain `--dev-mode`. Conditions: the backend uses the host network and binds `127.0.0.1` (dev mode refuses anything else), no port is published beyond loopback, and the file is used only by `make stack-up-dev`. The Dockerfile, Helm chart, CI workflows, `compose.yaml` and every other file stay forbidden; the guard checks the path exactly.
+
+**Consequences.** The flag now exists in one deploy-directory file, so a copy of that file into a shared environment would enable it; the loopback and no-issuer refusals of dev mode still stop that.

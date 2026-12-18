@@ -1,0 +1,101 @@
+# Local development stack: PostgreSQL, migrations, backend in dev mode, worker and
+# the Angular dev server, all in containers, without Keycloak and the gateway.
+# Start it with `make stack-up-dev`.
+#
+# This is the ONE file allowed to pass `--dev-mode` (ADR 0008 amendment,
+# REQ-DEV-009). It must never be used in a shared environment. Dev mode refuses
+# to start unless it binds loopback, so the backend, worker and dev server share
+# the host network; only PostgreSQL is published, on loopback.
+name: tracersaurus-dev
+
+x-hardening: &hardening
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
+x-database-url: &database_url
+  TRACERSAURUS_DATABASE_URL: postgres://tracersaurus:dev-only@127.0.0.1:55433/tracersaurus
+
+services:
+  postgres:
+    image: postgres:17-alpine@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67
+    environment:
+      POSTGRES_USER: tracersaurus
+      POSTGRES_PASSWORD: dev-only
+      POSTGRES_DB: tracersaurus
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    tmpfs:
+      - /run/postgresql
+    ports:
+      - "127.0.0.1:55433:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tracersaurus -d tracersaurus"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+  migrate:
+    image: ${BACKEND_IMAGE:-tracersaurus:local}
+    build:
+      context: ../../backend
+    command: ["migrate"]
+    environment: *database_url
+    network_mode: host
+    depends_on:
+      postgres:
+        condition: service_healthy
+    <<: *hardening
+    user: "65532:65532"
+
+  backend:
+    image: ${BACKEND_IMAGE:-tracersaurus:local}
+    command: ["serve", "--dev-mode", "--bind", "127.0.0.1:8080"]
+    environment:
+      <<: *database_url
+      RUST_LOG: info
+    network_mode: host
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    <<: *hardening
+    user: "65532:65532"
+
+  worker:
+    image: ${BACKEND_IMAGE:-tracersaurus:local}
+    command: ["worker"]
+    environment: *database_url
+    network_mode: host
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    <<: *hardening
+    user: "65532:65532"
+
+  # Same pinned Node image as frontend/Dockerfile. Serves port 4200 on all host
+  # interfaces (the host network makes `ports:` unnecessary) and proxies /api to the
+  # loopback-only backend, rewriting Host and Origin to loopback because dev mode
+  # rejects anything else (frontend/proxy.stack-dev.json). There is no login: anyone
+  # who can reach port 4200 acts as the dev user in tenant demo. Trusted networks only.
+  frontend:
+    image: node:24.15.0-trixie-slim@sha256:291be77873bc04731968cacf82f0fcef17cee8cf200c6b6951e2bcab41560eb7
+    working_dir: /work
+    command:
+      - sh
+      - -c
+      - npm ci --no-audit --no-fund && npm start -- --configuration development --host 0.0.0.0 --allowed-hosts true --proxy-config proxy.stack-dev.json
+    environment:
+      HOME: /tmp
+      NG_CLI_ANALYTICS: "false"
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
+    volumes:
+      - ../../frontend:/work
+      - ../../api:/api:ro
+    network_mode: host
+    expose:
+      - 4200
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+volumes:
+  pgdata:
