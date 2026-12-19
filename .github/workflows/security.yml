@@ -70,8 +70,10 @@ jobs:
           done
       - name: Trivy (gateway and compose configuration)
         run: |
-          docker run --rm -v "$PWD:/repo" ghcr.io/aquasecurity/trivy:0.77.0 config \
-            --severity HIGH,CRITICAL --exit-code 1 /repo/deploy/compose /repo/deploy/helm/tracersaurus
+          for dir in deploy/compose deploy/helm/tracersaurus; do
+            docker run --rm -v "$PWD:/repo" ghcr.io/aquasecurity/trivy:0.77.0 config \
+              --severity HIGH,CRITICAL --exit-code 1 "/repo/$dir"
+          done
 
   zap:
     name: OWASP ZAP baseline (kind, through the gateway)
