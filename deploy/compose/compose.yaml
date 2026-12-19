@@ -30,7 +30,29 @@ services:
       retries: 30
     networks: [internal]
 
-
+  # The identity provider. Browsers and the backend must see the same issuer
+  # (http://localhost:8180/realms/tracersaurus): the backend accepts plain http
+  # only for localhost, so the backend shares this container's network and reaches
+  # Keycloak on its own loopback. Other containers use the back-channel name
+  # `keycloak` (KC_HOSTNAME_BACKCHANNEL_DYNAMIC).
+  keycloak:
+    build: ./keycloak
+    image: tracersaurus-keycloak:local
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_HTTP_ENABLED: "true"
+      KC_HTTP_PORT: "8180"
+      KC_HOSTNAME: http://localhost:8180
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin-local-only}
+    volumes:
+      - ${REALM_FILE:-../keycloak/realm-tracersaurus.json}:/opt/keycloak/data/import/realm.json:ro
+    ports:
+      - "127.0.0.1:8180:8180"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [internal]
 
   migrate:
     image: ${BACKEND_IMAGE:-tracersaurus:local}
@@ -121,7 +143,7 @@ services:
       OIDC_ISSUER: http://localhost:8180/realms/tracersaurus
       OIDC_DISCOVERY_URL: http://keycloak:8180/realms/tracersaurus/.well-known/openid-configuration
       OIDC_AUDIENCE: tracersaurus
-      OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET}
+      OIDC_CLIENT_SECRET: change-me-gateway-client-secret
       TLS_SNI: localhost
       TLS_CERT: ${TLS_CERT:?run make stack-up, it makes the certificate}
       TLS_KEY: ${TLS_KEY:?run make stack-up, it makes the certificate}
