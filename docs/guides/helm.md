@@ -10,6 +10,7 @@ Task T1.11 ([#27](https://github.com/uid09552/tracersaurus/issues/27)). Chart: `
 | migration | Job, Helm hook `pre-install,pre-upgrade` | `tracersaurus migrate`; an advisory lock in the command serializes concurrent runs. A failed migration stops the upgrade. |
 | frontend | Deployment, Service (8080) | The UI image, configured by environment variables only. |
 | gateway | ConfigMap, Deployment, Service (80, 443) | APISIX standalone ([gateway.md](gateway.md)); a changed configuration rolls the pods. |
+| budgets | PodDisruptionBudget (backend, frontend, gateway) | One pod stays up during a node drain; only for components with more than one replica (`podDisruptionBudget.enabled`). |
 | network policies | NetworkPolicy | The backend and the UI accept traffic only from the gateway pods. |
 
 Every container runs as non-root with a read-only root file system, no capabilities, `RuntimeDefault` seccomp and resource limits; no pod mounts a service account token. The chart never passes `--dev-mode`.
@@ -19,6 +20,8 @@ The worker Deployment (`worker.enabled`, default on) parses uploaded SBOMs; its 
 **Not included:** a Postgres (the database is an external service) and an Ingress (expose the gateway service, type `LoadBalancer` or your ingress).
 
 ## Install
+
+After the install, `helm status` prints how to reach the gateway and how to create the first tenant (`templates/NOTES.txt`).
 
 The chart holds no secrets. Create three Secrets first:
 
@@ -49,7 +52,7 @@ The gateway container's root file system is read-only. Its `conf/` directory sta
 
 ## Checks
 
-* `make helm-test` (`deploy/helm/test.sh`; needs `helm` or Docker, and curl): files in sync, `helm lint --strict`, rendering, **no dev-mode flag in any template or value**, every required value refused when empty, only secret references for credentials, the security rules above counted over the rendered workloads, and `kubeconform --strict` against the Kubernetes 1.34 schemas.
+* `make helm-test` (`deploy/helm/test.sh`; needs `helm` or Docker, and curl): files in sync, `helm lint --strict`, rendering, the values schema (`values.schema.json` refuses zero replicas and an unknown service type), **no dev-mode flag in any template or value**, every required value refused when empty, only secret references for credentials, the security rules above counted over the rendered workloads, and `kubeconform --strict` against the Kubernetes 1.34 schemas.
 * `make kind-test-helm` (`deploy/helm/kind-test.sh`; needs Docker, kind, kubectl, helm): builds the images, installs PostgreSQL and the chart in a kind cluster, checks that the migration ran, the pods are ready, the gateway answers (UI 200 with its `config.json`, no token 401, an API key reaches the backend, `/healthz` and `/metrics` 404), the UI's security headers pass `deploy/check-ui-headers.sh` (CSP without external origins and with self-hosted fonts only, nosniff, referrer policy, HSTS, no framing; its self-test runs in `make verify`), another pod cannot reach the backend or the UI directly (a control shows the pod has network access), then upgrades (three backend pods) and rolls back. CI runs both in `.github/workflows/helm.yml`.
 
 **The database** is outside the chart (managed service or your own). Restrict it on its side to the backend and the worker pods; the chart cannot write that policy for a server it does not own.

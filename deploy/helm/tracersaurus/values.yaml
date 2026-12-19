@@ -93,3 +93,7 @@ networkPolicy:
 
 service:
   type: ClusterIP      # the gateway service; use LoadBalancer or an ingress to expose it
+
+# A node drain keeps one pod of every component that runs more than one replica.
+podDisruptionBudget:
+  enabled: true
