@@ -11,4 +11,6 @@ paths = [
   '''.*\.test\.ts''',
   '''.*\.spec\.ts''',
   '''backend/.*/tests/.*''',
+  '''deploy/pipeline/record-release\.test\.sh''',
+  '''deploy/apisix/test/run\.sh''',
 ]
