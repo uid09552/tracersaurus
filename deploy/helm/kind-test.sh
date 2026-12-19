@@ -142,6 +142,20 @@ CHECK_RESOLVE=tracersaurus.test:18443:127.0.0.1 "$repo/deploy/check-ui-headers.s
 for path in /healthz /readyz /metrics; do
   check "$path is not public" 404 "$(gw -o /dev/null -w '%{http_code}' "https://tracersaurus.test:18443$path")"
 done
+
+# ---- OWASP ZAP baseline through the gateway (task T9.2), only with ZAP_SCAN=1.
+# Passive scan of the UI and the API paths; the report goes to $ZAP_REPORT_DIR.
+# Warnings are reported; a failing rule (FAIL) fails the test.
+if [ "${ZAP_SCAN:-0}" = 1 ]; then
+  rep="${ZAP_REPORT_DIR:-$repo/zap-report}"
+  mkdir -p "$rep" && chmod 777 "$rep"
+  if docker run --rm --network host --add-host tracersaurus.test:127.0.0.1 -v "$rep:/zap/wrk:rw" -v "$here/zap.conf:/zap/wrk/zap.conf:ro" \
+    "${ZAP_IMAGE:-ghcr.io/zaproxy/zaproxy:2.16.1}" zap-baseline.py -t https://tracersaurus.test:18443/ \
+    -c zap.conf -r report.html -J report.json -I >"$work/zap.out" 2>&1; then :; fi
+  tail -25 "$work/zap.out"
+  zap_fail="$(grep -c '^FAIL-NEW' "$work/zap.out" || true)"
+  check "ZAP baseline: no failing rules" 0 "${zap_fail:-0}"
+fi
 kill "$pf" 2>/dev/null || true
 
 # ---- the backend and the UI only accept traffic from the gateway

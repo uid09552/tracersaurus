@@ -31,3 +31,4 @@ Thumbs.db
 # Claude Code local settings
 .claude/settings.local.json
 /deploy/compose/.local/
+/zap-report/

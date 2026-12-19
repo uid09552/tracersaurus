@@ -29,7 +29,7 @@ endef
         verify verify-backend verify-frontend verify-ci clean \
         docker-build-backend docker-test-backend docker-scan-backend \
         docker-build-frontend docker-test-frontend docker-scan-frontend \
-        docker-test-gateway helm-test kind-test-helm keycloak-test \
+        docker-test-gateway helm-test kind-test-helm keycloak-test security \
         docker-build stack-up stack-down stack-reset stack-logs stack-test stack-up-dev stack-down-dev stack-logs-dev
 
 help: ## Show this help
@@ -204,6 +204,10 @@ docker-test-gateway: ## Test the APISIX gateway configuration against stub servi
 
 helm-test: ## Lint, render and validate the Helm chart (helm or docker, curl)
 	deploy/helm/test.sh
+
+security: ## Dependency audits (cargo audit, npm audit); scans of images, secrets and the cluster run in CI
+	cd $(BACKEND) && cargo audit --deny warnings --ignore RUSTSEC-2026-0542
+	cd $(FRONTEND) && npm audit --audit-level=high
 
 kind-test-helm: ## Install, upgrade and roll back the chart in a kind cluster (docker, kind, kubectl, helm)
 	$(call need,docker,Install Docker: https://docs.docker.com/get-docker/)

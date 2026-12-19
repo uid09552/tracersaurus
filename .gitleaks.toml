@@ -1,0 +1,14 @@
+# Secret scan (T9.2). Default rules plus allowances for the documented, public
+# development values (dev stack only; see docs/guides/dev-mode.md).
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Documented development values and test fixtures"
+paths = [
+  '''deploy/compose/compose\.dev\.yaml''',
+  '''deploy/compose/keycloak/.*''',
+  '''.*\.test\.ts''',
+  '''.*\.spec\.ts''',
+  '''backend/.*/tests/.*''',
+]

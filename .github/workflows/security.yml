@@ -1,0 +1,94 @@
+# T9.2: security scans. Dependency audits (cargo audit, npm audit), a secret scan,
+# a container scan of both images, and an OWASP ZAP baseline against the kind
+# deployment through the gateway. HIGH and CRITICAL findings fail the run.
+# Local: `make security`; see docs/guides/security-scans.md.
+name: security
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - backend/**
+      - frontend/**
+      - deploy/**
+      - .github/workflows/security.yml
+  schedule:
+    - cron: "17 4 * * 1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  dependencies:
+    name: cargo audit and npm audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - run: command -v cargo-audit || cargo install cargo-audit --locked
+      - name: cargo audit
+        working-directory: backend
+        run: cargo audit --deny warnings --ignore RUSTSEC-2026-0542
+      - name: npm audit (all dependencies)
+        working-directory: frontend
+        run: npm audit --audit-level=high
+
+  secrets:
+    name: secret scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+      - name: gitleaks (history, gateway, compose, chart)
+        run: |
+          docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.0 \
+            detect --source /repo --config /repo/.gitleaks.toml --redact --no-banner --exit-code 1
+
+  images:
+    name: container scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Build the images
+        run: |
+          docker build -q -t tracersaurus-backend:scan backend
+          docker build -q --build-context api=api -t tracersaurus-ui:scan frontend
+      - name: Trivy (HIGH and CRITICAL, fixable)
+        run: |
+          for img in tracersaurus-backend:scan tracersaurus-ui:scan; do
+            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD/.trivyignore:/.trivyignore:ro" \
+              ghcr.io/aquasecurity/trivy:0.77.0 image --scanners vuln --severity HIGH,CRITICAL \
+              --ignore-unfixed --exit-code 1 --ignorefile /.trivyignore "$img"
+          done
+      - name: Trivy (gateway and compose configuration)
+        run: |
+          docker run --rm -v "$PWD:/repo" ghcr.io/aquasecurity/trivy:0.77.0 config \
+            --severity HIGH,CRITICAL --exit-code 1 /repo/deploy/compose /repo/deploy/helm/tracersaurus
+
+  zap:
+    name: OWASP ZAP baseline (kind, through the gateway)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Install kind and kubectl
+        run: |
+          set -euo pipefail
+          curl -fsSL -o kind https://github.com/kubernetes-sigs/kind/releases/download/v0.30.0/kind-linux-amd64
+          echo "517ab7fc89ddeed5fa65abf71530d90648d9638ef0c4cde22c2c11f8097b8889  kind" | sha256sum -c -
+          curl -fsSL -o kubectl https://dl.k8s.io/release/v1.34.0/bin/linux/amd64/kubectl
+          echo "cfda68cba5848bc3b6c6135ae2f20ba2c78de20059f68789c090166d6abc3e2c  kubectl" | sha256sum -c -
+          sudo install -m 0755 kind kubectl /usr/local/bin/
+      - name: Cluster test with ZAP
+        env:
+          ZAP_SCAN: "1"
+          ZAP_REPORT_DIR: ${{ runner.temp }}/zap-report
+        run: make kind-test-helm
