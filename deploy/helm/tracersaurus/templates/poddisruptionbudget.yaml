@@ -1,0 +1,21 @@
+{{- if .Values.podDisruptionBudget.enabled }}
+{{- $fullname := include "tracersaurus.fullname" . }}
+{{- /* One budget per component that runs more than one pod: a node drain keeps one pod up. */}}
+{{- range $component, $replicas := dict "backend" .Values.backend.replicas "frontend" .Values.frontend.replicas "gateway" .Values.gateway.replicas }}
+{{- if gt (int $replicas) 1 }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ $fullname }}-{{ $component }}
+  labels:
+    {{- include "tracersaurus.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: {{ $component }}
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      {{- include "tracersaurus.selector" (dict "root" $ "component" $component) | nindent 6 }}
+{{- end }}
+{{- end }}
+{{- end }}

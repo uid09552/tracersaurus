@@ -1,0 +1,15 @@
+Tracersaurus {{ .Chart.AppVersion }} is installed as release "{{ .Release.Name }}" in namespace "{{ .Release.Namespace }}".
+
+The gateway is the only entry point: service/{{ include "tracersaurus.fullname" . }}-gateway (type {{ .Values.service.type }}, ports 80 and 443).
+{{- if eq .Values.service.type "ClusterIP" }}
+
+Try it from your machine:
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "tracersaurus.fullname" . }}-gateway 8443:443
+  curl -k --resolve {{ .Values.tls.sni }}:8443:127.0.0.1 https://{{ .Values.tls.sni }}:8443/
+{{- end }}
+
+Create the first tenant before anyone logs in:
+  kubectl -n {{ .Release.Namespace }} exec deploy/{{ include "tracersaurus.fullname" . }}-backend -- tracersaurus tenant create <name> --display-name "<Name>"
+
+Check the rollout:
+  kubectl -n {{ .Release.Namespace }} rollout status deploy/{{ include "tracersaurus.fullname" . }}-backend

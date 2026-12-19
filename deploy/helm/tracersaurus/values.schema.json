@@ -1,0 +1,56 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "images": { "type": "object" },
+    "oidc": {
+      "type": "object",
+      "properties": {
+        "issuer": { "type": "string" },
+        "audience": { "type": "string" },
+        "uiClientId": { "type": "string" },
+        "clientSecret": {
+          "type": "object",
+          "properties": { "existingSecret": { "type": "string" }, "key": { "type": "string" } }
+        }
+      }
+    },
+    "database": {
+      "type": "object",
+      "properties": { "existingSecret": { "type": "string" }, "key": { "type": "string" } }
+    },
+    "ui": { "type": "object", "properties": { "origin": { "type": "string" } } },
+    "tls": {
+      "type": "object",
+      "properties": { "existingSecret": { "type": "string" }, "sni": { "type": "string" } }
+    },
+    "backend": {
+      "type": "object",
+      "properties": { "replicas": { "type": "integer", "minimum": 1 } }
+    },
+    "worker": {
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "replicas": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "frontend": {
+      "type": "object",
+      "properties": { "replicas": { "type": "integer", "minimum": 1 } }
+    },
+    "gateway": {
+      "type": "object",
+      "properties": { "replicas": { "type": "integer", "minimum": 1 } }
+    },
+    "networkPolicy": { "type": "object", "properties": { "enabled": { "type": "boolean" } } },
+    "podDisruptionBudget": {
+      "type": "object",
+      "properties": { "enabled": { "type": "boolean" } }
+    },
+    "service": {
+      "type": "object",
+      "properties": { "type": { "enum": ["ClusterIP", "NodePort", "LoadBalancer"] } }
+    }
+  }
+}

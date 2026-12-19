@@ -73,6 +73,9 @@ expect "backend, frontend and gateway have readiness probes" 'readinessProbe:' 3
 expect "the backend probes /healthz and /readyz" 'path: /\(healthz\|readyz\)' 2
 expect "the migration runs before install and upgrade" 'helm.sh/hook": pre-install,pre-upgrade' 1
 expect "the backend and the UI accept traffic only from the gateway" 'Only the gateway may reach' 2
+expect "a budget keeps one pod of each replicated component up during a drain" 'kind: PodDisruptionBudget' 3
+if helm_ template release "$c" -f "$v" --set backend.replicas=0 >/dev/null 2>&1; then fail "the values schema refuses zero backend replicas"; else ok "the values schema refuses zero backend replicas"; fi
+if grep -q 'kind: PodDisruptionBudget' < <(helm_ template release "$c" -f "$v" --set podDisruptionBudget.enabled=false); then fail "budgets can be switched off"; else ok "budgets can be switched off"; fi
 if grep -qE 'privileged: true|hostNetwork: true|hostPath:|:latest' <<<"$rendered"; then fail "no privileged, host network, host path or :latest"; else ok "no privileged, host network, host path or :latest"; fi
 
 # 8. kubeconform, strict, against the Kubernetes API schemas. The release
