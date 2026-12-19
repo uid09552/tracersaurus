@@ -36,7 +36,7 @@ diagnose() {
   kubectl -n "$ns" describe pods 2>&1 | grep -E "^Name:|Warning|Error|Reason" | head -30 || true
   echo "--- port-forward"
   cat "$work/pf.log" 2>&1 | tail -10 || true
-  curl -skv --max-time 5 https://localhost:18443/ 2>&1 | head -25 || true
+  curl -skv --resolve tracersaurus.test:18443:127.0.0.1 --max-time 5 https://tracersaurus.test:18443/ 2>&1 | head -25 || true
   for d in backend frontend gateway; do
     echo "--- logs: $d"
     kubectl -n "$ns" logs "deploy/$release-$d" --tail=30 2>&1 || true
@@ -127,19 +127,20 @@ kubectl -n "$ns" port-forward "svc/$release-gateway" 18443:443 >"$work/pf.log" 2
 pf=$!
 # Wait until the gateway answers on the forwarded port (the pod is ready before the tunnel is).
 for _ in $(seq 1 60); do
-  [ "$(curl -sk -o /dev/null -w '%{http_code}' --max-time 3 https://localhost:18443/ 2>/dev/null)" != 000 ] && break
+  [ "$(curl -sk --resolve tracersaurus.test:18443:127.0.0.1 -o /dev/null -w '%{http_code}' --max-time 3 https://tracersaurus.test:18443/ 2>/dev/null)" != 000 ] && break
   sleep 2
 done
-gw() { curl -sk --max-time 10 "$@"; }
-check "the UI is served through the gateway" 200 "$(gw -o /dev/null -w '%{http_code}' https://localhost:18443/)"
-check "no token is 401" 401 "$(gw -o /dev/null -w '%{http_code}' https://localhost:18443/api/v1/me)"
+# The gateway answers only for the host name of its certificate (tls.sni), so connect to that name.
+gw() { curl -sk --resolve tracersaurus.test:18443:127.0.0.1 --max-time 10 "$@"; }
+check "the UI is served through the gateway" 200 "$(gw -o /dev/null -w '%{http_code}' https://tracersaurus.test:18443/)"
+check "no token is 401" 401 "$(gw -o /dev/null -w '%{http_code}' https://tracersaurus.test:18443/api/v1/me)"
 # An API key passes the gateway; the backend refuses it (no keys exist yet), as a problem document.
-key_type="$(gw -D - -o /dev/null -H 'X-API-Key: trsk_x_y' https://localhost:18443/api/v1/me | tr -d '\r' | tr 'A-Z' 'a-z' | grep '^content-type:' || true)"
+key_type="$(gw -D - -o /dev/null -H 'X-API-Key: trsk_x_y' https://tracersaurus.test:18443/api/v1/me | tr -d '\r' | tr 'A-Z' 'a-z' | grep '^content-type:' || true)"
 case "$key_type" in *problem+json*) ok "an API key reaches the backend" ;; *) fail "an API key reaches the backend" "content-type: $key_type" ;; esac
-check "the UI's runtime configuration is served" 200 "$(gw -o /dev/null -w '%{http_code}' https://localhost:18443/config.json)"
-"$repo/deploy/check-ui-headers.sh" https://localhost:18443/ >"$work/headers.out" && ok "the UI's security headers" || fail "the UI's security headers" "$(grep FAIL "$work/headers.out")"
+check "the UI's runtime configuration is served" 200 "$(gw -o /dev/null -w '%{http_code}' https://tracersaurus.test:18443/config.json)"
+"$repo/deploy/check-ui-headers.sh" https://tracersaurus.test:18443/ >"$work/headers.out" && ok "the UI's security headers" || fail "the UI's security headers" "$(grep FAIL "$work/headers.out")"
 for path in /healthz /readyz /metrics; do
-  check "$path is not public" 404 "$(gw -o /dev/null -w '%{http_code}' "https://localhost:18443$path")"
+  check "$path is not public" 404 "$(gw -o /dev/null -w '%{http_code}' "https://tracersaurus.test:18443$path")"
 done
 kill "$pf" 2>/dev/null || true
 
