@@ -34,6 +34,9 @@ diagnose() {
   echo "--- cluster state"
   kubectl -n "$ns" get all,jobs,networkpolicy 2>&1 | head -50 || true
   kubectl -n "$ns" describe pods 2>&1 | grep -E "^Name:|Warning|Error|Reason" | head -30 || true
+  echo "--- port-forward"
+  cat "$work/pf.log" 2>&1 | tail -10 || true
+  curl -skv --max-time 5 https://localhost:18443/ 2>&1 | head -25 || true
   for d in backend frontend gateway; do
     echo "--- logs: $d"
     kubectl -n "$ns" logs "deploy/$release-$d" --tail=30 2>&1 || true
