@@ -115,7 +115,7 @@ The backend and the frontend never import from each other. They share only the c
 
 ## Getting started
 
-Required tools: Rust (via [rustup](https://rustup.rs); the version is pinned in `backend/rust-toolchain.toml`), `cargo-deny`, Node.js 20.19+, 22.12+ or 24+, and `make`.
+Required tools: Rust (via [rustup](https://rustup.rs); the version is pinned in `backend/rust-toolchain.toml`), `cargo-deny`, Node.js 20.19+, 22.12+, 24+ or 26 (the container images and CI use 26), and `make`.
 
 ```sh
 make check-tools   # verify the tools are installed
