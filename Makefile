@@ -11,7 +11,7 @@ DEV_DB_URL   ?= postgres://tracersaurus:dev-only@127.0.0.1:$(DEV_DB_PORT)/tracer
 BACKEND_IMAGE ?= tracersaurus:local
 FRONTEND_IMAGE ?= tracersaurus-ui:local
 # Frontend dev server runs in Node from the same pinned image as frontend/Dockerfile, so the host Node version does not matter.
-NODE_DEV_IMAGE ?= node:24.15.0-trixie-slim@sha256:291be77873bc04731968cacf82f0fcef17cee8cf200c6b6951e2bcab41560eb7
+NODE_DEV_IMAGE ?= node:26.15.1-trixie-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e
 # Host network so the proxy reaches the backend on 127.0.0.1 and the UI is on http://localhost:4200.
 NODE_DEV_RUN = docker run --rm --network host --user $$(id -u):$$(id -g) -e HOME=/tmp -e NG_CLI_ANALYTICS=false \
   -v $(CURDIR)/api:/api -v $(CURDIR)/$(FRONTEND):/work -w /work $(NODE_DEV_IMAGE)
@@ -40,7 +40,7 @@ check-backend-tools:
 	$(call need,rustc,Install Rust with rustup: https://rustup.rs)
 
 check-frontend-tools:
-	$(call need,node,Install Node.js 20.19+ / 22.12+ / 24+: https://nodejs.org)
+	$(call need,node,Install Node.js 20.19+ / 22.12+ / 24+ / 26: https://nodejs.org)
 	$(call need,npm,npm ships with Node.js: https://nodejs.org)
 	@test -d $(FRONTEND)/node_modules || { echo "error: frontend dependencies missing. Run 'make install'."; exit 1; }
 
@@ -57,7 +57,7 @@ check-tools: check-backend-tools check-frontend-tools check-verify-tools ## Chec
 	@echo "npm:        $$(npm --version)"
 
 install: ## Install frontend dependencies (npm ci)
-	$(call need,node,Install Node.js 20.19+ / 22.12+ / 24+: https://nodejs.org)
+	$(call need,node,Install Node.js 20.19+ / 22.12+ / 24+ / 26: https://nodejs.org)
 	$(call need,npm,npm ships with Node.js: https://nodejs.org)
 	cd $(FRONTEND) && npm ci
 

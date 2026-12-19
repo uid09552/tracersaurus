@@ -4,7 +4,7 @@
 # variables at container start (docker/entrypoint.sh). Base images are pinned by
 # digest; update the tag and the digest together.
 
-FROM node:24.15.0-trixie-slim@sha256:291be77873bc04731968cacf82f0fcef17cee8cf200c6b6951e2bcab41560eb7 AS build
+FROM node:26.15.1-trixie-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS build
 ENV NG_CLI_ANALYTICS=false
 WORKDIR /src
 COPY package.json package-lock.json ./
