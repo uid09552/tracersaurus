@@ -122,7 +122,11 @@ check "the migration created the schema" 1 "$tables"
 # ---- through the gateway (port-forward to its HTTPS port)
 kubectl -n "$ns" port-forward "svc/$release-gateway" 18443:443 >"$work/pf.log" 2>&1 &
 pf=$!
-sleep 3
+# Wait until the gateway answers on the forwarded port (the pod is ready before the tunnel is).
+for _ in $(seq 1 60); do
+  [ "$(curl -sk -o /dev/null -w '%{http_code}' --max-time 3 https://localhost:18443/ 2>/dev/null)" != 000 ] && break
+  sleep 2
+done
 gw() { curl -sk --max-time 10 "$@"; }
 check "the UI is served through the gateway" 200 "$(gw -o /dev/null -w '%{http_code}' https://localhost:18443/)"
 check "no token is 401" 401 "$(gw -o /dev/null -w '%{http_code}' https://localhost:18443/api/v1/me)"
