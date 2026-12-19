@@ -84,3 +84,12 @@ Feature: Stages and the release-of-record stage
     Then listing the stages of "shop" gives "alpha", "prod"
     And the stage events of "orders 3.4.0" still include the release at "int"
     And recording a "planned" event for "orders 3.4.0" at "int" gets 422
+
+  @REQ-STAGE-008 @ui
+  Scenario: Deleting a stage in the UI asks first and archives it
+    When I open the settings of "shop" and choose "Delete" on the stage "alpha"
+    Then a confirmation asks whether to delete "alpha"
+    When I cancel
+    Then "alpha" is still listed
+    When I choose "Delete" on the stage "alpha" again and confirm
+    Then "alpha" is no longer listed and the stage is archived
