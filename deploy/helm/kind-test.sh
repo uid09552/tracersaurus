@@ -138,7 +138,7 @@ check "no token is 401" 401 "$(gw -o /dev/null -w '%{http_code}' https://tracers
 key_type="$(gw -D - -o /dev/null -H 'X-API-Key: trsk_x_y' https://tracersaurus.test:18443/api/v1/me | tr -d '\r' | tr 'A-Z' 'a-z' | grep '^content-type:' || true)"
 case "$key_type" in *problem+json*) ok "an API key reaches the backend" ;; *) fail "an API key reaches the backend" "content-type: $key_type" ;; esac
 check "the UI's runtime configuration is served" 200 "$(gw -o /dev/null -w '%{http_code}' https://tracersaurus.test:18443/config.json)"
-"$repo/deploy/check-ui-headers.sh" https://tracersaurus.test:18443/ >"$work/headers.out" && ok "the UI's security headers" || fail "the UI's security headers" "$(grep FAIL "$work/headers.out")"
+CHECK_RESOLVE=tracersaurus.test:18443:127.0.0.1 "$repo/deploy/check-ui-headers.sh" https://tracersaurus.test:18443/ >"$work/headers.out" && ok "the UI's security headers" || fail "the UI's security headers" "$(grep FAIL "$work/headers.out")"
 for path in /healthz /readyz /metrics; do
   check "$path is not public" 404 "$(gw -o /dev/null -w '%{http_code}' "https://tracersaurus.test:18443$path")"
 done
