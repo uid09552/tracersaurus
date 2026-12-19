@@ -67,3 +67,37 @@ A tag `vX.Y.Z` (or `vX.Y.Z-rc.1`, a pre-release) runs `.github/workflows/publish
 4. The chart is also pushed as an OCI artifact: `helm install tracersaurus oci://ghcr.io/<owner>/charts/tracersaurus --version X.Y.Z ...` (same values as above; the images need no `--set`).
 
 The repository's `values.yaml` keeps empty tags, because a digest exists only after the images are built. The release does not sign the images and does not publish an SBOM of Tracersaurus itself (T9.5 asks for both; they are not done).
+
+## Helm repository in `charts/` (Argo CD)
+
+The folder `charts/` is a Helm repository: packaged charts plus `index.yaml`. The packaged chart
+is pinned to a release (image tag and digest), so it installs exactly those images.
+
+```sh
+helm repo add tracersaurus https://raw.githubusercontent.com/uid09552/tracersaurus/main/charts
+helm install tr tracersaurus/tracersaurus --version 0.5.0 -f my-values.yaml
+```
+
+Argo CD Application (Helm repository as the source):
+
+```yaml
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata: { name: tracersaurus, namespace: argocd }
+spec:
+  project: default
+  source:
+    repoURL: https://raw.githubusercontent.com/uid09552/tracersaurus/main/charts
+    chart: tracersaurus
+    targetRevision: 0.5.0
+    helm:
+      valueFiles: [] # or values: | ... (database.existingSecret, oidc, tls, ...)
+  destination: { server: https://kubernetes.default.svc, namespace: tracersaurus }
+  syncPolicy: { syncOptions: [CreateNamespace=true] }
+```
+
+Argo CD needs read access to the repository (a private repository needs credentials in Argo CD,
+type `helm`). Add a new release with
+`deploy/helm/build-repo.sh VERSION BACKEND_DIGEST FRONTEND_DIGEST` (digests are in the
+`publish-images` run) and commit `charts/`; `index.yaml` lists all packages in the folder.
+`REPO_URL` changes the address written into the index, for example for GitHub Pages.
