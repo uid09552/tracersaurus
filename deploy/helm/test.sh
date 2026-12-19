@@ -96,6 +96,20 @@ if kc="$(kubeconform_bin)"; then
   if out="$(printf '%s\n' "$rendered" | "$kc" -strict -summary -kubernetes-version "$KUBE_VERSION" - 2>&1)"; then ok "kubeconform: $(tail -1 <<<"$out")"; else fail "kubeconform" "$out"; fi
 else fail "kubeconform is not available"; fi
 
+# 9. the release pins both images by tag and digest (the release workflow runs the same script)
+d1="sha256:$(printf 'a%.0s' $(seq 64))"; d2="sha256:$(printf 'b%.0s' $(seq 64))"
+if command -v helm >/dev/null 2>&1; then
+  pin="$(mktemp -d)"; cp -r "$chart" "$pin/tracersaurus"
+  if "$here/pin-images.py" "$pin/tracersaurus/values.yaml" ghcr.io/example 0.1.0 "$d1" "$d2"; then
+    pinned="$(helm template release "$pin/tracersaurus" -f "$pin/tracersaurus/ci/test-values.yaml")"
+    if grep -q "ghcr.io/example/tracersaurus-backend:0.1.0@$d1" <<<"$pinned" && grep -q "ghcr.io/example/tracersaurus-ui:0.1.0@$d2" <<<"$pinned"; then ok "a release pins the images by tag and digest"; else fail "a release pins the images by tag and digest"; fi
+  else fail "pin-images.py refused valid input"; fi
+  if "$here/pin-images.py" "$pin/tracersaurus/values.yaml" ghcr.io/example 0.1.0 sha256:short "$d2" 2>/dev/null; then fail "a short digest is refused"; else ok "a short digest is refused"; fi
+  rm -rf "$pin"
+else
+  echo "skip a release pins the images (needs a local helm binary)"
+fi
+
 echo
 if [ "$fails" -ne 0 ]; then echo "$fails check(s) failed"; exit 1; fi
 echo "all chart checks passed"

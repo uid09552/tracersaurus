@@ -56,3 +56,14 @@ The gateway container's root file system is read-only. Its `conf/` directory sta
 * `make kind-test-helm` (`deploy/helm/kind-test.sh`; needs Docker, kind, kubectl, helm): builds the images, installs PostgreSQL and the chart in a kind cluster, checks that the migration ran, the pods are ready, the gateway answers (UI 200 with its `config.json`, no token 401, an API key reaches the backend, `/healthz` and `/metrics` 404), the UI's security headers pass `deploy/check-ui-headers.sh` (CSP without external origins and with self-hosted fonts only, nosniff, referrer policy, HSTS, no framing; its self-test runs in `make verify`), another pod cannot reach the backend or the UI directly (a control shows the pod has network access), then upgrades (three backend pods) and rolls back. CI runs both in `.github/workflows/helm.yml`.
 
 **The database** is outside the chart (managed service or your own). Restrict it on its side to the backend and the worker pods; the chart cannot write that policy for a server it does not own.
+
+## Releasing the chart
+
+A tag `vX.Y.Z` (or `vX.Y.Z-rc.1`, a pre-release) runs `.github/workflows/publish-images.yml`:
+
+1. It builds, tests, scans and pushes the backend and UI images to `ghcr.io/<owner>/` with the tag `X.Y.Z` (and `latest` unless it is a pre-release).
+2. The `chart` job reads the digest of each pushed image and runs `deploy/helm/pin-images.py`, which writes repository, tag and `sha256:` digest of both images into `values.yaml` (the gateway image already carries its digest). Then it checks that the chart renders exactly `repository:X.Y.Z@sha256:...`.
+3. `helm package --version X.Y.Z --app-version X.Y.Z` makes `tracersaurus-X.Y.Z.tgz`. The package, the pinned `values.yaml` and `SHA256SUMS` are attached to a GitHub release with generated notes.
+4. The chart is also pushed as an OCI artifact: `helm install tracersaurus oci://ghcr.io/<owner>/charts/tracersaurus --version X.Y.Z ...` (same values as above; the images need no `--set`).
+
+The repository's `values.yaml` keeps empty tags, because a digest exists only after the images are built. The release does not sign the images and does not publish an SBOM of Tracersaurus itself (T9.5 asks for both; they are not done).
