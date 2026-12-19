@@ -153,7 +153,7 @@ if [ "${ZAP_SCAN:-0}" = 1 ]; then
     "${ZAP_IMAGE:-ghcr.io/zaproxy/zaproxy:2.16.1}" zap-baseline.py -t https://tracersaurus.test:18443/ \
     -c zap.conf -r report.html -J report.json -I >"$work/zap.out" 2>&1; then :; fi
   tail -25 "$work/zap.out"
-  zap_fail="$(grep -c '^FAIL-NEW' "$work/zap.out" || true)"
+  zap_fail="$(sed -n 's/^FAIL-NEW: \([0-9]*\).*/\1/p' "$work/zap.out" || true)"
   check "ZAP baseline: no failing rules" 0 "${zap_fail:-0}"
 fi
 kill "$pf" 2>/dev/null || true

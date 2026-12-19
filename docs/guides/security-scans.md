@@ -14,6 +14,7 @@ code or deployment files, and every Monday. HIGH and CRITICAL findings fail it.
 
 * `RUSTSEC-2026-0542` (`humantime` unmaintained, a transitive dependency): a warning, not a
   vulnerability; no fixed version exists. Re-check when the dependency is updated.
+* ZAP warnings reviewed and ignored in `deploy/helm/zap.conf`: cacheable static content (10049), `style-src unsafe-inline` for Angular styles (10055), a number read as a time stamp in the stylesheet (10096), "Modern Web Application" (10109, informational), scanner out of date (10116).
 * Add other accepted items to `.trivyignore` with a comment (id, reason, review date). None today.
 
 ## Fixed in this task

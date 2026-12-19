@@ -34,6 +34,9 @@ others="$(tr ';' '\n' <<<"$csp" | grep -v '^ *connect-src' | grep -E 'https?:|\*
 if [ -z "$others" ]; then ok "CSP: no external origin or wildcard outside connect-src"; else fail "CSP: external origin or wildcard outside connect-src: $others"; fi
 has "X-Content-Type-Options is nosniff" X-Content-Type-Options nosniff
 has "Referrer-Policy is no-referrer" Referrer-Policy no-referrer
+has "Cross-Origin-Opener-Policy is same-origin" Cross-Origin-Opener-Policy same-origin
+has "Cross-Origin-Embedder-Policy is require-corp" Cross-Origin-Embedder-Policy require-corp
+has "Cross-Origin-Resource-Policy is same-origin" Cross-Origin-Resource-Policy same-origin
 has "HSTS is set" Strict-Transport-Security "max-age="
 has "X-Frame-Options is DENY" X-Frame-Options DENY
 [ "$fails" -eq 0 ]
