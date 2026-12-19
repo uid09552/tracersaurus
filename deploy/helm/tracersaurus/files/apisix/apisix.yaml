@@ -111,7 +111,7 @@ routes:
         use_jwks: true
         discovery: "${{OIDC_DISCOVERY_URL}}"
         client_id: "${{OIDC_AUDIENCE}}"
-        client_secret: "$ENV://OIDC_CLIENT_SECRET"
+        client_secret: "${{OIDC_CLIENT_SECRET}}"
         ssl_verify: true
         timeout: 3
         unauth_action: deny

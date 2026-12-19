@@ -38,7 +38,7 @@ jq '.clients += [
 ]' "$here/../keycloak/realm-tracersaurus.json" >"$work/realm.json"
 export REALM_FILE="$work/realm.json"
 
-"$here/stack.sh" up >"$work/up.log" 2>&1 || { echo "the stack did not start"; tail -30 "$work/up.log"; exit 2; }
+"$here/stack.sh" up >"$work/up.log" 2>&1 || { echo "the stack did not start"; docker compose version; tail -60 "$work/up.log"; exit 2; }
 for _ in $(seq 1 90); do
   [ "$(status "$ISSUER/.well-known/openid-configuration")" = 200 ] && [ "$(status "$GW/api/v1/me")" = 401 ] && break
   sleep 2

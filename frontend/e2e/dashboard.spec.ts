@@ -179,7 +179,8 @@ test.describe('empty dashboard', () => {
     await expect.poll(() => header(page, 'empty-state')).toBe('No projects yet');
     await byId(page, 'empty-state').getByRole('button', { name: 'New project' }).click();
 
-    await expect(page).toHaveURL(/\/projects\?new=1/);
+    // `?new=1` opens the form and is removed from the address again.
+    await expect(page).toHaveURL(/\/projects$/);
     await expect(page.locator('[data-testid="project-name"] input')).toBeVisible();
   });
 

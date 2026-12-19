@@ -2,13 +2,16 @@
 # Asserts the security headers of the UI as the gateway delivers it (T1.14,
 # docs/guardrails/security.md A02). Used by the stack test and the cluster test.
 #   deploy/check-ui-headers.sh URL           fetch URL (self-signed certificates accepted) and check
+#                                            (CHECK_RESOLVE=host:port:ip connects to that address, for a gateway that answers by name only)
 #   deploy/check-ui-headers.sh --file FILE   check saved response headers (for the self-test)
 # Prints one line per check and exits 1 if any fails.
 set -uo pipefail
 if [ "${1:-}" = "--file" ]; then
   headers="$(tr -d '\r' <"${2:?file}")"
 else
-  headers="$(curl -sk --max-time 10 -D - -o /dev/null "${1:?url}" | tr -d '\r')"
+  resolve=()
+  [ -z "${CHECK_RESOLVE:-}" ] || resolve=(--resolve "$CHECK_RESOLVE")
+  headers="$(curl -sk "${resolve[@]}" --max-time 10 -D - -o /dev/null "${1:?url}" | tr -d '\r')"
 fi
 fails=0
 ok() { echo "ok   $1"; }

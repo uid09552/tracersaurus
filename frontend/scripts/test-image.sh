@@ -92,7 +92,10 @@ refuses "an API base path on another origin" TRACERSAURUS_API_BASE_PATH \
 
 headers() { curl -fsS -o /dev/null -D - "$base$1" | tr -d '\r'; }
 has() { # has <path> <header line regex> <description>
-  if headers "$1" | grep -Eiq "$2"; then pass "$3"; else fail "$3 ($1)"; fi
+  # Read all headers first: `grep -q` quits at the first match and would break the pipe under pipefail.
+  local found
+  found="$(headers "$1")"
+  if grep -Eiq "$2" <<<"$found"; then pass "$3"; else fail "$3 ($1)"; fi
 }
 
 has /config.json '^cache-control: no-store' "/config.json is not cached"
