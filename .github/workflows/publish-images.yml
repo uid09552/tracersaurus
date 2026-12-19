@@ -131,7 +131,11 @@ jobs:
           set -euo pipefail
           flags=(--generate-notes --verify-tag)
           if [[ $GITHUB_REF_NAME == *-* ]]; then flags+=(--prerelease); fi
-          gh release create "$GITHUB_REF_NAME" dist/* --title "Tracersaurus ${GITHUB_REF_NAME#v}" "${flags[@]}"
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" dist/* --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" dist/* --title "Tracersaurus ${GITHUB_REF_NAME#v}" "${flags[@]}"
+          fi
 
       - name: Push the chart to ghcr.io
         env:
