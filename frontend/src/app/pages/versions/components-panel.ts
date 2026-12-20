@@ -143,6 +143,7 @@ export class ComponentsPanel implements OnInit {
     {
       id: 'delete-component',
       label: 'Delete',
+      icon: 'remove',
       visible: (d) => d.manual,
       name: (d) => `Delete ${d.name} ${d.version}`,
     },

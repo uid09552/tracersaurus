@@ -249,6 +249,7 @@ export class PersonalSettings implements OnInit {
     {
       id: 'revoke-key',
       label: 'Revoke',
+      icon: 'lock-private',
       visible: (k) => this.isActive(k),
       name: (k) => `Revoke ${k.name}`,
     },

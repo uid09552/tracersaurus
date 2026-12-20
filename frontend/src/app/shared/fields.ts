@@ -161,6 +161,7 @@ type ItemElement = HTMLElement & { label?: string; value?: string };
   styles: `
     :host {
       display: block;
+      min-width: 12rem;
     }
     .items {
       display: none;
