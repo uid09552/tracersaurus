@@ -1,3 +1,4 @@
+import { AppCheckbox } from '../../shared/fields';
 import { FormCard } from '../../shared/form-card';
 import { DataTable, TableColumn } from '../../shared/data-table';
 import { AutoMore } from '../../shared/auto-more';
@@ -27,7 +28,7 @@ type Row = VersionDependent & { id: string };
   selector: 'app-dependents-panel',
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   providers: [provideDependentsApi()],
-  imports: [DataTable, AutoMore, ErrorState, FormCard],
+  imports: [AppCheckbox, DataTable, AutoMore, ErrorState, FormCard],
   template: `
     <app-form-card
       heading="Used by"
@@ -36,12 +37,12 @@ type Row = VersionDependent & { id: string };
       data-testid="dependents-panel"
       [compact]="true"
     >
-      <ix-checkbox
+      <app-checkbox
         data-testid="dependents-transitive"
         label="Include indirect dependents"
         [checked]="transitive()"
         (checkedChange)="setTransitive($event.detail)"
-      ></ix-checkbox>
+      ></app-checkbox>
       @if (archivedHidden()) {
         <p class="soft" data-testid="dependents-archived">
           {{ archivedHidden() }} withdrawn

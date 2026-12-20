@@ -124,7 +124,7 @@ test.describe('services table', () => {
     await expect(page).toHaveURL(/q=checkout/);
     await expect(byId(page, 'row-count')).toHaveText('1 of 3 services');
     await byId(page, 'filter-q').locator('input').fill('');
-    await byId(page, 'filter-archived').locator('input').check();
+    await byId(page, 'filter-archived').locator('input').click();
     await expect(svcRows(page)).toHaveCount(4);
     await expect(svcRows(page).filter({ hasText: 'old-billing' })).toContainText('archived');
   });

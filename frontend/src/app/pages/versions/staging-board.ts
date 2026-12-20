@@ -1,3 +1,4 @@
+import { AppCheckbox } from '../../shared/fields';
 import { formatDate } from '../../shared/dates';
 import { DataTable, TableColumn } from '../../shared/data-table';
 import { AutoMore } from '../../shared/auto-more';
@@ -20,7 +21,7 @@ type BoardRow = { id: string; serviceName: string; cells: Cell[] };
   selector: 'app-staging-board',
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   providers: [provideVersionsApi()],
-  imports: [DataTable, AutoMore, Icon, ErrorState],
+  imports: [AppCheckbox, DataTable, AutoMore, Icon, ErrorState],
   template: `
     <a class="back-link" [href]="'/projects/' + projectId" (click)="back($event)"
       ><app-icon name="back" />Back to the project</a
@@ -30,12 +31,12 @@ type BoardRow = { id: string; serviceName: string; cells: Cell[] };
     @if (error(); as e) {
       <app-error-state [title]="e.title" [traceId]="e.traceId" />
     } @else {
-      <ix-checkbox
+      <app-checkbox
         data-testid="include-archived"
         label="Include withdrawn versions"
         [checked]="includeArchived()"
         (checkedChange)="toggleArchived($event.detail)"
-      ></ix-checkbox>
+      ></app-checkbox>
 
       @if (board(); as b) {
         @if (b.rows.length === 0) {

@@ -1,3 +1,4 @@
+import { AppInput, AppSelect } from '../../shared/fields';
 import { AppModal } from '../../shared/modal';
 import { formatDate, formatDateTime } from '../../shared/dates';
 import { DataTable, TableAction, TableColumn } from '../../shared/data-table';
@@ -35,7 +36,7 @@ interface Modal {
   selector: 'app-personal-settings',
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   providers: [provideKeysApi()],
-  imports: [AppModal, DataTable, AutoMore, ErrorState, FormCard, PageHeader],
+  imports: [AppInput, AppSelect, AppModal, DataTable, AutoMore, ErrorState, FormCard, PageHeader],
   template: `
     <app-page-header
       icon="cog"
@@ -131,18 +132,18 @@ interface Modal {
           @if (errors()['form']; as message) {
             <p role="alert" data-testid="error-form">{{ message }}</p>
           }
-          <ix-input
+          <app-input
             data-testid="new-key-name"
             label="Name"
             helperText="What the key is for, for example the pipeline"
             [value]="name"
             (valueChange)="name = $event.detail"
-            [class.ix-invalid]="!!errors()['name']"
-          ></ix-input>
+            [invalid]="!!errors()['name']"
+          ></app-input>
           @if (errors()['name']; as message) {
             <p data-testid="error-name">{{ message }}</p>
           }
-          <ix-select
+          <app-select
             data-testid="new-key-role"
             label="Role"
             [value]="role"
@@ -151,16 +152,16 @@ interface Modal {
             @for (r of roles(); track r) {
               <ix-select-item [label]="r" [value]="r" />
             }
-          </ix-select>
-          <ix-input
+          </app-select>
+          <app-input
             data-testid="new-key-expiry"
             label="Expires on"
             type="date"
             helperText="At most 365 days from today"
             [value]="expiry"
             (valueChange)="expiry = $event.detail"
-            [class.ix-invalid]="!!errors()['expiry']"
-          ></ix-input>
+            [invalid]="!!errors()['expiry']"
+          ></app-input>
           @if (errors()['expiry']; as message) {
             <p data-testid="error-expiry">{{ message }}</p>
           }

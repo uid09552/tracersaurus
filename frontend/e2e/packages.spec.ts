@@ -113,7 +113,7 @@ test.describe('package search (REQ-PKG-005)', () => {
   test('indirect dependents are asked for and show their path', async ({ page }) => {
     const packages = await open(page, `/search?q=lodash&package=${LODASH.id}`);
     await expect(byId(page, 'dependents-table').locator('tbody tr')).toHaveCount(2);
-    await byId(page, 'transitive').locator('input').check();
+    await byId(page, 'transitive').locator('input').click();
     await expect(byId(page, 'dependents-table').locator('tbody tr')).toHaveCount(3);
     await expect(byId(page, 'dependents-table')).toContainText('checkout 1.0.0 → cart 2.0.0');
     expect(packages.transitive).toEqual([null, 'true']);

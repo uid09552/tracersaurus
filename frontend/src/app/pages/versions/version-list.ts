@@ -1,3 +1,4 @@
+import { AppCheckbox, AppInput } from '../../shared/fields';
 import { AppModal } from '../../shared/modal';
 import { DataTable, TableAction, TableColumn } from '../../shared/data-table';
 import { formatDate } from '../../shared/dates';
@@ -29,7 +30,7 @@ import { Icon } from '../dashboard/icon';
   selector: 'app-version-list',
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   providers: [provideVersionsApi()],
-  imports: [AppModal, DataTable, AutoMore, ConfirmDialog, Icon, ErrorState],
+  imports: [AppCheckbox, AppInput, AppModal, DataTable, AutoMore, ConfirmDialog, Icon, ErrorState],
   template: `
     @if (!embedded()) {
       <a
@@ -58,12 +59,12 @@ import { Icon } from '../dashboard/icon';
     @if (error(); as e) {
       <app-error-state [title]="e.title" [traceId]="e.traceId" />
     } @else {
-      <ix-checkbox
+      <app-checkbox
         data-testid="include-archived"
         label="Show withdrawn versions"
         [checked]="includeArchived()"
         (checkedChange)="toggleArchived($event.detail)"
-      ></ix-checkbox>
+      ></app-checkbox>
 
       @if (!loading() && versions().length === 0) {
         <ix-empty-state
@@ -95,13 +96,13 @@ import { Icon } from '../dashboard/icon';
         @if (createError(); as message) {
           <p role="alert" data-testid="new-version-error">{{ message }}</p>
         }
-        <ix-input
+        <app-input
           data-testid="new-version-name"
           label="Version"
           helperText="For example 2.5.0"
           [value]="newVersion"
           (valueChange)="newVersion = $event.detail"
-        ></ix-input>
+        ></app-input>
       </ix-modal-content>
       <ix-modal-footer>
         <ix-button variant="secondary" (click)="dialog.dismissModal()">Cancel</ix-button>

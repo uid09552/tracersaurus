@@ -91,7 +91,7 @@ test.describe('personal settings: API keys', () => {
     await byId(page, 'save-key').click();
     await expect(byId(page, 'error-name')).toBeVisible();
     await input(page, 'new-key-name').fill('ci');
-    await input(page, 'new-key-expiry').fill('2000-01-01');
+    await input(page, 'new-key-expiry').fill('2000/01/01');
     await byId(page, 'save-key').click();
     await expect(byId(page, 'error-expiry')).toContainText('future');
     expect(keys.created).toHaveLength(0);

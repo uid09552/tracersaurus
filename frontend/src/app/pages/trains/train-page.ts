@@ -1,3 +1,4 @@
+import { AppInput, AppSelect, AppTextarea } from '../../shared/fields';
 import { AppModal } from '../../shared/modal';
 import { formatDate, formatDateTime } from '../../shared/dates';
 import {
@@ -46,7 +47,17 @@ const DIALOGS = ['milestoneDialog', 'deleteDialog', 'conflictDialog'] as const;
   selector: 'app-train-page',
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   providers: [provideTrainsApi()],
-  imports: [AppModal, DataTable, FormCard, Icon, PageHeader, ErrorState],
+  imports: [
+    AppInput,
+    AppSelect,
+    AppTextarea,
+    AppModal,
+    DataTable,
+    FormCard,
+    Icon,
+    PageHeader,
+    ErrorState,
+  ],
   template: `
     <a
       class="back-link"
@@ -74,32 +85,30 @@ const DIALOGS = ['milestoneDialog', 'deleteDialog', 'conflictDialog'] as const;
 
       <app-form-card heading="Details" headingId="details-heading" icon="info">
         <div class="toolbar">
-          <ix-input
+          <app-input
             data-testid="detail-start"
             label="Start date"
             type="date"
             [disabled]="!editable()"
             [value]="startDate"
             (valueChange)="startDate = $event.detail"
-          ></ix-input>
-          <ix-input
+          ></app-input>
+          <app-input
             data-testid="detail-end"
             label="End date"
             type="date"
             [disabled]="!editable()"
             [value]="endDate"
             (valueChange)="endDate = $event.detail"
-          ></ix-input>
+          ></app-input>
         </div>
-        <ix-textarea
-          [textareaRows]="5"
-          [textareaWidth]="'100%'"
+        <app-textarea
           data-testid="detail-description"
           label="Description"
           [disabled]="!editable()"
           [value]="description"
           (valueChange)="description = $event.detail"
-        ></ix-textarea>
+        ></app-textarea>
         @for (field of ['startDate', 'endDate', 'description']; track field) {
           @if (messages()[field]; as message) {
             <p role="alert" [attr.data-testid]="'error-' + field">{{ message }}</p>
@@ -139,7 +148,7 @@ const DIALOGS = ['milestoneDialog', 'deleteDialog', 'conflictDialog'] as const;
         }
         @if (editable()) {
           <div class="toolbar">
-            <ix-select
+            <app-select
               data-testid="member-service-select"
               label="Service"
               [value]="pickedService"
@@ -148,8 +157,8 @@ const DIALOGS = ['milestoneDialog', 'deleteDialog', 'conflictDialog'] as const;
               @for (s of services(); track s.id) {
                 <ix-select-item [label]="s.name" [value]="s.id" />
               }
-            </ix-select>
-            <ix-select
+            </app-select>
+            <app-select
               data-testid="member-version-select"
               label="Version"
               [disabled]="versions().length === 0"
@@ -159,7 +168,7 @@ const DIALOGS = ['milestoneDialog', 'deleteDialog', 'conflictDialog'] as const;
               @for (v of versions(); track v.id) {
                 <ix-select-item [label]="v.version" [value]="v.id" />
               }
-            </ix-select>
+            </app-select>
             <ix-button data-testid="add-member" (click)="addMember()">Add to train</ix-button>
           </div>
           @if (messages()['member']; as message) {
@@ -198,32 +207,32 @@ const DIALOGS = ['milestoneDialog', 'deleteDialog', 'conflictDialog'] as const;
         @if (messages()['milestoneForm']; as message) {
           <p role="alert" data-testid="error-milestone-form">{{ message }}</p>
         }
-        <ix-input
+        <app-input
           data-testid="milestone-name-input"
           label="Name"
           [disabled]="!!editingMilestone"
           [value]="mName"
           (valueChange)="mName = $event.detail"
-        ></ix-input>
+        ></app-input>
         @if (messages()['mName']; as message) {
           <p role="alert" data-testid="error-m-name">{{ message }}</p>
         }
-        <ix-input
+        <app-input
           data-testid="milestone-kind-input"
           label="Label (for example code-freeze)"
           [value]="mKind"
           (valueChange)="mKind = $event.detail"
-        ></ix-input>
+        ></app-input>
         @if (messages()['mKind']; as message) {
           <p role="alert" data-testid="error-m-kind">{{ message }}</p>
         }
-        <ix-input
+        <app-input
           data-testid="milestone-date-input"
           label="Planned date"
           type="date"
           [value]="mDate"
           (valueChange)="mDate = $event.detail"
-        ></ix-input>
+        ></app-input>
         @if (messages()['mDate']; as message) {
           <p role="alert" data-testid="error-m-date">{{ message }}</p>
         }

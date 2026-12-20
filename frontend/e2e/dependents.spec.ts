@@ -28,7 +28,7 @@ test.describe('used by (REQ-DEP-007)', () => {
   test('indirect dependents are asked for and show their path', async ({ page }) => {
     const dependents = await open(page);
     await expect(byId(page, 'dependents-table').locator('tbody tr')).toHaveCount(1);
-    await byId(page, 'dependents-transitive').locator('input').check();
+    await byId(page, 'dependents-transitive').locator('input').click();
     await expect(byId(page, 'dependents-table').locator('tbody tr')).toHaveCount(2);
     await expect(byId(page, 'dependents-table')).toContainText('web 9.0.0 → orders 3.4.0');
     expect(dependents.transitive).toEqual([null, 'true']);

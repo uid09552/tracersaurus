@@ -1,3 +1,4 @@
+import { AppCheckbox, AppInput, AppSelect, AppTextarea } from '../../shared/fields';
 import { AppModal } from '../../shared/modal';
 import { formatDate } from '../../shared/dates';
 import {
@@ -42,7 +43,17 @@ const RENDER_STEP = 100;
   selector: 'app-services-table',
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   providers: [provideServicesTableApi()],
-  imports: [AppModal, AutoMore, ConfirmDialog, DataTable, ErrorState],
+  imports: [
+    AppCheckbox,
+    AppInput,
+    AppSelect,
+    AppTextarea,
+    AppModal,
+    AutoMore,
+    ConfirmDialog,
+    DataTable,
+    ErrorState,
+  ],
   template: `
     <div class="title-row">
       <h1 class="ix-text-h1" data-testid="page-title">Services</h1>
@@ -70,14 +81,14 @@ const RENDER_STEP = 100;
       aria-label="Filter the services"
       (submit)="$event.preventDefault()"
     >
-      <ix-input
+      <app-input
         data-testid="filter-q"
         label="Filter"
         placeholder="Any column"
         [value]="filters().q"
         (valueChange)="search($event.detail)"
-      ></ix-input>
-      <ix-select
+      ></app-input>
+      <app-select
         data-testid="filter-project"
         label="Project"
         [value]="filters().project || 'all'"
@@ -87,13 +98,13 @@ const RENDER_STEP = 100;
         @for (p of projects(); track p.id) {
           <ix-select-item [label]="p.name" [value]="p.id" />
         }
-      </ix-select>
-      <ix-checkbox
+      </app-select>
+      <app-checkbox
         data-testid="filter-archived"
         label="Include archived"
         [checked]="filters().includeArchived"
         (checkedChange)="apply({ ...filters(), includeArchived: $event.detail })"
-      ></ix-checkbox>
+      ></app-checkbox>
     </form>
 
     @if (error(); as e) {
@@ -154,7 +165,7 @@ const RENDER_STEP = 100;
           <p role="alert" data-testid="new-service-error">{{ message }}</p>
         }
         <div class="fields">
-          <ix-select
+          <app-select
             label="Project"
             [value]="newProject"
             (valueChange)="newProject = one($event.detail)"
@@ -162,20 +173,18 @@ const RENDER_STEP = 100;
             @for (p of projects(); track p.id) {
               <ix-select-item [label]="p.name" [value]="p.id" />
             }
-          </ix-select>
-          <ix-input
+          </app-select>
+          <app-input
             data-testid="new-service-name"
             label="Name"
             [value]="newName"
             (valueChange)="newName = $event.detail"
-          ></ix-input>
-          <ix-textarea
-            [textareaRows]="5"
-            [textareaWidth]="'100%'"
+          ></app-input>
+          <app-textarea
             label="Description"
             [value]="newDescription"
             (valueChange)="newDescription = $event.detail"
-          ></ix-textarea>
+          ></app-textarea>
         </div>
       </ix-modal-content>
       <ix-modal-footer>

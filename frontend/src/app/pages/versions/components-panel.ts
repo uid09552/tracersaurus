@@ -1,3 +1,4 @@
+import { AppInput } from '../../shared/fields';
 import { AppModal } from '../../shared/modal';
 import {
   CUSTOM_ELEMENTS_SCHEMA,
@@ -55,7 +56,7 @@ interface Modal extends HTMLElement {
   selector: 'app-components-panel',
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   providers: [provideDependenciesApi()],
-  imports: [AppModal, DataTable, ConfirmDialog, ErrorState, FormCard],
+  imports: [AppInput, AppModal, DataTable, ConfirmDialog, ErrorState, FormCard],
   template: `
     <app-form-card heading="Components" headingId="components-heading" icon="cube" [compact]="true">
       @if (session.canWrite()) {
@@ -93,13 +94,13 @@ interface Modal extends HTMLElement {
         @if (addError(); as message) {
           <p role="alert" data-testid="component-error">{{ message }}</p>
         }
-        <ix-input
+        <app-input
           data-testid="component-purl"
           label="Package URL, with version"
           helperText="For example pkg:npm/axios@1.7.9"
           [value]="purl"
           (valueChange)="purl = $event.detail"
-        ></ix-input>
+        ></app-input>
       </ix-modal-content>
       <ix-modal-footer>
         <ix-button variant="secondary" (click)="dialog.dismissModal()">Cancel</ix-button>

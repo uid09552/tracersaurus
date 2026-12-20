@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
+import { choose } from './select';
 import { mockBackend, type Scenario } from './mock-backend';
 import {
   PROJECT,
@@ -237,8 +238,7 @@ test.describe('version detail', () => {
   test('a skip needs a reason', async ({ page }) => {
     const v = await open(page, user, detail(V240));
     await card(page, 'prod').locator('[data-testid="record-event"]').click();
-    await byId(page, 'event-kind').click();
-    await page.locator('[data-testid="event-kind"] ix-select-item[value="skipped"]').click();
+    await choose(page, 'event-kind', 'skipped');
     await byId(page, 'save-event').click();
     await expect(byId(page, 'error-reason')).toBeVisible();
     expect(v.writes).toHaveLength(0);
@@ -258,7 +258,7 @@ test.describe('version detail', () => {
     await qa.locator('[data-testid="history-toggle"]').click();
     await qa.locator('[data-testid="amend-event"]').click();
     await expect(page.getByRole('dialog')).toContainText('Amend event');
-    await input(page, 'event-date').fill('2027-01-20');
+    await input(page, 'event-date').fill('2027/01/20');
     await byId(page, 'save-event').click();
     await expect(byId(page, 'error-reason')).toBeVisible();
     expect(v.writes).toHaveLength(0);

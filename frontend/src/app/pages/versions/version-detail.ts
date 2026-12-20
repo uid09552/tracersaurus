@@ -1,3 +1,4 @@
+import { AppInput, AppSelect, AppTextarea } from '../../shared/fields';
 import { AppModal } from '../../shared/modal';
 import { Location } from '@angular/common';
 import { formatDate, formatDateTime } from '../../shared/dates';
@@ -66,6 +67,9 @@ function cameFrom(router: Router): { url: string; label: string } | null {
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   providers: [provideVersionsApi()],
   imports: [
+    AppInput,
+    AppSelect,
+    AppTextarea,
     AppModal,
     ComponentsPanel,
     Icon,
@@ -172,15 +176,13 @@ function cameFrom(router: Router): { url: string; label: string } | null {
         <div data-board-item="notes" id="section-notes">
           <div class="notes-body">
             @if (editing()) {
-              <ix-textarea
-                [textareaRows]="5"
-                [textareaWidth]="'100%'"
+              <app-textarea
                 data-testid="notes-input"
                 label="Release notes (Markdown)"
-                rows="10"
+                [rows]="10"
                 [value]="notes"
                 (valueChange)="notes = $event.detail"
-              ></ix-textarea>
+              ></app-textarea>
               @if (messages()['notes']; as message) {
                 <p role="alert" data-testid="error-notes">{{ message }}</p>
               }
@@ -317,7 +319,7 @@ function cameFrom(router: Router): { url: string; label: string } | null {
         @if (messages()['event']; as message) {
           <p role="alert" data-testid="error-event">{{ message }}</p>
         }
-        <ix-select
+        <app-select
           data-testid="event-kind"
           label="What happened"
           [value]="kind"
@@ -326,38 +328,36 @@ function cameFrom(router: Router): { url: string; label: string } | null {
           <ix-select-item label="Planned" value="planned" />
           <ix-select-item label="Released" value="released" />
           <ix-select-item label="Skipped" value="skipped" />
-        </ix-select>
+        </app-select>
         @if (kind === 'planned') {
-          <ix-input
+          <app-input
             data-testid="event-date"
             label="Planned date"
             type="date"
             [value]="plannedDate"
             (valueChange)="plannedDate = $event.detail"
-            [class.ix-invalid]="!!messages()['plannedDate']"
-          ></ix-input>
+            [invalid]="!!messages()['plannedDate']"
+          ></app-input>
           @if (messages()['plannedDate']; as message) {
             <p role="alert" data-testid="error-date">{{ message }}</p>
           }
         }
         @if (kind === 'released') {
-          <ix-input
+          <app-input
             data-testid="event-actual"
             label="Released at (blank: now)"
             type="datetime-local"
             [value]="actualAt"
             (valueChange)="actualAt = $event.detail"
-          ></ix-input>
+          ></app-input>
         }
-        <ix-textarea
-          [textareaRows]="5"
-          [textareaWidth]="'100%'"
+        <app-textarea
           data-testid="event-reason-input"
           [label]="amending() ? 'Reason for the correction' : 'Reason'"
           [value]="reason"
           (valueChange)="reason = $event.detail"
-          [class.ix-invalid]="!!messages()['reason']"
-        ></ix-textarea>
+          [invalid]="!!messages()['reason']"
+        ></app-textarea>
         @if (messages()['reason']; as message) {
           <p role="alert" data-testid="error-reason">{{ message }}</p>
         }

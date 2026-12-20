@@ -1,3 +1,4 @@
+import { AppCheckbox, AppInput, AppSelect } from '../../shared/fields';
 import { CUSTOM_ELEMENTS_SCHEMA, Component, OnInit, computed, inject, signal } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { ApiError } from '../../api/api';
@@ -59,21 +60,21 @@ const MAX_PAGES = 5;
   selector: 'app-schedule-calendar',
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   providers: [provideScheduleApi()],
-  imports: [ErrorState, Icon, TrainPanel, TrainStrip],
+  imports: [AppCheckbox, AppInput, AppSelect, ErrorState, Icon, TrainPanel, TrainStrip],
   template: `
     <header class="head">
       <div>
         <h1 class="ix-text-h1" data-testid="page-title">Release Management</h1>
         <p class="soft subtitle">Release trains, stages and dependencies</p>
       </div>
-      <ix-input
+      <app-input
         class="search"
         data-testid="calendar-filter-q"
         aria-label="Search"
         placeholder="Search service, project, version or stage"
         [value]="filter('q')"
         (valueChange)="search($event.detail)"
-      ></ix-input>
+      ></app-input>
     </header>
 
     <nav class="tabs" aria-label="Release management">
@@ -94,7 +95,7 @@ const MAX_PAGES = 5;
       aria-label="Filter the calendar"
       (submit)="$event.preventDefault()"
     >
-      <ix-select
+      <app-select
         data-testid="calendar-filter-month"
         label="Time range"
         [value]="params().date.slice(0, 7)"
@@ -103,8 +104,8 @@ const MAX_PAGES = 5;
         @for (m of months(); track m.value) {
           <ix-select-item [label]="m.label" [value]="m.value" />
         }
-      </ix-select>
-      <ix-select
+      </app-select>
+      <app-select
         data-testid="calendar-filter-train"
         label="Release train"
         [value]="filter('train') || 'any'"
@@ -114,8 +115,8 @@ const MAX_PAGES = 5;
         @for (t of allTrains(); track t.id) {
           <ix-select-item [label]="t.name" [value]="t.id" />
         }
-      </ix-select>
-      <ix-select
+      </app-select>
+      <app-select
         data-testid="calendar-filter-stages"
         label="Stage"
         mode="multiple"
@@ -126,8 +127,8 @@ const MAX_PAGES = 5;
         @for (name of stageNames(); track name) {
           <ix-select-item [label]="name" [value]="name" />
         }
-      </ix-select>
-      <ix-select
+      </app-select>
+      <app-select
         data-testid="calendar-filter-state"
         label="State"
         [value]="filter('state') || 'any'"
@@ -138,8 +139,8 @@ const MAX_PAGES = 5;
         <ix-select-item label="Planned" value="planned" />
         <ix-select-item label="Released" value="released" />
         <ix-select-item label="Skipped" value="skipped" />
-      </ix-select>
-      <ix-select
+      </app-select>
+      <app-select
         data-testid="calendar-filter-late"
         label="Late"
         [value]="filter('late') || 'any'"
@@ -148,20 +149,20 @@ const MAX_PAGES = 5;
         <ix-select-item label="Any" value="any" />
         <ix-select-item label="Late only" value="true" />
         <ix-select-item label="Not late" value="false" />
-      </ix-select>
+      </app-select>
       <div class="checks">
-        <ix-checkbox
+        <app-checkbox
           data-testid="calendar-show-past"
           label="Show past releases"
           [checked]="past()"
           (checkedChange)="setPast($event.detail)"
-        ></ix-checkbox>
-        <ix-checkbox
+        ></app-checkbox>
+        <app-checkbox
           data-testid="calendar-filter-archived"
           label="Include withdrawn versions"
           [checked]="filter('includeArchived') === 'true'"
           (checkedChange)="pick('includeArchived', $event.detail ? 'true' : 'any')"
-        ></ix-checkbox>
+        ></app-checkbox>
       </div>
       <div class="actions">
         <div class="seg" role="group" aria-label="View">

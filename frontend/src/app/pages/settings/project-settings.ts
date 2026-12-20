@@ -1,3 +1,4 @@
+import { AppInput, AppTextarea } from '../../shared/fields';
 import { AppModal } from '../../shared/modal';
 import {
   CUSTOM_ELEMENTS_SCHEMA,
@@ -35,7 +36,7 @@ interface Modal {
   selector: 'app-project-settings',
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   providers: [provideSettingsApi()],
-  imports: [AppModal, ConfirmDialog, ErrorState, FormCard, Icon, PageHeader],
+  imports: [AppInput, AppTextarea, AppModal, ConfirmDialog, ErrorState, FormCard, Icon, PageHeader],
   template: `
     <a href="/projects" class="back-link" (click)="back($event)"
       ><app-icon name="back" />All projects</a
@@ -242,13 +243,13 @@ interface Modal {
         @if (open() === 'stage' && errors()['form']; as message) {
           <p role="alert" data-testid="error-form">{{ message }}</p>
         }
-        <ix-input
+        <app-input
           data-testid="stage-name-input"
           label="Name"
           [value]="stageName"
           (valueChange)="stageName = $event.detail"
-          [class.ix-invalid]="!!errors()['name']"
-        ></ix-input>
+          [invalid]="!!errors()['name']"
+        ></app-input>
         @if (open() === 'stage' && errors()['name']; as message) {
           <p data-testid="error-name">{{ message }}</p>
         }
@@ -273,35 +274,33 @@ interface Modal {
         @if (open() === 'service' && errors()['form']; as message) {
           <p role="alert" data-testid="error-form">{{ message }}</p>
         }
-        <ix-input
+        <app-input
           data-testid="service-name"
           label="Name"
           [value]="serviceName"
           (valueChange)="serviceName = $event.detail"
-          [class.ix-invalid]="!!errors()['name']"
-        ></ix-input>
+          [invalid]="!!errors()['name']"
+        ></app-input>
         @if (open() === 'service' && errors()['name']; as message) {
           <p data-testid="error-name">{{ message }}</p>
         }
-        <ix-input
+        <app-input
           data-testid="service-purl"
           label="Package URL (optional)"
           helperText="Without a version, for example pkg:generic/acme/orders"
           [value]="servicePurl"
           (valueChange)="servicePurl = $event.detail"
-          [class.ix-invalid]="!!errors()['purl']"
-        ></ix-input>
+          [invalid]="!!errors()['purl']"
+        ></app-input>
         @if (open() === 'service' && errors()['purl']; as message) {
           <p data-testid="error-purl">{{ message }}</p>
         }
-        <ix-textarea
-          [textareaRows]="5"
-          [textareaWidth]="'100%'"
+        <app-textarea
           data-testid="service-description"
           label="Description"
           [value]="serviceDescription"
           (valueChange)="serviceDescription = $event.detail"
-        ></ix-textarea>
+        ></app-textarea>
       </ix-modal-content>
       <ix-modal-footer>
         <ix-button variant="secondary" (click)="serviceDialog.dismissModal()">Cancel</ix-button>

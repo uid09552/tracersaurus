@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
+import { choose } from './select';
 import { mockBackend, type Scenario } from './mock-backend';
 import { ENTRIES, RANGE, mockSchedule, type Schedule } from './mock-schedule';
 
@@ -90,8 +91,7 @@ test.describe('schedule table', () => {
 
   test('filters by chosen state from the select', async ({ page }) => {
     const s = await open(page, RANGE);
-    await byId(page, 'filter-state').click();
-    await page.locator('[data-testid="filter-state"] ix-select-item[value="skipped"]').click();
+    await choose(page, 'filter-state', 'skipped');
     await expect(rows(page)).toHaveCount(1);
     await expect(page).toHaveURL(/state=skipped/);
     expect(s.requests.at(-1)?.get('state')).toBe('skipped');
@@ -109,13 +109,13 @@ test.describe('schedule table', () => {
 
   test('changing the range sends it; a bad range is explained and not sent', async ({ page }) => {
     const s = await open(page, RANGE);
-    await input(page, 'filter-to').fill('2027-01-31');
+    await input(page, 'filter-to').fill('2027/01/31');
     await expect(rows(page)).toHaveCount(3);
     expect(s.requests.at(-1)?.get('to')).toBe('2027-01-31');
     const sent = s.requests.length;
-    await input(page, 'filter-to').fill('2026-12-01');
+    await input(page, 'filter-to').fill('2026/12/01');
     await expect(byId(page, 'error-range')).toHaveText('The end date is before the start date.');
-    await input(page, 'filter-to').fill('2029-01-01');
+    await input(page, 'filter-to').fill('2029/01/01');
     await expect(byId(page, 'error-range')).toHaveText('The range is at most 400 days.');
     expect(s.requests.length).toBe(sent);
   });

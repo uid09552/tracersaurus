@@ -1,3 +1,4 @@
+import { AppCheckbox, AppInput } from '../../shared/fields';
 import { CUSTOM_ELEMENTS_SCHEMA, Component, OnInit, computed, inject, signal } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { ApiError } from '../../api/api';
@@ -28,7 +29,16 @@ type DependentRow = DependentInfo & { id: string };
   selector: 'app-package-search',
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   providers: [providePackagesApi()],
-  imports: [DataTable, ErrorState, Explore, FormCard, Icon, AttributeEditorPanel],
+  imports: [
+    AppCheckbox,
+    AppInput,
+    DataTable,
+    ErrorState,
+    Explore,
+    FormCard,
+    Icon,
+    AttributeEditorPanel,
+  ],
   template: `
     <h1 class="ix-text-h1" data-testid="page-title">Search</h1>
     <nav class="tabs" aria-label="Search views">
@@ -54,13 +64,13 @@ type DependentRow = DependentInfo & { id: string };
         aria-label="Search packages"
         (submit)="$event.preventDefault()"
       >
-        <ix-input
+        <app-input
           data-testid="search-q"
           label="Package"
           placeholder="Name, namespace or purl"
           [value]="q()"
           (valueChange)="type($event.detail)"
-        ></ix-input>
+        ></app-input>
       </form>
 
       @if (error(); as e) {
@@ -123,12 +133,12 @@ type DependentRow = DependentInfo & { id: string };
           }
 
           <h3 class="ix-text-h3">Service versions that contain it</h3>
-          <ix-checkbox
+          <app-checkbox
             data-testid="transitive"
             label="Include indirect dependents"
             [checked]="transitive()"
             (checkedChange)="setTransitive($event.detail)"
-          ></ix-checkbox>
+          ></app-checkbox>
           @if (dependentsError(); as e) {
             <app-error-state [title]="e.title" [traceId]="e.traceId" />
           } @else if (dependents().length === 0 && !loadingDependents()) {

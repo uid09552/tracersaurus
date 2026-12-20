@@ -192,7 +192,7 @@ test.describe('projects', () => {
     await save(page);
     await expect(rows(page).first()).toContainText('store');
     await rows(page).first().locator('[data-testid="edit-project"] button').click();
-    await byId(page, 'project-archived').click();
+    await byId(page, 'project-archived').getByText('Archived').click();
     await save(page);
     await expect(rows(page)).toHaveCount(0);
   });

@@ -1,3 +1,4 @@
+import { AppCheckbox, AppInput, AppTextarea } from '../../shared/fields';
 import { AppModal } from '../../shared/modal';
 import { formatDateTime } from '../../shared/dates';
 import {
@@ -63,6 +64,9 @@ type Failure = { title: string; traceId?: string };
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   providers: [provideTrainsApi(), provideDependenciesApi()],
   imports: [
+    AppCheckbox,
+    AppInput,
+    AppTextarea,
     AppModal,
     ContextMenu,
     Icon,
@@ -105,12 +109,12 @@ type Failure = { title: string; traceId?: string };
               <legend>Stages</legend>
               @for (name of stageNames(); track name) {
                 <span [class]="'chip tone-' + toneOf(name)">
-                  <ix-checkbox
+                  <app-checkbox
                     [attr.data-testid]="'stage-filter-' + name"
                     [label]="name"
                     [checked]="selected().includes(name)"
                     (checkedChange)="toggleStage(name, $event.detail)"
-                  ></ix-checkbox>
+                  ></app-checkbox>
                 </span>
               }
             </fieldset>
@@ -311,44 +315,42 @@ type Failure = { title: string; traceId?: string };
         @if (errors()['form']; as message) {
           <p role="alert" data-testid="error-form">{{ message }}</p>
         }
-        <ix-input
+        <app-input
           data-testid="train-name"
           label="Name"
           [value]="name"
           (valueChange)="name = $event.detail"
-          [class.ix-invalid]="!!errors()['name']"
-        ></ix-input>
+          [invalid]="!!errors()['name']"
+        ></app-input>
         @if (errors()['name']; as message) {
           <p role="alert" data-testid="error-name">{{ message }}</p>
         }
-        <ix-input
+        <app-input
           data-testid="train-start"
           label="Start date"
           type="date"
           [value]="startDate"
           (valueChange)="startDate = $event.detail"
-        ></ix-input>
+        ></app-input>
         @if (errors()['startDate']; as message) {
           <p role="alert" data-testid="error-start">{{ message }}</p>
         }
-        <ix-input
+        <app-input
           data-testid="train-end"
           label="End date"
           type="date"
           [value]="endDate"
           (valueChange)="endDate = $event.detail"
-        ></ix-input>
+        ></app-input>
         @if (errors()['endDate']; as message) {
           <p role="alert" data-testid="error-end">{{ message }}</p>
         }
-        <ix-textarea
-          [textareaRows]="5"
-          [textareaWidth]="'100%'"
+        <app-textarea
           data-testid="train-description"
           label="Description"
           [value]="description"
           (valueChange)="description = $event.detail"
-        ></ix-textarea>
+        ></app-textarea>
       </ix-modal-content>
       <ix-modal-footer>
         <ix-button variant="secondary" (click)="dialog().dismissModal()">Cancel</ix-button>

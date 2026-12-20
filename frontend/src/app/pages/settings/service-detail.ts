@@ -1,3 +1,4 @@
+import { AppCheckbox, AppInput, AppTextarea } from '../../shared/fields';
 import { VersionList } from '../versions/version-list';
 import { Icon } from '../dashboard/icon';
 import { CUSTOM_ELEMENTS_SCHEMA, Component, OnInit, inject, signal } from '@angular/core';
@@ -29,7 +30,17 @@ import { AttributeEditorPanel, AttributesEdit } from '../../shared/attribute-edi
   selector: 'app-service-detail',
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   providers: [provideSettingsApi()],
-  imports: [VersionList, Icon, ErrorState, FormCard, PageHeader, AttributeEditorPanel],
+  imports: [
+    AppCheckbox,
+    AppInput,
+    AppTextarea,
+    VersionList,
+    Icon,
+    ErrorState,
+    FormCard,
+    PageHeader,
+    AttributeEditorPanel,
+  ],
   template: `
     <a [href]="'/projects/' + projectId" class="back-link" (click)="back($event)"
       ><app-icon name="back" />Back to the project</a
@@ -53,30 +64,26 @@ import { AttributeEditorPanel, AttributesEdit } from '../../shared/attribute-edi
           <app-form-card heading="Details" headingId="details-heading" icon="info" [compact]="true">
             <div class="form-split">
               <div>
-                <ix-input
+                <app-input
                   data-testid="detail-purl"
                   label="Package URL"
                   [disabled]="!session.canWrite()"
                   [value]="purl"
                   (valueChange)="purl = $event.detail"
-                  [class.ix-invalid]="!!messages()['purl']"
-                ></ix-input>
+                  [invalid]="!!messages()['purl']"
+                ></app-input>
                 @if (messages()['purl']; as message) {
                   <p role="alert" data-testid="error-purl">{{ message }}</p>
                 }
               </div>
               <div>
-                <ix-textarea
-                  [textareaRows]="5"
-                  [textareaWidth]="'100%'"
+                <app-textarea
                   data-testid="detail-description"
                   label="Description"
-                  textarea-rows="3"
-                  textarea-width="100%"
                   [disabled]="!session.canWrite()"
                   [value]="description"
                   (valueChange)="description = $event.detail"
-                ></ix-textarea>
+                ></app-textarea>
               </div>
               @if (session.canWrite()) {
                 <div class="form-actions">
@@ -135,13 +142,13 @@ import { AttributeEditorPanel, AttributesEdit } from '../../shared/attribute-edi
             <ul class="list" data-testid="rule-list">
               @for (s of stages(); track s.id) {
                 <li class="row" data-testid="rule-row">
-                  <ix-checkbox
+                  <app-checkbox
                     [attr.data-testid]="'rule-mandatory-' + s.name"
                     [label]="s.name + ' is mandatory'"
                     [disabled]="!session.canWrite()"
                     [checked]="mandatory().has(s.id)"
                     (checkedChange)="setMandatory(s.id, $event.detail)"
-                  ></ix-checkbox>
+                  ></app-checkbox>
                 </li>
               }
             </ul>

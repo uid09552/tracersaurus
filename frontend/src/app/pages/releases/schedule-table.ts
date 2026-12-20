@@ -1,3 +1,4 @@
+import { AppCheckbox, AppInput, AppSelect } from '../../shared/fields';
 import { formatDate } from '../../shared/dates';
 import { DataTable, TableColumn } from '../../shared/data-table';
 import { AutoMore } from '../../shared/auto-more';
@@ -34,7 +35,7 @@ function dateOf(e: ScheduleEntryInfo): string {
   selector: 'app-schedule-table',
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   providers: [provideScheduleApi()],
-  imports: [DataTable, AutoMore, ErrorState],
+  imports: [AppCheckbox, AppInput, AppSelect, DataTable, AutoMore, ErrorState],
   template: `
     <h1 class="ix-text-h1" data-testid="page-title">Releases</h1>
 
@@ -44,28 +45,28 @@ function dateOf(e: ScheduleEntryInfo): string {
       aria-label="Filter the schedule"
       (submit)="$event.preventDefault()"
     >
-      <ix-input
+      <app-input
         data-testid="filter-from"
         label="From"
         type="date"
         [value]="filters().from"
         (valueChange)="setRange($event.detail, filters().to)"
-      ></ix-input>
-      <ix-input
+      ></app-input>
+      <app-input
         data-testid="filter-to"
         label="To"
         type="date"
         [value]="filters().to"
         (valueChange)="setRange(filters().from, $event.detail)"
-      ></ix-input>
-      <ix-input
+      ></app-input>
+      <app-input
         data-testid="filter-q"
         label="Search"
         placeholder="Service, project, version or stage"
         [value]="filters().q"
         (valueChange)="search($event.detail)"
-      ></ix-input>
-      <ix-select
+      ></app-input>
+      <app-select
         data-testid="filter-state"
         label="State"
         [value]="filters().state || 'any'"
@@ -76,8 +77,8 @@ function dateOf(e: ScheduleEntryInfo): string {
         <ix-select-item label="Planned" value="planned" />
         <ix-select-item label="Released" value="released" />
         <ix-select-item label="Skipped" value="skipped" />
-      </ix-select>
-      <ix-select
+      </app-select>
+      <app-select
         data-testid="filter-late"
         label="Late"
         [value]="filters().late || 'any'"
@@ -86,13 +87,13 @@ function dateOf(e: ScheduleEntryInfo): string {
         <ix-select-item label="Any" value="any" />
         <ix-select-item label="Late only" value="true" />
         <ix-select-item label="Not late" value="false" />
-      </ix-select>
-      <ix-checkbox
+      </app-select>
+      <app-checkbox
         data-testid="filter-archived"
         label="Include withdrawn versions"
         [checked]="filters().includeArchived"
         (checkedChange)="apply({ ...filters(), includeArchived: $event.detail })"
-      ></ix-checkbox>
+      ></app-checkbox>
     </form>
     @if (rangeError(); as message) {
       <p role="alert" data-testid="error-range">{{ message }}</p>

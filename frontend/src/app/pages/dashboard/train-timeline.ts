@@ -1,3 +1,4 @@
+import { AppSelect } from '../../shared/fields';
 import { formatDate, formatDayMonth } from '../../shared/dates';
 import {
   CUSTOM_ELEMENTS_SCHEMA,
@@ -50,7 +51,7 @@ function readHidden(): boolean {
 @Component({
   selector: 'app-train-timeline',
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
-  imports: [Icon],
+  imports: [AppSelect, Icon],
   template: `
     <section class="card" data-testid="train-timeline" aria-label="Release trains">
       <header class="top">
@@ -105,7 +106,7 @@ function readHidden(): boolean {
         }
         <span class="grow"></span>
         @if (hidden() && trains().length > 0) {
-          <ix-select
+          <app-select
             data-testid="train-select"
             aria-label="Release train"
             [value]="selectedId() ?? ''"
@@ -114,7 +115,7 @@ function readHidden(): boolean {
             @for (t of trains(); track t.id) {
               <ix-select-item [label]="t.name" [value]="t.id" />
             }
-          </ix-select>
+          </app-select>
         }
         <button
           type="button"

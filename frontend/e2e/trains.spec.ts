@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
+import { choose } from './select';
 import { mockBackend, type Scenario } from './mock-backend';
 import { ORDERS, P240, PAYMENTS, PROJECT, SPRING, mockTrains, type Trains } from './mock-trains';
 
@@ -32,12 +33,10 @@ const viewer: Scenario = { roles: ['viewer'] };
 const list = `/projects/${PROJECT}/trains`;
 const trainPath = `/projects/${PROJECT}/trains/${SPRING}`;
 const chooseService = async (page: Page, id: string) => {
-  await byId(page, 'member-service-select').click();
-  await page.locator(`[data-testid="member-service-select"] ix-select-item[value="${id}"]`).click();
+  await choose(page, 'member-service-select', id);
 };
 const chooseVersion = async (page: Page, id: string) => {
-  await byId(page, 'member-version-select').click();
-  await page.locator(`[data-testid="member-version-select"] ix-select-item[value="${id}"]`).click();
+  await choose(page, 'member-version-select', id);
 };
 
 const memberRows = (page: Page) => byId(page, 'member-table').locator('tbody tr');
@@ -60,12 +59,12 @@ test.describe('train list', () => {
     expect(t.writes).toHaveLength(0);
 
     await input(page, 'train-name').fill('Summer');
-    await input(page, 'train-start').fill('2027-06-01');
-    await input(page, 'train-end').fill('2027-05-01');
+    await input(page, 'train-start').fill('2027/06/01');
+    await input(page, 'train-end').fill('2027/05/01');
     await byId(page, 'save-train').click();
     await expect(byId(page, 'error-end')).toHaveText('The end date is before the start date.');
 
-    await input(page, 'train-end').fill('2027-08-31');
+    await input(page, 'train-end').fill('2027/08/31');
     await textarea(page, 'train-description').fill('Summer train');
     await byId(page, 'save-train').click();
     await expect(byId(page, 'train-title')).toHaveText('Summer');
@@ -80,8 +79,8 @@ test.describe('train list', () => {
     const t = await open(page, user, list);
     await byId(page, 'create-train').click();
     await input(page, 'train-name').fill('Spring');
-    await input(page, 'train-start').fill('2027-06-01');
-    await input(page, 'train-end').fill('2027-08-31');
+    await input(page, 'train-start').fill('2027/06/01');
+    await input(page, 'train-end').fill('2027/08/31');
     await byId(page, 'save-train').click();
     await expect(byId(page, 'error-name')).toHaveText('A train with this name already exists.');
     expect(t.writes).toHaveLength(0);
@@ -134,7 +133,7 @@ test.describe('train page', () => {
     await expect(byId(page, 'error-m-date')).toBeVisible();
     await input(page, 'milestone-name-input').fill('Go live');
     await input(page, 'milestone-kind-input').fill('release');
-    await input(page, 'milestone-date-input').fill('2027-03-30');
+    await input(page, 'milestone-date-input').fill('2027/03/30');
     await byId(page, 'save-milestone').click();
     await closed(page, 'milestone-dialog');
     await expect(milestoneRows(page)).toHaveCount(2);
@@ -162,10 +161,10 @@ test.describe('train page', () => {
 
   test('change the dates with the ETag, archive and restore', async ({ page }) => {
     const t = await open(page, user, trainPath);
-    await input(page, 'detail-end').fill('2027-01-01');
+    await input(page, 'detail-end').fill('2027/01/01');
     await byId(page, 'save-details').click();
     await expect(byId(page, 'error-endDate')).toHaveText('The end date is before the start date.');
-    await input(page, 'detail-end').fill('2027-04-15');
+    await input(page, 'detail-end').fill('2027/04/15');
     await byId(page, 'save-details').click();
     await expect.poll(() => t.trains[0].endDate).toBe('2027-04-15');
     expect(t.writes.at(-1)?.body).toMatchObject({ endDate: '2027-04-15', startDate: '2027-02-01' });
@@ -181,13 +180,13 @@ test.describe('train page', () => {
 
   test('a change on an old ETag opens the conflict dialog', async ({ page }) => {
     const t = await open(page, user, trainPath);
-    await input(page, 'detail-end').fill('2027-05-01');
+    await input(page, 'detail-end').fill('2027/05/01');
     t.changeElsewhere(SPRING);
     await byId(page, 'save-details').click();
     await expect(byId(page, 'reload')).toBeVisible();
     await byId(page, 'reload').click();
     await closed(page, 'conflict-dialog');
-    await expect(input(page, 'detail-end')).toHaveValue('2027-03-31');
+    await expect(input(page, 'detail-end')).toHaveValue('2027/03/31');
   });
 
   test('a viewer can read but not change', async ({ page }) => {

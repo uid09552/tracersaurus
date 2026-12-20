@@ -1,3 +1,4 @@
+import { AppCheckbox, AppInput, AppTextarea } from '../../shared/fields';
 import { AppModal } from '../../shared/modal';
 import { formatDate } from '../../shared/dates';
 import { AutoMore } from '../../shared/auto-more';
@@ -33,18 +34,18 @@ interface Modal {
 @Component({
   selector: 'app-projects',
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
-  imports: [AppModal, AutoMore, DataTable, ErrorState],
+  imports: [AppCheckbox, AppInput, AppTextarea, AppModal, AutoMore, DataTable, ErrorState],
   template: `
     <h1 class="ix-text-h1" data-testid="page-title">Projects</h1>
 
     <div class="toolbar">
-      <ix-input
+      <app-input
         data-testid="search"
         label="Search by name"
         placeholder="Name contains"
         [value]="filters().q"
         (valueChange)="search($event.detail)"
-      ></ix-input>
+      ></app-input>
       @if (session.canWrite()) {
         <ix-button data-testid="create-project" icon="plus" (click)="openCreate()"
           >New project</ix-button
@@ -105,44 +106,41 @@ interface Modal {
           @if (errors()['form']; as message) {
             <p role="alert" data-testid="error-form">{{ message }}</p>
           }
-          <ix-input
+          <app-input
             data-testid="project-name"
             label="Name"
             [value]="name"
             (valueChange)="name = $event.detail"
             [invalidText]="errors()['name']"
-            [class.ix-invalid]="!!errors()['name']"
-          ></ix-input>
+            [invalid]="!!errors()['name']"
+          ></app-input>
           @if (errors()['name']; as message) {
             <p data-testid="error-name">{{ message }}</p>
           }
-          <ix-textarea
-            [textareaRows]="5"
-            [textareaWidth]="'100%'"
+          <app-textarea
             data-testid="project-description"
             label="Description"
-            textarea-width="100%"
             [value]="description"
             (valueChange)="description = $event.detail"
-          ></ix-textarea>
-          <ix-input
+          ></app-textarea>
+          <app-input
             data-testid="project-labels"
             label="Labels"
-            helper-text="Separate with commas: lowercase letters, digits, dots, dashes"
+            helperText="Separate with commas: lowercase letters, digits, dots, dashes"
             [value]="labelText"
             (valueChange)="labelText = $event.detail"
-            [class.ix-invalid]="!!errors()['labels']"
-          ></ix-input>
+            [invalid]="!!errors()['labels']"
+          ></app-input>
           @if (errors()['labels']; as message) {
             <p data-testid="error-labels">{{ message }}</p>
           }
           @if (editing()) {
-            <ix-checkbox
+            <app-checkbox
               data-testid="project-archived"
               label="Archived"
               [checked]="archived"
               (checkedChange)="archived = $event.detail"
-            ></ix-checkbox>
+            ></app-checkbox>
           }
         </div>
       </ix-modal-content>
