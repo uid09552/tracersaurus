@@ -30,6 +30,8 @@ async function axe(page: Page) {
 
 const svcRows = (page: Page) => byId(page, 'services-table').locator('tbody tr');
 
+const verRows = (page: Page) => byId(page, 'versions-table').locator('tbody tr');
+
 test.describe('stages (REQ-STAGE-008)', () => {
   const names = (page: Page) =>
     page.locator('[data-testid="stage-row"] [data-testid="stage-name"]');
@@ -81,11 +83,11 @@ test.describe('services (REQ-SVC-007)', () => {
       version: 1,
     });
     await page.goto(`/projects/${PROJECT}/services/${SERVICE}`);
-    const rows = byId(page, 'version-row');
+    const rows = verRows(page);
     await expect(rows).toHaveCount(2);
     await expect(byId(page, 'new-version')).toBeVisible();
-    await expect(rows.first().locator('[data-testid="edit-version"]')).toBeVisible();
-    await expect(rows.first().locator('[data-testid="delete-version"]')).toBeVisible();
+    await expect(rows.first().locator('[data-testid="edit-version"] button')).toBeVisible();
+    await expect(rows.first().locator('[data-testid="delete-version"] button')).toBeVisible();
     const versions = (await byId(page, 'versions-table').boundingBox())!;
     const details = (await byId(page, 'detail-purl').boundingBox())!;
     expect(versions.x).toBeLessThan(details.x);
@@ -200,14 +202,14 @@ test.describe('versions (REQ-VER-008)', () => {
 
   test('edit opens the version, delete asks first', async ({ page }) => {
     const { state } = await open(page);
-    const row = byId(page, 'version-row').filter({ hasText: '2.3.0' });
-    await row.locator('[data-testid="delete-version"]').click();
+    const row = verRows(page).filter({ hasText: '2.3.0' });
+    await row.locator('[data-testid="delete-version"] button').click();
     await byId(page, 'confirm-ok').click();
     await expect.poll(() => state.versions.find((v) => v.id === V230)?.archived).toBe(true);
     await closed(page, 'confirm-dialog');
-    await byId(page, 'version-row')
+    await verRows(page)
       .filter({ hasText: '2.4.0' })
-      .locator('[data-testid="edit-version"]')
+      .locator('[data-testid="edit-version"] button')
       .click();
     await expect(page).toHaveURL(new RegExp(`/versions/${V240}$`));
   });
@@ -215,18 +217,18 @@ test.describe('versions (REQ-VER-008)', () => {
   test('a deleted version can be restored', async ({ page }) => {
     const { state } = await open(page);
     await byId(page, 'include-archived').click();
-    await byId(page, 'version-row')
+    await verRows(page)
       .filter({ hasText: '2.2.0' })
-      .locator('[data-testid="restore-version"]')
+      .locator('[data-testid="restore-version"] button')
       .click();
     await expect.poll(() => state.versions.find((v) => v.id === V220)?.archived).toBe(false);
   });
 
   test('a viewer gets none of it', async ({ page }) => {
     await open(page, viewer);
-    await expect(byId(page, 'version-row')).not.toHaveCount(0);
-    for (const id of ['new-version', 'delete-version', 'edit-version'])
-      await expect(byId(page, id)).toHaveCount(0);
+    await expect(verRows(page)).not.toHaveCount(0);
+    await expect(byId(page, 'new-version')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /^(Delete|Edit) / })).toHaveCount(0);
   });
 });
 

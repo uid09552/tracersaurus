@@ -24,6 +24,7 @@ import { fieldErrors } from '../projects/projects.logic';
 import { stateLabel } from '../versions/versions.logic';
 import { checkMilestone, checkTrain, milestoneState } from './trains.logic';
 import { Icon } from '../dashboard/icon';
+import { DataTable, TableAction, TableColumn } from '../../shared/data-table';
 import { FormCard } from '../../shared/form-card';
 import { PageHeader } from '../../shared/page-header';
 
@@ -44,7 +45,7 @@ const DIALOGS = ['milestoneDialog', 'deleteDialog', 'conflictDialog'] as const;
   selector: 'app-train-page',
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   providers: [provideTrainsApi()],
-  imports: [FormCard, Icon, PageHeader, ErrorState],
+  imports: [DataTable, FormCard, Icon, PageHeader, ErrorState],
   template: `
     <a
       class="back-link"
@@ -125,56 +126,15 @@ const DIALOGS = ['milestoneDialog', 'deleteDialog', 'conflictDialog'] as const;
         @if (members().length === 0) {
           <p class="soft" data-testid="no-members">No service versions in this train yet.</p>
         } @else {
-          <table class="table" data-testid="member-table">
-            <caption class="visually-hidden">
-              Service versions in the train
-            </caption>
-            <thead>
-              <tr>
-                <th scope="col">Service</th>
-                <th scope="col">Version</th>
-                <th scope="col">Stages</th>
-                <th scope="col">Released</th>
-                @if (editable()) {
-                  <th scope="col">Actions</th>
-                }
-              </tr>
-            </thead>
-            <tbody>
-              @for (m of members(); track m.id) {
-                <tr data-testid="member-row">
-                  <td data-testid="member-service">{{ m.serviceName }}</td>
-                  <td>
-                    <a
-                      data-testid="member-version"
-                      [href]="'/projects/' + projectId + '/versions/' + m.id"
-                      (click)="go($event, ['/projects', projectId, 'versions', m.id])"
-                      >{{ m.version }}</a
-                    >
-                  </td>
-                  <td data-testid="member-stages">
-                    @for (s of m.stages; track s.stageId) {
-                      <span class="chip">{{ s.stageName }}: {{ label(s.state) }}</span>
-                    }
-                  </td>
-                  <td data-testid="member-released">
-                    {{ formatDate(m.releasedAt) }}
-                  </td>
-                  @if (editable()) {
-                    <td>
-                      <ix-button
-                        variant="secondary"
-                        outline
-                        data-testid="remove-member"
-                        (click)="removeMember(m)"
-                        >Remove</ix-button
-                      >
-                    </td>
-                  }
-                </tr>
-              }
-            </tbody>
-          </table>
+          <app-data-table
+            testid="member-table"
+            ariaLabel="Service versions in the train"
+            [rows]="members()"
+            [columns]="memberColumns"
+            [actions]="editable() ? memberActions : []"
+            (linked)="openVersion($event.row.id)"
+            (acted)="removeMember($event.row)"
+          />
         }
         @if (editable()) {
           <div class="toolbar">
@@ -211,65 +171,14 @@ const DIALOGS = ['milestoneDialog', 'deleteDialog', 'conflictDialog'] as const;
         @if (milestones().length === 0) {
           <p class="soft" data-testid="no-milestones">No milestones yet.</p>
         } @else {
-          <table class="table" data-testid="milestone-table">
-            <caption class="visually-hidden">
-              Milestones
-            </caption>
-            <thead>
-              <tr>
-                <th scope="col">Name</th>
-                <th scope="col">Label</th>
-                <th scope="col">Planned</th>
-                <th scope="col">Status</th>
-                <th scope="col">Reached</th>
-                @if (editable()) {
-                  <th scope="col">Actions</th>
-                }
-              </tr>
-            </thead>
-            <tbody>
-              @for (m of milestones(); track m.id) {
-                <tr data-testid="milestone-row">
-                  <td data-testid="milestone-name">{{ m.name }}</td>
-                  <td>{{ m.kind ?? '' }}</td>
-                  <td data-testid="milestone-planned">{{ formatDate(m.plannedDate) }}</td>
-                  <td data-testid="milestone-state">{{ stateOf(m) }}</td>
-                  <td data-testid="milestone-reached">
-                    {{ formatDateTime(m.reachedAt) }}
-                  </td>
-                  @if (editable()) {
-                    <td>
-                      <div class="actions">
-                        @if (m.state === 'open') {
-                          <ix-button
-                            variant="secondary"
-                            outline
-                            data-testid="reach-milestone"
-                            (click)="reach(m)"
-                            >Mark reached</ix-button
-                          >
-                        }
-                        <ix-button
-                          variant="secondary"
-                          outline
-                          data-testid="edit-milestone"
-                          (click)="openMilestone(m)"
-                          >Edit</ix-button
-                        >
-                        <ix-button
-                          variant="secondary"
-                          outline
-                          data-testid="delete-milestone"
-                          (click)="askDelete(m)"
-                          >Delete</ix-button
-                        >
-                      </div>
-                    </td>
-                  }
-                </tr>
-              }
-            </tbody>
-          </table>
+          <app-data-table
+            testid="milestone-table"
+            ariaLabel="Milestones"
+            [rows]="milestones()"
+            [columns]="milestoneColumns"
+            [actions]="editable() ? milestoneActions : []"
+            (acted)="milestoneAction($event.row, $event.action)"
+          />
         }
         @if (editable()) {
           <ix-button variant="secondary" data-testid="add-milestone" (click)="openMilestone(null)"
@@ -406,6 +315,75 @@ export class TrainPage implements OnInit {
   protected readonly error = signal<ApiError | null>(null);
   protected readonly messages = signal<Record<string, string>>({});
   protected readonly label = stateLabel;
+
+  protected readonly memberColumns: TableColumn<MemberInfo>[] = [
+    {
+      id: 'service',
+      header: 'Service',
+      testid: 'member-service',
+      value: (m) => m.serviceName ?? '',
+    },
+    {
+      id: 'version',
+      header: 'Version',
+      testid: 'member-version',
+      value: (m) => m.version,
+      href: (m) => `/projects/${this.projectId}/versions/${m.id}`,
+    },
+    {
+      id: 'stages',
+      header: 'Stages',
+      testid: 'member-stages',
+      value: () => '',
+      badges: (m) => m.stages.map((s) => `${s.stageName}: ${stateLabel(s.state)}`),
+    },
+    {
+      id: 'released',
+      header: 'Released',
+      testid: 'member-released',
+      value: (m) => formatDate(m.releasedAt),
+    },
+  ];
+  protected readonly memberActions: TableAction<MemberInfo>[] = [
+    { id: 'remove-member', label: 'Remove', name: (m) => `Remove ${m.serviceName} ${m.version}` },
+  ];
+  protected readonly milestoneColumns: TableColumn<MilestoneInfo>[] = [
+    { id: 'name', header: 'Name', testid: 'milestone-name', value: (m) => m.name },
+    { id: 'kind', header: 'Label', value: (m) => m.kind ?? '' },
+    {
+      id: 'planned',
+      header: 'Planned',
+      testid: 'milestone-planned',
+      value: (m) => formatDate(m.plannedDate),
+    },
+    { id: 'state', header: 'Status', testid: 'milestone-state', value: (m) => this.stateOf(m) },
+    {
+      id: 'reached',
+      header: 'Reached',
+      testid: 'milestone-reached',
+      value: (m) => formatDateTime(m.reachedAt),
+    },
+  ];
+  protected readonly milestoneActions: TableAction<MilestoneInfo>[] = [
+    {
+      id: 'reach-milestone',
+      label: 'Mark reached',
+      visible: (m) => m.state === 'open',
+      name: (m) => `Mark reached: ${m.name}`,
+    },
+    { id: 'edit-milestone', label: 'Edit', name: (m) => `Edit ${m.name}` },
+    { id: 'delete-milestone', label: 'Delete', name: (m) => `Delete ${m.name}` },
+  ];
+
+  protected openVersion(id: string): void {
+    void this.router.navigate(['/projects', this.projectId, 'versions', id]);
+  }
+
+  protected milestoneAction(m: MilestoneInfo, action: string): void {
+    if (action === 'reach-milestone') void this.reach(m);
+    else if (action === 'edit-milestone') this.openMilestone(m);
+    else this.askDelete(m);
+  }
 
   protected startDate = '';
   protected endDate = '';

@@ -45,6 +45,9 @@ const chooseVersion = async (page: Page, id: string) => {
   await page.locator(`[data-testid="member-version-select"] ix-select-item[value="${id}"]`).click();
 };
 
+const memberRows = (page: Page) => byId(page, 'member-table').locator('tbody tr');
+const milestoneRows = (page: Page) => byId(page, 'milestone-table').locator('tbody tr');
+
 test.describe('train list', () => {
   test('shows the trains with their dates', async ({ page }) => {
     await open(page, user, list);
@@ -113,10 +116,10 @@ test.describe('train page', () => {
     await chooseService(page, ORDERS);
     await chooseVersion(page, '00000000-0000-4000-8000-000000003011');
     await byId(page, 'add-member').click();
-    await expect(byId(page, 'member-row')).toHaveCount(2);
+    await expect(memberRows(page)).toHaveCount(2);
     expect(t.writes.at(-1)?.method).toBe('PUT');
-    await byId(page, 'member-row').nth(1).locator('[data-testid="remove-member"]').click();
-    await expect(byId(page, 'member-row')).toHaveCount(1);
+    await memberRows(page).nth(1).locator('[data-testid="remove-member"] button').click();
+    await expect(memberRows(page)).toHaveCount(1);
   });
 
   test('a second version of the same service is explained', async ({ page }) => {
@@ -125,7 +128,7 @@ test.describe('train page', () => {
     await chooseVersion(page, P240);
     await byId(page, 'add-member').click();
     await expect(byId(page, 'error-member')).toContainText('another version of this service');
-    await expect(byId(page, 'member-row')).toHaveCount(1);
+    await expect(memberRows(page)).toHaveCount(1);
   });
 
   test('add a milestone, then record it as reached', async ({ page }) => {
@@ -139,18 +142,18 @@ test.describe('train page', () => {
     await input(page, 'milestone-date-input').fill('2027-03-30');
     await byId(page, 'save-milestone').click();
     await closed(page, 'milestone-dialog');
-    await expect(byId(page, 'milestone-row')).toHaveCount(2);
+    await expect(milestoneRows(page)).toHaveCount(2);
     expect(t.writes.at(-1)).toEqual({
       method: 'PUT',
       path: `/api/v1/trains/${SPRING}/milestones/Go%20live`,
       body: { plannedDate: '2027-03-30', kind: 'release' },
     });
 
-    const row = byId(page, 'milestone-row').filter({ hasText: 'Go live' });
-    await row.locator('[data-testid="reach-milestone"]').click();
+    const row = milestoneRows(page).filter({ hasText: 'Go live' });
+    await row.locator('[data-testid="reach-milestone"] button').click();
     await expect(row.locator('[data-testid="milestone-state"]')).toHaveText('Reached');
     await expect(row.locator('[data-testid="milestone-reached"]')).toContainText('20-02-2027');
-    await expect(row.locator('[data-testid="reach-milestone"]')).toHaveCount(0);
+    await expect(row.locator('[data-testid="reach-milestone"] button')).toHaveCount(0);
   });
 
   test('delete a milestone after a confirmation', async ({ page }) => {
@@ -194,7 +197,7 @@ test.describe('train page', () => {
 
   test('a viewer can read but not change', async ({ page }) => {
     await open(page, viewer, trainPath);
-    await expect(byId(page, 'member-row')).toHaveCount(1);
+    await expect(memberRows(page)).toHaveCount(1);
     for (const id of [
       'save-details',
       'archive',
@@ -214,7 +217,7 @@ test.describe('accessibility', () => {
     await expect(byId(page, 'train-link')).toBeVisible();
     expect(await axe(page)).toEqual([]);
     await page.goto(trainPath);
-    await expect(byId(page, 'milestone-row')).toBeVisible();
+    await expect(milestoneRows(page)).toBeVisible();
     expect(await axe(page)).toEqual([]);
     await byId(page, 'add-milestone').click();
     await expect(byId(page, 'save-milestone')).toBeVisible();

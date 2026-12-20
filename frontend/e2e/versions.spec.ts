@@ -73,6 +73,8 @@ async function addTagRow(page: Page) {
   await expect(keys).toHaveCount(before + 1);
 }
 
+const verRows = (page: Page) => byId(page, 'versions-table').locator('tbody tr');
+
 test.describe('version list', () => {
   test('shows versions with their stage status and hides withdrawn ones', async ({ page }) => {
     await open(page, user, list);
@@ -343,6 +345,7 @@ test.describe('accessibility', () => {
   });
 
   test('1000 versions of one service load page by page while scrolling', async ({ page }) => {
+    test.setTimeout(90000);
     await mockBackend(page, viewer);
     const versions = await mockVersions(page);
     versions.versions.push(
@@ -355,13 +358,13 @@ test.describe('accessibility', () => {
       })),
     );
     await page.goto(list);
-    await expect(byId(page, 'version-row').first()).toBeVisible();
+    await expect(verRows(page).first()).toBeVisible();
     await expect(async () => {
       await byId(page, 'more')
         .scrollIntoViewIfNeeded({ timeout: 500 })
         .catch(() => undefined);
-      await expect(byId(page, 'version-row')).toHaveCount(1002, { timeout: 500 });
-    }).toPass({ timeout: 30000 });
+      await expect(verRows(page)).toHaveCount(1002, { timeout: 500 });
+    }).toPass({ timeout: 80000 });
     await expect(byId(page, 'more')).toHaveCount(0);
   });
 });

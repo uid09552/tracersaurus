@@ -1,3 +1,4 @@
+import { DataTable, TableColumn } from '../../shared/data-table';
 import { AutoMore } from '../../shared/auto-more';
 import {
   CUSTOM_ELEMENTS_SCHEMA,
@@ -26,12 +27,9 @@ interface Modal {
   selector: 'app-train-list',
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   providers: [provideTrainsApi()],
-  imports: [AutoMore, Icon, ErrorState],
+  imports: [DataTable, AutoMore, Icon, ErrorState],
   template: `
-    <a
-      class="back-link"
-      [href]="'/projects/' + projectId"
-      (click)="go($event, ['/projects', projectId])"
+    <a class="back-link" [href]="'/projects/' + projectId" (click)="back($event)"
       ><app-icon name="back" />Back to the project</a
     >
     <div class="head">
@@ -57,36 +55,13 @@ interface Modal {
           subHeader="A train groups the service versions that ship together."
         ></ix-empty-state>
       } @else {
-        <table class="table" data-testid="train-table">
-          <caption class="visually-hidden">
-            Release trains
-          </caption>
-          <thead>
-            <tr>
-              <th scope="col">Name</th>
-              <th scope="col">Dates</th>
-              <th scope="col">Description</th>
-              <th scope="col">Status</th>
-            </tr>
-          </thead>
-          <tbody>
-            @for (t of trains(); track t.id) {
-              <tr data-testid="train-row">
-                <td>
-                  <a
-                    data-testid="train-link"
-                    [href]="'/projects/' + projectId + '/trains/' + t.id"
-                    (click)="go($event, ['/projects', projectId, 'trains', t.id])"
-                    >{{ t.name }}</a
-                  >
-                </td>
-                <td data-testid="train-dates">{{ dates(t) }}</td>
-                <td>{{ t.description ?? '' }}</td>
-                <td data-testid="train-status">{{ t.archived ? 'Archived' : 'Active' }}</td>
-              </tr>
-            }
-          </tbody>
-        </table>
+        <app-data-table
+          testid="train-table"
+          ariaLabel="Release trains"
+          [rows]="trains()"
+          [columns]="columns"
+          (linked)="go($event.row.id)"
+        />
         @if (next()) {
           <ix-button variant="secondary" data-testid="more" [appAutoMore]="next()" (click)="more()"
             >Show more</ix-button
@@ -179,7 +154,23 @@ export class TrainList implements OnInit {
   protected readonly error = signal<ApiError | null>(null);
   protected readonly includeArchived = signal(false);
   protected readonly errors = signal<Record<string, string>>({});
-  protected readonly dates = windowText;
+  protected readonly columns: TableColumn<TrainInfo>[] = [
+    {
+      id: 'name',
+      header: 'Name',
+      testid: 'train-link',
+      value: (t) => t.name,
+      href: (t) => `/projects/${this.projectId}/trains/${t.id}`,
+    },
+    { id: 'dates', header: 'Dates', testid: 'train-dates', value: (t) => windowText(t) },
+    { id: 'description', header: 'Description', value: (t) => t.description ?? '' },
+    {
+      id: 'status',
+      header: 'Status',
+      testid: 'train-status',
+      value: (t) => (t.archived ? 'Archived' : 'Active'),
+    },
+  ];
 
   protected name = '';
   protected startDate = '';
@@ -190,9 +181,13 @@ export class TrainList implements OnInit {
     return this.host.nativeElement.querySelector('ix-modal') as unknown as Modal;
   }
 
-  protected go(event: Event, commands: string[]): void {
+  protected back(event: Event): void {
     event.preventDefault();
-    void this.router.navigate(commands);
+    void this.router.navigate(['/projects', this.projectId]);
+  }
+
+  protected go(id: string): void {
+    void this.router.navigate(['/projects', this.projectId, 'trains', id]);
   }
 
   async ngOnInit(): Promise<void> {
