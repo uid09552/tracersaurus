@@ -33,12 +33,7 @@ async function axe(page: Page) {
 /** The page behind an open modal dialog is inert until it has closed. */
 async function closed(page: Page, dialog: string) {
   await expect(byId(page, dialog)).toBeHidden();
-  await page.waitForFunction(
-    () =>
-      !Array.from(document.querySelectorAll('ix-modal')).some(
-        (m) => m.shadowRoot?.querySelector('dialog')?.open,
-      ),
-  );
+  await expect(page.locator('[role="dialog"]:visible')).toHaveCount(0);
 }
 
 /** WCAG contrast ratio of two computed `rgb(...)` colors. */
@@ -262,7 +257,7 @@ test.describe('version detail', () => {
     const qa = card(page, 'qa');
     await qa.locator('[data-testid="history-toggle"]').click();
     await qa.locator('[data-testid="amend-event"]').click();
-    await expect(byId(page, 'event-dialog')).toContainText('Amend event');
+    await expect(page.getByRole('dialog')).toContainText('Amend event');
     await input(page, 'event-date').fill('2027-01-20');
     await byId(page, 'save-event').click();
     await expect(byId(page, 'error-reason')).toBeVisible();

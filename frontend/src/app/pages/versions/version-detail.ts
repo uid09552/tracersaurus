@@ -1,3 +1,4 @@
+import { AppModal } from '../../shared/modal';
 import { Location } from '@angular/common';
 import { formatDate, formatDateTime } from '../../shared/dates';
 import { Icon } from '../dashboard/icon';
@@ -65,6 +66,7 @@ function cameFrom(router: Router): { url: string; label: string } | null {
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   providers: [provideVersionsApi()],
   imports: [
+    AppModal,
     ComponentsPanel,
     Icon,
     BoardPanel,
@@ -308,7 +310,7 @@ function cameFrom(router: Router): { url: string; label: string } | null {
       </app-board>
     }
 
-    <ix-modal size="720" data-testid="event-dialog">
+    <app-modal size="720" data-testid="event-dialog">
       <ix-modal-header>{{ amending() ? 'Amend event' : 'Record event' }}</ix-modal-header>
       <ix-modal-content>
         <p data-testid="event-stage">{{ stageName(draftStage) }}</p>
@@ -366,9 +368,9 @@ function cameFrom(router: Router): { url: string; label: string } | null {
         >
         <ix-button data-testid="save-event" (click)="saveEvent()">Save</ix-button>
       </ix-modal-footer>
-    </ix-modal>
+    </app-modal>
 
-    <ix-modal size="720" data-testid="withdraw-dialog">
+    <app-modal size="720" data-testid="withdraw-dialog">
       <ix-modal-header>Withdraw version</ix-modal-header>
       <ix-modal-content>
         <p>
@@ -382,9 +384,9 @@ function cameFrom(router: Router): { url: string; label: string } | null {
         >
         <ix-button data-testid="confirm-withdraw" (click)="withdraw()">Withdraw</ix-button>
       </ix-modal-footer>
-    </ix-modal>
+    </app-modal>
 
-    <ix-modal size="720" data-testid="conflict-dialog">
+    <app-modal size="720" data-testid="conflict-dialog">
       <ix-modal-header>Changed by someone else</ix-modal-header>
       <ix-modal-content>
         <p>
@@ -401,7 +403,7 @@ function cameFrom(router: Router): { url: string; label: string } | null {
         >
         <ix-button data-testid="reload" (click)="reload()">Reload</ix-button>
       </ix-modal-footer>
-    </ix-modal>
+    </app-modal>
   `,
   styles: `
     .way {
@@ -730,7 +732,7 @@ export class VersionDetail implements OnInit {
 
   protected dialog(name: (typeof DIALOGS)[number]): Modal {
     // Only this page's own dialogs: the panels on it have dialogs of their own.
-    return this.host.nativeElement.querySelectorAll(':scope > ix-modal')[
+    return this.host.nativeElement.querySelectorAll(':scope > app-modal')[
       DIALOGS.indexOf(name)
     ] as unknown as Modal;
   }

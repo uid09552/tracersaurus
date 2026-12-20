@@ -22,10 +22,7 @@ async function save(page: Page) {
   await expect(byId(page, 'project-dialog')).toBeHidden();
   // The host is hidden before the modal <dialog> inside it has closed, and the
   // page behind an open modal dialog is inert.
-  await page.waitForFunction(() => {
-    const modal = document.querySelector('ix-modal');
-    return !modal?.shadowRoot?.querySelector('dialog')?.open;
-  });
+  await expect(page.locator('[role="dialog"]:visible')).toHaveCount(0);
 }
 
 const rows = (page: Page) => page.locator('[data-testid="project-table"] tbody tr');
@@ -280,10 +277,7 @@ test.describe('projects', () => {
       await expect(page.locator('[data-testid="project-name"] input')).toBeVisible();
       await page.locator('ix-modal-footer ix-button', { hasText: 'Cancel' }).first().click();
       await expect(byId(page, 'project-dialog')).toBeHidden();
-      await page.waitForFunction(() => {
-        const modal = document.querySelector('ix-modal');
-        return !modal?.shadowRoot?.querySelector('dialog')?.open;
-      });
+      await expect(page.locator('[role="dialog"]:visible')).toHaveCount(0);
     }
     expect(page.url()).not.toContain('new=1');
   });

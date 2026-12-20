@@ -13,12 +13,7 @@ const viewer: Scenario = { roles: ['viewer'], projects: [{ name: 'shop', labels:
 
 async function closed(page: Page, dialog: string) {
   await expect(byId(page, dialog)).toBeHidden();
-  await page.waitForFunction(
-    () =>
-      !Array.from(document.querySelectorAll('ix-modal')).some(
-        (m) => m.shadowRoot?.querySelector('dialog')?.open,
-      ),
-  );
+  await expect(page.locator('[role="dialog"]:visible')).toHaveCount(0);
 }
 
 async function axe(page: Page) {

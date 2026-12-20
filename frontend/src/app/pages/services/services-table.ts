@@ -1,3 +1,4 @@
+import { AppModal } from '../../shared/modal';
 import { formatDate } from '../../shared/dates';
 import {
   CUSTOM_ELEMENTS_SCHEMA,
@@ -41,7 +42,7 @@ const RENDER_STEP = 100;
   selector: 'app-services-table',
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   providers: [provideServicesTableApi()],
-  imports: [AutoMore, ConfirmDialog, DataTable, ErrorState],
+  imports: [AppModal, AutoMore, ConfirmDialog, DataTable, ErrorState],
   template: `
     <div class="title-row">
       <h1 class="ix-text-h1" data-testid="page-title">Services</h1>
@@ -146,7 +147,7 @@ const RENDER_STEP = 100;
       </app-data-table>
     }
 
-    <ix-modal size="720" #dialog data-testid="new-service-dialog">
+    <app-modal size="720" #dialog data-testid="new-service-dialog">
       <ix-modal-header>New service</ix-modal-header>
       <ix-modal-content>
         @if (createError(); as message) {
@@ -183,7 +184,7 @@ const RENDER_STEP = 100;
           >Create</ix-button
         >
       </ix-modal-footer>
-    </ix-modal>
+    </app-modal>
     <app-confirm-dialog />
   `,
   styles: `

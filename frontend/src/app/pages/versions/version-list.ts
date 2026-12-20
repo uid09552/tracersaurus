@@ -1,3 +1,4 @@
+import { AppModal } from '../../shared/modal';
 import { DataTable, TableAction, TableColumn } from '../../shared/data-table';
 import { formatDate } from '../../shared/dates';
 import { AutoMore } from '../../shared/auto-more';
@@ -28,7 +29,7 @@ import { Icon } from '../dashboard/icon';
   selector: 'app-version-list',
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   providers: [provideVersionsApi()],
-  imports: [DataTable, AutoMore, ConfirmDialog, Icon, ErrorState],
+  imports: [AppModal, DataTable, AutoMore, ConfirmDialog, Icon, ErrorState],
   template: `
     @if (!embedded()) {
       <a
@@ -88,7 +89,7 @@ import { Icon } from '../dashboard/icon';
       }
     }
 
-    <ix-modal size="720" #dialog data-testid="new-version-dialog">
+    <app-modal size="720" #dialog data-testid="new-version-dialog">
       <ix-modal-header>New version</ix-modal-header>
       <ix-modal-content>
         @if (createError(); as message) {
@@ -108,7 +109,7 @@ import { Icon } from '../dashboard/icon';
           >Create</ix-button
         >
       </ix-modal-footer>
-    </ix-modal>
+    </app-modal>
     <app-confirm-dialog />
   `,
   styles: `

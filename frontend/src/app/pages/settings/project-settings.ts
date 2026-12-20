@@ -1,3 +1,4 @@
+import { AppModal } from '../../shared/modal';
 import {
   CUSTOM_ELEMENTS_SCHEMA,
   Component,
@@ -34,7 +35,7 @@ interface Modal {
   selector: 'app-project-settings',
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   providers: [provideSettingsApi()],
-  imports: [ConfirmDialog, ErrorState, FormCard, Icon, PageHeader],
+  imports: [AppModal, ConfirmDialog, ErrorState, FormCard, Icon, PageHeader],
   template: `
     <a href="/projects" class="back-link" (click)="back($event)"
       ><app-icon name="back" />All projects</a
@@ -229,7 +230,7 @@ interface Modal {
 
     <app-confirm-dialog />
 
-    <ix-modal
+    <app-modal
       size="720"
       #stageDialog
       data-testid="stage-dialog"
@@ -258,9 +259,9 @@ interface Modal {
           >Save</ix-button
         >
       </ix-modal-footer>
-    </ix-modal>
+    </app-modal>
 
-    <ix-modal
+    <app-modal
       size="720"
       #serviceDialog
       data-testid="service-dialog"
@@ -308,7 +309,7 @@ interface Modal {
           >Save</ix-button
         >
       </ix-modal-footer>
-    </ix-modal>
+    </app-modal>
   `,
   styles: `
     .sub {
@@ -418,7 +419,7 @@ export class ProjectSettings implements OnInit {
   protected dragFrom = -1;
 
   private modal(testId: string): Modal {
-    return this.host.nativeElement.querySelector(`[data-testid="${testId}"]`) as unknown as Modal;
+    return this.host.nativeElement.querySelector(`[data-modal-id="${testId}"]`) as unknown as Modal;
   }
 
   async ngOnInit(): Promise<void> {

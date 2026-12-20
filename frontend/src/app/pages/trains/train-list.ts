@@ -1,3 +1,4 @@
+import { AppModal } from '../../shared/modal';
 import { DataTable, TableColumn } from '../../shared/data-table';
 import { AutoMore } from '../../shared/auto-more';
 import {
@@ -27,7 +28,7 @@ interface Modal {
   selector: 'app-train-list',
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   providers: [provideTrainsApi()],
-  imports: [DataTable, AutoMore, Icon, ErrorState],
+  imports: [AppModal, DataTable, AutoMore, Icon, ErrorState],
   template: `
     <a class="back-link" [href]="'/projects/' + projectId" (click)="back($event)"
       ><app-icon name="back" />Back to the project</a
@@ -70,7 +71,7 @@ interface Modal {
       }
     }
 
-    <ix-modal size="720" data-testid="train-dialog">
+    <app-modal size="720" data-testid="train-dialog">
       <ix-modal-header>New release train</ix-modal-header>
       <ix-modal-content>
         @if (errors()['form']; as message) {
@@ -122,7 +123,7 @@ interface Modal {
         <ix-button variant="secondary" (click)="dialog().dismissModal()">Cancel</ix-button>
         <ix-button data-testid="save-train" (click)="save()">Create train</ix-button>
       </ix-modal-footer>
-    </ix-modal>
+    </app-modal>
   `,
   styles: `
     .head {
@@ -178,7 +179,7 @@ export class TrainList implements OnInit {
   protected description = '';
 
   protected dialog(): Modal {
-    return this.host.nativeElement.querySelector('ix-modal') as unknown as Modal;
+    return this.host.nativeElement.querySelector('app-modal') as unknown as Modal;
   }
 
   protected back(event: Event): void {

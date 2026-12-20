@@ -1,3 +1,4 @@
+import { AppModal } from '../../shared/modal';
 import {
   CUSTOM_ELEMENTS_SCHEMA,
   Component,
@@ -54,7 +55,7 @@ interface Modal extends HTMLElement {
   selector: 'app-components-panel',
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   providers: [provideDependenciesApi()],
-  imports: [DataTable, ConfirmDialog, ErrorState, FormCard],
+  imports: [AppModal, DataTable, ConfirmDialog, ErrorState, FormCard],
   template: `
     <app-form-card heading="Components" headingId="components-heading" icon="cube" [compact]="true">
       @if (session.canWrite()) {
@@ -86,7 +87,7 @@ interface Modal extends HTMLElement {
       }
     </app-form-card>
 
-    <ix-modal size="720" #dialog data-testid="component-dialog">
+    <app-modal size="720" #dialog data-testid="component-dialog">
       <ix-modal-header>Add component</ix-modal-header>
       <ix-modal-content>
         @if (addError(); as message) {
@@ -106,7 +107,7 @@ interface Modal extends HTMLElement {
           >Add</ix-button
         >
       </ix-modal-footer>
-    </ix-modal>
+    </app-modal>
     <app-confirm-dialog />
   `,
   styles: `

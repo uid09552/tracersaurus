@@ -1,3 +1,4 @@
+import { AppModal } from '../../shared/modal';
 import { formatDateTime } from '../../shared/dates';
 import {
   CUSTOM_ELEMENTS_SCHEMA,
@@ -62,6 +63,7 @@ type Failure = { title: string; traceId?: string };
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   providers: [provideTrainsApi(), provideDependenciesApi()],
   imports: [
+    AppModal,
     ContextMenu,
     Icon,
     DependencyGraph,
@@ -303,7 +305,7 @@ type Failure = { title: string; traceId?: string };
       }
     </div>
     <app-context-menu />
-    <ix-modal size="720" data-testid="train-dialog">
+    <app-modal size="720" data-testid="train-dialog">
       <ix-modal-header>New release train</ix-modal-header>
       <ix-modal-content>
         @if (errors()['form']; as message) {
@@ -352,7 +354,7 @@ type Failure = { title: string; traceId?: string };
         <ix-button variant="secondary" (click)="dialog().dismissModal()">Cancel</ix-button>
         <ix-button data-testid="save-train" (click)="saveTrain()">Create train</ix-button>
       </ix-modal-footer>
-    </ix-modal>
+    </app-modal>
   `,
   styles: `
     :host {
@@ -731,7 +733,7 @@ export class Dashboard implements OnInit, OnDestroy {
   }
 
   protected dialog(): Modal {
-    return this.host.nativeElement.querySelector('ix-modal') as unknown as Modal;
+    return this.host.nativeElement.querySelector('app-modal') as unknown as Modal;
   }
 
   protected toneOf(stage: string): number {

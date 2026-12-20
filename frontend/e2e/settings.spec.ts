@@ -25,10 +25,7 @@ async function axe(page: Page) {
 /** The page behind an open modal dialog is inert until it has closed. */
 async function closed(page: Page, dialog: string) {
   await expect(byId(page, dialog)).toBeHidden();
-  await page.waitForFunction(() => {
-    const modal = document.querySelector('ix-modal');
-    return !modal?.shadowRoot?.querySelector('dialog')?.open;
-  });
+  await expect(page.locator('[role="dialog"]:visible')).toHaveCount(0);
 }
 
 const stageNames = (page: Page) =>

@@ -1,3 +1,4 @@
+import { AppModal } from '../../shared/modal';
 import { formatDate } from '../../shared/dates';
 import { AutoMore } from '../../shared/auto-more';
 import { DataTable, TableAction, TableColumn } from '../../shared/data-table';
@@ -32,7 +33,7 @@ interface Modal {
 @Component({
   selector: 'app-projects',
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
-  imports: [AutoMore, DataTable, ErrorState],
+  imports: [AppModal, AutoMore, DataTable, ErrorState],
   template: `
     <h1 class="ix-text-h1" data-testid="page-title">Projects</h1>
 
@@ -91,7 +92,7 @@ interface Modal {
       }
     }
 
-    <ix-modal
+    <app-modal
       size="720"
       #dialog
       data-testid="project-dialog"
@@ -151,7 +152,7 @@ interface Modal {
           >Save</ix-button
         >
       </ix-modal-footer>
-    </ix-modal>
+    </app-modal>
   `,
   styles: `
     .toolbar {
@@ -210,7 +211,7 @@ export class Projects implements OnInit {
 
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly dialogRef = () =>
-    this.host.nativeElement.querySelector('ix-modal') as unknown as Modal;
+    this.host.nativeElement.querySelector('app-modal') as unknown as Modal;
 
   protected readonly filters = signal<Filters>({ q: '', labels: [], sort: 'name' });
   protected readonly items = signal<ProjectInfo[]>([]);

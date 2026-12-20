@@ -1,3 +1,4 @@
+import { AppModal } from '../../shared/modal';
 import { formatDate, formatDateTime } from '../../shared/dates';
 import {
   CUSTOM_ELEMENTS_SCHEMA,
@@ -45,7 +46,7 @@ const DIALOGS = ['milestoneDialog', 'deleteDialog', 'conflictDialog'] as const;
   selector: 'app-train-page',
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   providers: [provideTrainsApi()],
-  imports: [DataTable, FormCard, Icon, PageHeader, ErrorState],
+  imports: [AppModal, DataTable, FormCard, Icon, PageHeader, ErrorState],
   template: `
     <a
       class="back-link"
@@ -191,7 +192,7 @@ const DIALOGS = ['milestoneDialog', 'deleteDialog', 'conflictDialog'] as const;
       </app-form-card>
     }
 
-    <ix-modal size="720" data-testid="milestone-dialog">
+    <app-modal size="720" data-testid="milestone-dialog">
       <ix-modal-header>{{ editingMilestone ? 'Edit milestone' : 'New milestone' }}</ix-modal-header>
       <ix-modal-content>
         @if (messages()['milestoneForm']; as message) {
@@ -233,9 +234,9 @@ const DIALOGS = ['milestoneDialog', 'deleteDialog', 'conflictDialog'] as const;
         >
         <ix-button data-testid="save-milestone" (click)="saveMilestone()">Save</ix-button>
       </ix-modal-footer>
-    </ix-modal>
+    </app-modal>
 
-    <ix-modal size="720" data-testid="delete-dialog">
+    <app-modal size="720" data-testid="delete-dialog">
       <ix-modal-header>Delete milestone</ix-modal-header>
       <ix-modal-content>
         <p>Delete the milestone {{ deleting?.name }}? This cannot be undone.</p>
@@ -246,9 +247,9 @@ const DIALOGS = ['milestoneDialog', 'deleteDialog', 'conflictDialog'] as const;
         >
         <ix-button data-testid="confirm-delete" (click)="deleteMilestone()">Delete</ix-button>
       </ix-modal-footer>
-    </ix-modal>
+    </app-modal>
 
-    <ix-modal size="720" data-testid="conflict-dialog">
+    <app-modal size="720" data-testid="conflict-dialog">
       <ix-modal-header>Changed by someone else</ix-modal-header>
       <ix-modal-content>
         <p>
@@ -262,7 +263,7 @@ const DIALOGS = ['milestoneDialog', 'deleteDialog', 'conflictDialog'] as const;
         >
         <ix-button data-testid="reload" (click)="reload()">Reload</ix-button>
       </ix-modal-footer>
-    </ix-modal>
+    </app-modal>
   `,
   styles: `
     .note {
@@ -405,7 +406,7 @@ export class TrainPage implements OnInit {
   }
 
   protected dialog(name: (typeof DIALOGS)[number]): Modal {
-    return this.host.nativeElement.querySelectorAll('ix-modal')[
+    return this.host.nativeElement.querySelectorAll('app-modal')[
       DIALOGS.indexOf(name)
     ] as unknown as Modal;
   }

@@ -27,12 +27,7 @@ async function axe(page: Page) {
 /** The page behind an open modal dialog is inert until it has closed. */
 async function closed(page: Page, dialog: string) {
   await expect(byId(page, dialog)).toBeHidden();
-  await page.waitForFunction(
-    () =>
-      !Array.from(document.querySelectorAll('ix-modal')).some(
-        (m) => m.shadowRoot?.querySelector('dialog')?.open,
-      ),
-  );
+  await expect(page.locator('[role="dialog"]:visible')).toHaveCount(0);
 }
 
 const user: Scenario = { roles: ['user'] };
@@ -76,6 +71,8 @@ test.describe('personal settings: API keys', () => {
     // Opening the dialog again does not bring the secret back.
     await byId(page, 'create-key').click();
     await expect(byId(page, 'secret')).toHaveCount(0);
+    await expect(input(page, 'new-key-name')).toBeVisible();
+    await expect(page.getByRole('dialog').locator(':focus')).toHaveCount(1);
     await page.keyboard.press('Escape');
     await closed(page, 'key-dialog');
 

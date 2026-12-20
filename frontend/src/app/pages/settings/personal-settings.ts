@@ -1,3 +1,4 @@
+import { AppModal } from '../../shared/modal';
 import { formatDate, formatDateTime } from '../../shared/dates';
 import { DataTable, TableAction, TableColumn } from '../../shared/data-table';
 import { AutoMore } from '../../shared/auto-more';
@@ -34,7 +35,7 @@ interface Modal {
   selector: 'app-personal-settings',
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   providers: [provideKeysApi()],
-  imports: [DataTable, AutoMore, ErrorState, FormCard, PageHeader],
+  imports: [AppModal, DataTable, AutoMore, ErrorState, FormCard, PageHeader],
   template: `
     <app-page-header
       icon="cog"
@@ -96,7 +97,7 @@ interface Modal {
       }
     </app-form-card>
 
-    <ix-modal
+    <app-modal
       size="720"
       #createDialog
       data-testid="key-dialog"
@@ -171,9 +172,9 @@ interface Modal {
           >
         </ix-modal-footer>
       }
-    </ix-modal>
+    </app-modal>
 
-    <ix-modal size="720" #revokeDialog data-testid="revoke-dialog">
+    <app-modal size="720" #revokeDialog data-testid="revoke-dialog">
       <ix-modal-header>Revoke API key</ix-modal-header>
       <ix-modal-content>
         <p>
@@ -188,7 +189,7 @@ interface Modal {
         <ix-button variant="secondary" (click)="revokeDialog.dismissModal()">Cancel</ix-button>
         <ix-button data-testid="confirm-revoke" (click)="revoke()">Revoke key</ix-button>
       </ix-modal-footer>
-    </ix-modal>
+    </app-modal>
   `,
   styles: `
     .note {
@@ -279,7 +280,7 @@ export class PersonalSettings implements OnInit {
 
   private dialog(name: 'createDialog' | 'revokeDialog'): Modal {
     const index = name === 'createDialog' ? 0 : 1;
-    return this.host.nativeElement.querySelectorAll('ix-modal')[index] as unknown as Modal;
+    return this.host.nativeElement.querySelectorAll('app-modal')[index] as unknown as Modal;
   }
 
   async ngOnInit(): Promise<void> {
