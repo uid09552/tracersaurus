@@ -113,10 +113,10 @@ export class AttributeEditorPanel implements OnDestroy {
         suggestions: this.suggestions(),
         noun: this.noun(),
         onChange: (index, field, text) => {
-          this.set(rows.map((r, i) => (i === index ? { ...r, [field]: text } : r)));
+          this.set(this.rows().map((r, i) => (i === index ? { ...r, [field]: text } : r)));
         },
-        onAdd: () => this.rows.set([...rows, { key: '', value: '' }]),
-        onRemove: (index) => this.set(rows.filter((_, i) => i !== index)),
+        onAdd: () => this.rows.update((now) => [...now, { key: '', value: '' }]),
+        onRemove: (index) => this.set(this.rows().filter((_, i) => i !== index)),
       });
     });
     void this.start();
