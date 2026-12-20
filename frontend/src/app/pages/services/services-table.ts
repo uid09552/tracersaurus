@@ -281,8 +281,8 @@ export class ServicesTable implements OnInit {
     { id: 'description', header: 'Description', value: (r) => r.description },
   ];
   protected readonly actions: TableAction<ServiceRow>[] = [
-    { id: 'edit', label: 'Edit' },
-    { id: 'delete', label: 'Delete', visible: (r) => !r.archived },
+    { id: 'edit', label: 'Edit', icon: 'edit' },
+    { id: 'delete', label: 'Delete', icon: 'remove', visible: (r) => !r.archived },
   ];
   protected readonly filters = signal<Filters>(readQuery(new URLSearchParams()));
   protected readonly all = signal<ServiceRow[]>([]);

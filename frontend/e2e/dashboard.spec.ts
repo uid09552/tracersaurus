@@ -583,6 +583,19 @@ test.describe('train panel (REQ-DSH-034 to 036)', () => {
     await expect(page).toHaveURL(new RegExp(`train=${TRAIN_NOV}`));
   });
 
+  test('REQ-DSH-034: a click on the bar of a train chooses it and shows its service versions', async ({
+    page,
+  }) => {
+    await open(page, user, dashboard(TRAIN_NOV));
+    await expect(byId(page, 'release-grid')).toHaveCount(0);
+    await page
+      .locator(`[data-testid="train-row"][data-train="${TRAIN}"] [data-testid="train-stage"]`)
+      .first()
+      .click();
+    await expect(page).toHaveURL(new RegExp(`train=${TRAIN}`));
+    await expect(byId(page, 'release-grid')).toBeVisible();
+  });
+
   test('REQ-DSH-035: a preset or a custom date range', async ({ page }) => {
     await open(page, user, dashboard(TRAIN));
     await byId(page, 'range-2W').click();

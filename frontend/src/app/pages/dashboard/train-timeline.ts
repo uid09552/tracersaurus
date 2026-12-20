@@ -7,6 +7,7 @@ import {
   OnInit,
   computed,
   effect,
+  inject,
   input,
   output,
   signal,
@@ -192,7 +193,6 @@ function readHidden(): boolean {
                     type="button"
                     data-testid="train-choose"
                     [attr.aria-pressed]="t.id === selectedId()"
-                    (click)="choose.emit(t.id)"
                   >
                     {{ t.name }}
                   </button>
@@ -372,6 +372,9 @@ function readHidden(): boolean {
     }
     .row {
       transition: background-color 120ms ease;
+    }
+    .row:not(.head) {
+      cursor: pointer;
     }
     .row:not(.head):hover {
       background: var(--cs-raised);
@@ -632,6 +635,13 @@ export class TrainTimeline implements OnInit {
   private readonly laneWidth = signal(800);
 
   constructor() {
+    // A click anywhere on the row of a train chooses it. The name button is the keyboard way.
+    inject<ElementRef<HTMLElement>>(ElementRef).nativeElement.addEventListener('click', (event) => {
+      const row = (event.target as Element | null)?.closest<HTMLElement>(
+        '[data-testid="train-row"]',
+      );
+      if (row?.dataset['train']) this.choose.emit(row.dataset['train']);
+    });
     effect((onCleanup) => {
       const element = this.scale()?.nativeElement;
       if (!element || typeof ResizeObserver === 'undefined') return;
