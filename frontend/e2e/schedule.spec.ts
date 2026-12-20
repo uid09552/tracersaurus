@@ -5,7 +5,13 @@ import { ENTRIES, RANGE, mockSchedule, type Schedule } from './mock-schedule';
 
 const byId = (page: Page, id: string) => page.locator(`[data-testid="${id}"]`);
 const input = (page: Page, id: string) => page.locator(`[data-testid="${id}"] input`);
-const rows = (page: Page) => byId(page, 'schedule-row');
+const rows = (page: Page) => byId(page, 'schedule-table').locator('tbody tr');
+// The table keeps a second header that sticks to the top: that is the one a reader clicks.
+const header = (page: Page, name: string) =>
+  byId(page, 'schedule-table')
+    .locator('th')
+    .filter({ hasText: new RegExp(`^${name}$`) })
+    .first();
 const services = (page: Page) => byId(page, 'row-service');
 
 async function open(page: Page, path: string, entries = ENTRIES, fail = false): Promise<Schedule> {
@@ -52,14 +58,18 @@ test.describe('schedule table', () => {
   test('sorts by a column header and keeps the sort in the URL', async ({ page }) => {
     const s = await open(page, `${RANGE}&sort=serviceName`);
     await expect(services(page)).toHaveText(['cart', 'cart', 'orders']);
-    await expect(page.locator('th[aria-sort="ascending"]')).toContainText('Service');
-    await byId(page, 'sort-serviceName').click();
+    await expect(
+      byId(page, 'schedule-table').locator('th[aria-sort="ascending"]').first(),
+    ).toContainText('Service');
+    await header(page, 'Service').click();
     await expect(services(page)).toHaveText(['payments', 'payments', 'payments']);
     await expect(page).toHaveURL(/sort=-serviceName/);
     expect(s.requests.at(-1)?.get('sort')).toBe('-serviceName');
-    await byId(page, 'sort-version').click();
+    await header(page, 'Version').click();
     await expect(page).toHaveURL(/sort=version/);
-    await expect(page.locator('th[aria-sort="ascending"]')).toContainText('Version');
+    await expect(
+      byId(page, 'schedule-table').locator('th[aria-sort="ascending"]').first(),
+    ).toContainText('Version');
   });
 
   test('filters by state and by late, and the row counts follow', async ({ page }) => {

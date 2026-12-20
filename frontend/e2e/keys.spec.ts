@@ -65,7 +65,7 @@ test.describe('personal settings: API keys', () => {
     await byId(page, 'done-secret').click();
     await closed(page, 'key-dialog');
     // The list shows the prefix, never the secret.
-    const row = byId(page, 'key-row');
+    const row = byId(page, 'keys-table').locator('tbody tr');
     await expect(row).toHaveCount(1);
     await expect(row.locator('[data-testid="key-name"]')).toHaveText('release pipeline');
     await expect(row.locator('[data-testid="key-prefix"]')).toHaveText('trsk_abcdefghij01');
@@ -80,7 +80,7 @@ test.describe('personal settings: API keys', () => {
     await closed(page, 'key-dialog');
 
     // Revoking asks first.
-    await row.locator('[data-testid="revoke-key"]').click();
+    await row.locator('[data-testid="revoke-key"] button').click();
     await expect(byId(page, 'revoke-dialog')).toContainText('release pipeline');
     await byId(page, 'confirm-revoke').click();
     await closed(page, 'revoke-dialog');
@@ -145,7 +145,7 @@ test.describe('personal settings: API keys', () => {
 
   test('axe finds nothing', async ({ page }) => {
     await open(page, user, [{ name: 'live' }]);
-    await expect(byId(page, 'key-row')).toHaveCount(1);
+    await expect(byId(page, 'keys-table').locator('tbody tr')).toHaveCount(1);
     expect(await axe(page)).toEqual([]);
     await byId(page, 'create-key').click();
     await expect(byId(page, 'save-key')).toBeVisible();

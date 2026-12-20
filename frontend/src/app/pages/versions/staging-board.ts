@@ -1,4 +1,5 @@
 import { formatDate } from '../../shared/dates';
+import { DataTable, TableColumn } from '../../shared/data-table';
 import { AutoMore } from '../../shared/auto-more';
 import { CUSTOM_ELEMENTS_SCHEMA, Component, OnInit, inject, signal } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
@@ -8,6 +9,7 @@ import { ErrorState } from '../../states/error-state';
 import { Icon } from '../dashboard/icon';
 
 type Cell = BoardInfo['rows'][number]['cells'][number];
+type BoardRow = { id: string; serviceName: string; cells: Cell[] };
 
 /**
  * The staging board (T4.6): for each service, the newest version that reached
@@ -18,12 +20,9 @@ type Cell = BoardInfo['rows'][number]['cells'][number];
   selector: 'app-staging-board',
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   providers: [provideVersionsApi()],
-  imports: [AutoMore, Icon, ErrorState],
+  imports: [DataTable, AutoMore, Icon, ErrorState],
   template: `
-    <a
-      class="back-link"
-      [href]="'/projects/' + projectId"
-      (click)="go($event, ['/projects', projectId])"
+    <a class="back-link" [href]="'/projects/' + projectId" (click)="back($event)"
       ><app-icon name="back" />Back to the project</a
     >
     <h1 class="ix-text-h1">Staging board</h1>
@@ -46,50 +45,13 @@ type Cell = BoardInfo['rows'][number]['cells'][number];
             subHeader="Add a service to the project to see where its versions are."
           ></ix-empty-state>
         } @else {
-          <div class="table-scroll">
-            <table class="table" data-testid="board-table">
-              <caption class="visually-hidden">
-                Newest version per service and stage
-              </caption>
-              <thead>
-                <tr>
-                  <th scope="col">Service</th>
-                  @for (s of b.stages; track s.id) {
-                    <th scope="col" data-testid="board-stage">{{ s.name }}</th>
-                  }
-                </tr>
-              </thead>
-              <tbody>
-                @for (row of b.rows; track row.serviceId) {
-                  <tr data-testid="board-row">
-                    <th scope="row" data-testid="board-service">{{ row.serviceName }}</th>
-                    @for (cell of row.cells; track cell.stageId) {
-                      <td data-testid="board-cell">
-                        @if (cell.latestReleased; as r) {
-                          <a
-                            data-testid="board-released"
-                            [href]="'/projects/' + projectId + '/versions/' + r.serviceVersionId"
-                            (click)="
-                              go($event, ['/projects', projectId, 'versions', r.serviceVersionId])
-                            "
-                            >{{ r.version }}</a
-                          >
-                          <span class="soft">{{ formatDate(r.actualAt) }}</span>
-                        } @else {
-                          <span class="soft" data-testid="board-none">{{ none(cell) }}</span>
-                        }
-                        @if (cell.nextPlanned; as p) {
-                          <div class="soft" data-testid="board-planned">
-                            Next: {{ p.version }} on {{ formatDate(p.plannedDate) }}
-                          </div>
-                        }
-                      </td>
-                    }
-                  </tr>
-                }
-              </tbody>
-            </table>
-          </div>
+          <app-data-table
+            testid="board-table"
+            ariaLabel="Newest version per service and stage"
+            [rows]="boardRows(b)"
+            [columns]="boardColumns(b)"
+            (linked)="openCell($event.row, $event.column)"
+          />
           @if (b.nextCursor) {
             <ix-button
               variant="secondary"
@@ -127,9 +89,58 @@ export class StagingBoard implements OnInit {
   protected readonly error = signal<ApiError | null>(null);
   protected readonly includeArchived = signal(false);
 
-  protected go(event: Event, commands: string[]): void {
+  protected back(event: Event): void {
     event.preventDefault();
-    void this.router.navigate(commands);
+    void this.router.navigate(['/projects', this.projectId]);
+  }
+
+  protected boardRows(b: BoardInfo): BoardRow[] {
+    return b.rows.map((r) => ({ id: r.serviceId, serviceName: r.serviceName, cells: r.cells }));
+  }
+
+  protected boardColumns(b: BoardInfo): TableColumn<BoardRow>[] {
+    const cellOf = (row: BoardRow, stageId: string) => row.cells.find((c) => c.stageId === stageId);
+    return [
+      { id: 'service', header: 'Service', testid: 'board-service', value: (r) => r.serviceName },
+      ...b.stages.map((s) => ({
+        id: s.id,
+        header: s.name,
+        testid: 'board-cell',
+        value: (r: BoardRow) => {
+          const cell = cellOf(r, s.id);
+          return cell?.latestReleased ? cell.latestReleased.version : cell ? this.none(cell) : '';
+        },
+        href: (r: BoardRow) => {
+          const released = cellOf(r, s.id)?.latestReleased;
+          return released
+            ? `/projects/${this.projectId}/versions/${released.serviceVersionId}`
+            : '';
+        },
+        sub: (r: BoardRow) => {
+          const cell = cellOf(r, s.id);
+          return [
+            cell?.latestReleased ? formatDate(cell.latestReleased.actualAt) : '',
+            cell?.nextPlanned
+              ? `Next: ${cell.nextPlanned.version} on ${formatDate(cell.nextPlanned.plannedDate)}`
+              : '',
+          ]
+            .filter(Boolean)
+            .join(' · ');
+        },
+      })),
+    ];
+  }
+
+  protected openCell(row: BoardRow, stageId: string): void {
+    const released = row.cells.find((c) => c.stageId === stageId)?.latestReleased;
+    if (released) {
+      void this.router.navigate([
+        '/projects',
+        this.projectId,
+        'versions',
+        released.serviceVersionId,
+      ]);
+    }
   }
 
   /** An empty cell says what the stage asks for, so a gap is not mistaken for a missing rule. */

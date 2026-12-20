@@ -277,18 +277,18 @@ test.describe('components (REQ-DEP-009)', () => {
     return { added };
   }
 
-  const rows = (page: Page) => byId(page, 'component-row');
+  const rows = (page: Page) => byId(page, 'components-table').locator('tbody tr');
 
   test('only components added by hand can be deleted', async ({ page }) => {
     await open(page);
     await expect(rows(page)).toHaveCount(2);
     await expect(rows(page).filter({ hasText: 'react' })).toContainText('From SBOM');
     await expect(
-      rows(page).filter({ hasText: 'react' }).locator('[data-testid="delete-component"]'),
+      rows(page).filter({ hasText: 'react' }).locator('[data-testid="delete-component"] button'),
     ).toHaveCount(0);
     await rows(page)
       .filter({ hasText: 'left-pad' })
-      .locator('[data-testid="delete-component"]')
+      .locator('[data-testid="delete-component"] button')
       .click();
     await byId(page, 'confirm-ok').click();
     await expect(rows(page)).toHaveCount(1);

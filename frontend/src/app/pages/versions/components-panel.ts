@@ -16,6 +16,7 @@ import {
 } from '../../api/dependencies-api';
 import { SessionService } from '../../auth/session.service';
 import { ConfirmDialog } from '../../shared/confirm-dialog';
+import { DataTable, TableAction, TableColumn } from '../../shared/data-table';
 import { FormCard } from '../../shared/form-card';
 import { ErrorState } from '../../states/error-state';
 
@@ -53,7 +54,7 @@ interface Modal extends HTMLElement {
   selector: 'app-components-panel',
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   providers: [provideDependenciesApi()],
-  imports: [ConfirmDialog, ErrorState, FormCard],
+  imports: [DataTable, ConfirmDialog, ErrorState, FormCard],
   template: `
     <app-form-card heading="Components" headingId="components-heading" icon="cube" [compact]="true">
       @if (session.canWrite()) {
@@ -71,47 +72,14 @@ interface Modal extends HTMLElement {
       } @else if (items().length === 0 && !loading()) {
         <p class="soft" data-testid="components-empty">This version has no components yet.</p>
       } @else {
-        <div class="table-scroll" tabindex="0" role="region" aria-label="Components table">
-          <table class="table">
-            <caption class="visually-hidden">
-              Direct components of this version
-            </caption>
-            <thead>
-              <tr>
-                <th scope="col">Name</th>
-                <th scope="col">Version</th>
-                <th scope="col">Type</th>
-                <th scope="col">Source</th>
-                @if (session.canWrite()) {
-                  <th scope="col">Actions</th>
-                }
-              </tr>
-            </thead>
-            <tbody>
-              @for (d of items(); track d.id) {
-                <tr data-testid="component-row">
-                  <td>{{ d.name }}</td>
-                  <td>{{ d.version }}</td>
-                  <td>{{ d.type }}</td>
-                  <td>{{ d.manual ? 'Added by hand' : 'From SBOM' }}</td>
-                  @if (session.canWrite()) {
-                    <td>
-                      @if (d.manual) {
-                        <ix-button
-                          variant="secondary"
-                          outline
-                          data-testid="delete-component"
-                          (click)="remove(d)"
-                          >Delete</ix-button
-                        >
-                      }
-                    </td>
-                  }
-                </tr>
-              }
-            </tbody>
-          </table>
-        </div>
+        <app-data-table
+          testid="components-table"
+          ariaLabel="Direct components of this version"
+          [rows]="items()"
+          [columns]="columns"
+          [actions]="session.canWrite() ? actions : []"
+          (acted)="remove($event.row)"
+        />
       }
       @if (failure(); as message) {
         <p role="alert" data-testid="component-failure">{{ message }}</p>
@@ -163,6 +131,20 @@ export class ComponentsPanel implements OnInit {
   private readonly confirm = viewChild.required(ConfirmDialog);
 
   protected readonly items = signal<Row[]>([]);
+  protected readonly columns: TableColumn<Row>[] = [
+    { id: 'name', header: 'Name', value: (d) => d.name },
+    { id: 'version', header: 'Version', value: (d) => d.version },
+    { id: 'type', header: 'Type', value: (d) => d.type },
+    { id: 'source', header: 'Source', value: (d) => (d.manual ? 'Added by hand' : 'From SBOM') },
+  ];
+  protected readonly actions: TableAction<Row>[] = [
+    {
+      id: 'delete-component',
+      label: 'Delete',
+      visible: (d) => d.manual,
+      name: (d) => `Delete ${d.name} ${d.version}`,
+    },
+  ];
   protected readonly loading = signal(true);
   protected readonly error = signal<ApiError | null>(null);
   protected readonly failure = signal('');

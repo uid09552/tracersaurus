@@ -1,4 +1,4 @@
-import { CUSTOM_ELEMENTS_SCHEMA, Component, OnInit, inject, signal } from '@angular/core';
+import { CUSTOM_ELEMENTS_SCHEMA, Component, OnInit, computed, inject, signal } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { ApiError } from '../../api/api';
 import {
@@ -11,10 +11,13 @@ import { SessionService } from '../../auth/session.service';
 import { ErrorState } from '../../states/error-state';
 import { AttributeEditorPanel, AttributesEdit } from '../../shared/attribute-editor';
 import { stateLabel } from '../versions/versions.logic';
+import { DataTable, TableColumn } from '../../shared/data-table';
 import { FormCard } from '../../shared/form-card';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { Explore } from '../explore/explore';
 import { Icon } from '../dashboard/icon';
+
+type DependentRow = DependentInfo & { id: string };
 
 /**
  * Global package search (T8.4, REQ-PKG-005): "which services contain X". Search
@@ -25,7 +28,7 @@ import { Icon } from '../dashboard/icon';
   selector: 'app-package-search',
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   providers: [providePackagesApi()],
-  imports: [ErrorState, Explore, FormCard, Icon, AttributeEditorPanel],
+  imports: [DataTable, ErrorState, Explore, FormCard, Icon, AttributeEditorPanel],
   template: `
     <h1 class="ix-text-h1" data-testid="page-title">Search</h1>
     <nav class="tabs" aria-label="Search views">
@@ -69,34 +72,13 @@ import { Icon } from '../dashboard/icon';
           subHeader="No package of this tenant matches the search."
         ></ix-empty-state>
       } @else if (results().length > 0) {
-        <table class="table" data-testid="package-table">
-          <caption class="visually-hidden">
-            Matching packages
-          </caption>
-          <thead>
-            <tr>
-              <th scope="col">Package</th>
-              <th scope="col">Type</th>
-              <th scope="col">Used by</th>
-            </tr>
-          </thead>
-          <tbody>
-            @for (p of results(); track p.id) {
-              <tr data-testid="package-row">
-                <td>
-                  <a
-                    data-testid="package-link"
-                    [href]="'/search?package=' + p.id"
-                    (click)="open($event, p)"
-                    >{{ label(p) }}</a
-                  >
-                </td>
-                <td>{{ p.type }}</td>
-                <td data-testid="row-count">{{ p.dependentCount }}</td>
-              </tr>
-            }
-          </tbody>
-        </table>
+        <app-data-table
+          testid="package-table"
+          ariaLabel="Matching packages"
+          [rows]="results()"
+          [columns]="packageColumns"
+          (linked)="open($event.row)"
+        />
         @if (next()) {
           <ix-button variant="secondary" data-testid="more-packages" (click)="morePackages()"
             >Show more</ix-button
@@ -167,43 +149,13 @@ import { Icon } from '../dashboard/icon';
                 {{ archivedHidden() === 1 ? 'version is' : 'versions are' }} not shown.
               </p>
             }
-            <table class="table" data-testid="dependents-table">
-              <caption class="visually-hidden">
-                Service versions that contain the package
-              </caption>
-              <thead>
-                <tr>
-                  <th scope="col">Service</th>
-                  <th scope="col">Project</th>
-                  <th scope="col">Version</th>
-                  <th scope="col">Via</th>
-                  <th scope="col">Stages</th>
-                </tr>
-              </thead>
-              <tbody>
-                @for (d of dependents(); track d.serviceVersion.serviceVersionId) {
-                  <tr data-testid="dependent-row">
-                    <td data-testid="dependent-service">{{ d.serviceVersion.serviceName }}</td>
-                    <td>{{ d.projectName }}</td>
-                    <td>
-                      <a
-                        data-testid="dependent-version"
-                        [href]="
-                          '/projects/' +
-                          d.serviceVersion.projectId +
-                          '/versions/' +
-                          d.serviceVersion.serviceVersionId
-                        "
-                        (click)="goto($event, d)"
-                        >{{ d.serviceVersion.version }}</a
-                      >
-                    </td>
-                    <td>{{ d.direct ? 'Direct' : (d.path ?? []).join(' → ') }}</td>
-                    <td>{{ stages(d) }}</td>
-                  </tr>
-                }
-              </tbody>
-            </table>
+            <app-data-table
+              testid="dependents-table"
+              ariaLabel="Service versions that contain the package"
+              [rows]="dependentRows()"
+              [columns]="dependentColumns"
+              (linked)="goto($event.row)"
+            />
             @if (nextDependents()) {
               <ix-button
                 variant="secondary"
@@ -308,6 +260,48 @@ export class PackageSearch implements OnInit {
   protected readonly selected = signal<PackageInfo | null>(null);
   protected readonly transitive = signal(false);
   protected readonly dependents = signal<DependentInfo[]>([]);
+  protected readonly dependentRows = computed<DependentRow[]>(() =>
+    this.dependents().map((d) => ({ ...d, id: d.serviceVersion.serviceVersionId })),
+  );
+  protected readonly packageColumns: TableColumn<PackageInfo>[] = [
+    {
+      id: 'package',
+      header: 'Package',
+      testid: 'package-link',
+      value: (p) => this.label(p),
+      href: (p) => `/search?package=${p.id}`,
+    },
+    { id: 'type', header: 'Type', value: (p) => p.type },
+    {
+      id: 'used',
+      header: 'Used by',
+      testid: 'row-count',
+      value: (p) => String(p.dependentCount),
+    },
+  ];
+  protected readonly dependentColumns: TableColumn<DependentRow>[] = [
+    {
+      id: 'service',
+      header: 'Service',
+      testid: 'dependent-service',
+      value: (d) => d.serviceVersion.serviceName,
+    },
+    { id: 'project', header: 'Project', value: (d) => d.projectName },
+    {
+      id: 'version',
+      header: 'Version',
+      testid: 'dependent-version',
+      value: (d) => d.serviceVersion.version,
+      href: (d) =>
+        `/projects/${d.serviceVersion.projectId}/versions/${d.serviceVersion.serviceVersionId}`,
+    },
+    {
+      id: 'via',
+      header: 'Via',
+      value: (d) => (d.direct ? 'Direct' : (d.path ?? []).join(' → ')),
+    },
+    { id: 'stages', header: 'Stages', value: (d) => this.stages(d) },
+  ];
   protected readonly nextDependents = signal<string | undefined>(undefined);
   protected readonly truncated = signal(false);
   protected readonly archivedHidden = signal(0);
@@ -342,13 +336,11 @@ export class PackageSearch implements OnInit {
     this.timer = setTimeout(() => void this.update({ q: text || undefined }, true), 250);
   }
 
-  protected open(event: Event, p: PackageInfo): void {
-    event.preventDefault();
+  protected open(p: PackageInfo): void {
     void this.update({ package: p.id }, false).then(() => this.select(p.id));
   }
 
-  protected goto(event: Event, d: DependentInfo): void {
-    event.preventDefault();
+  protected goto(d: DependentInfo): void {
     const v = d.serviceVersion;
     void this.router.navigate(['/projects', v.projectId, 'versions', v.serviceVersionId]);
   }

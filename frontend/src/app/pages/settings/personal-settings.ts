@@ -1,4 +1,5 @@
 import { formatDate, formatDateTime } from '../../shared/dates';
+import { DataTable, TableAction, TableColumn } from '../../shared/data-table';
 import { AutoMore } from '../../shared/auto-more';
 import {
   CUSTOM_ELEMENTS_SCHEMA,
@@ -33,7 +34,7 @@ interface Modal {
   selector: 'app-personal-settings',
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   providers: [provideKeysApi()],
-  imports: [AutoMore, ErrorState, FormCard, PageHeader],
+  imports: [DataTable, AutoMore, ErrorState, FormCard, PageHeader],
   template: `
     <app-page-header
       icon="cog"
@@ -79,49 +80,14 @@ interface Modal {
       } @else if (!loading() && keys().length === 0) {
         <ix-empty-state data-testid="empty-state" header="No API keys yet"></ix-empty-state>
       } @else {
-        <table class="table" data-testid="keys-table">
-          <caption class="visually-hidden">
-            My API keys
-          </caption>
-          <thead>
-            <tr>
-              <th scope="col">Name</th>
-              <th scope="col">Key</th>
-              <th scope="col">Role</th>
-              <th scope="col">Expires</th>
-              <th scope="col">Last used</th>
-              <th scope="col">Status</th>
-              <th scope="col" class="end">Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            @for (k of keys(); track k.id) {
-              <tr data-testid="key-row">
-                <td data-testid="key-name">{{ k.name }}</td>
-                <td>
-                  <code data-testid="key-prefix">{{ k.prefix }}</code>
-                </td>
-                <td data-testid="key-role">{{ k.role }}</td>
-                <td data-testid="key-expiry" title="UTC">{{ day(k.expiresAt) }}</td>
-                <td data-testid="key-last-used" title="UTC">
-                  {{ k.lastUsedAt ? time(k.lastUsedAt) : 'Never' }}
-                </td>
-                <td data-testid="key-state">{{ state(k) }}</td>
-                <td class="end">
-                  @if (isActive(k)) {
-                    <ix-button
-                      variant="secondary"
-                      outline
-                      data-testid="revoke-key"
-                      (click)="askRevoke(k)"
-                      >Revoke</ix-button
-                    >
-                  }
-                </td>
-              </tr>
-            }
-          </tbody>
-        </table>
+        <app-data-table
+          testid="keys-table"
+          ariaLabel="My API keys"
+          [rows]="keys()"
+          [columns]="columns"
+          [actions]="actions"
+          (acted)="askRevoke($event.row)"
+        />
         @if (next()) {
           <ix-button variant="secondary" data-testid="more" [appAutoMore]="next()" (click)="more()"
             >Show more</ix-button
@@ -264,6 +230,27 @@ export class PersonalSettings implements OnInit {
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
 
   protected readonly keys = signal<KeyInfo[]>([]);
+  protected readonly columns: TableColumn<KeyInfo>[] = [
+    { id: 'name', header: 'Name', testid: 'key-name', value: (k) => k.name },
+    { id: 'prefix', header: 'Key', testid: 'key-prefix', mono: true, value: (k) => k.prefix },
+    { id: 'role', header: 'Role', testid: 'key-role', value: (k) => k.role },
+    { id: 'expires', header: 'Expires', testid: 'key-expiry', value: (k) => this.day(k.expiresAt) },
+    {
+      id: 'lastUsed',
+      header: 'Last used',
+      testid: 'key-last-used',
+      value: (k) => (k.lastUsedAt ? this.time(k.lastUsedAt) : 'Never'),
+    },
+    { id: 'status', header: 'Status', testid: 'key-state', value: (k) => this.state(k) },
+  ];
+  protected readonly actions: TableAction<KeyInfo>[] = [
+    {
+      id: 'revoke-key',
+      label: 'Revoke',
+      visible: (k) => this.isActive(k),
+      name: (k) => `Revoke ${k.name}`,
+    },
+  ];
   protected readonly next = signal<string | undefined>(undefined);
   protected readonly loading = signal(true);
   protected readonly error = signal<ApiError | null>(null);

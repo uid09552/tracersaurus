@@ -94,7 +94,7 @@ test.describe('package search (REQ-PKG-005)', () => {
   }) => {
     await open(page, '/search');
     await byId(page, 'search-q').locator('input').fill('lodash');
-    await expect(byId(page, 'package-row')).toHaveCount(2);
+    await expect(byId(page, 'package-table').locator('tbody tr')).toHaveCount(2);
     await byId(page, 'package-link').first().click();
     await expect(byId(page, 'package-detail')).toContainText('lodash 4.17.21');
     await expect(byId(page, 'detail-licenses')).toContainText('MIT');
@@ -112,9 +112,9 @@ test.describe('package search (REQ-PKG-005)', () => {
 
   test('indirect dependents are asked for and show their path', async ({ page }) => {
     const packages = await open(page, `/search?q=lodash&package=${LODASH.id}`);
-    await expect(byId(page, 'dependent-row')).toHaveCount(2);
+    await expect(byId(page, 'dependents-table').locator('tbody tr')).toHaveCount(2);
     await byId(page, 'transitive').locator('input').check();
-    await expect(byId(page, 'dependent-row')).toHaveCount(3);
+    await expect(byId(page, 'dependents-table').locator('tbody tr')).toHaveCount(3);
     await expect(byId(page, 'dependents-table')).toContainText('checkout 1.0.0 → cart 2.0.0');
     expect(packages.transitive).toEqual([null, 'true']);
   });
@@ -129,14 +129,14 @@ test.describe('package search (REQ-PKG-005)', () => {
   }) => {
     await open(page, '/search');
     await byId(page, 'search-q').locator('input').fill('l');
-    await expect(byId(page, 'package-row')).toHaveCount(0);
+    await expect(byId(page, 'package-table').locator('tbody tr')).toHaveCount(0);
     await byId(page, 'search-q').locator('input').fill('zzzz');
     await expect(byId(page, 'empty-state')).toBeVisible();
   });
 
   test('has no accessibility violations', async ({ page }) => {
     await open(page, `/search?q=lodash&package=${LODASH.id}`);
-    await expect(byId(page, 'dependent-row')).toHaveCount(2);
+    await expect(byId(page, 'dependents-table').locator('tbody tr')).toHaveCount(2);
     const result = await new AxeBuilder({ page })
       .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
       .analyze();

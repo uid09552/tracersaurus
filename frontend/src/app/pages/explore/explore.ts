@@ -3,6 +3,7 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
 import { ApiError } from '../../api/api';
 import { ErrorState } from '../../states/error-state';
+import { DataTable, TableColumn } from '../../shared/data-table';
 import { FlowGraph } from './flow-graph';
 import {
   DEPENDENCIES_API,
@@ -40,7 +41,7 @@ const KIND_LABEL: Record<NodeKind, string> = {
   selector: 'app-explore',
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   providers: [provideScheduleApi(), provideDependenciesApi()],
-  imports: [FlowGraph, ErrorState],
+  imports: [DataTable, FlowGraph, ErrorState],
   template: `
     <div class="bar">
       <div class="ranges" role="group" aria-label="Time range">
@@ -136,31 +137,13 @@ const KIND_LABEL: Record<NodeKind, string> = {
         </div>
         <details>
           <summary data-testid="explore-as-table">Show as table</summary>
-          <table class="table">
-            <caption class="visually-hidden">
-              Nodes of the graph and what they connect to
-            </caption>
-            <thead>
-              <tr>
-                <th scope="col">Name</th>
-                <th scope="col">Type</th>
-                <th scope="col">Connected to</th>
-              </tr>
-            </thead>
-            <tbody>
-              @for (n of graph().nodes; track n.id) {
-                <tr data-testid="explore-row">
-                  <td>
-                    <button type="button" class="name" (click)="selectedId.set(n.id)">
-                      {{ n.label }}
-                    </button>
-                  </td>
-                  <td>{{ kindLabel[n.kind] }}</td>
-                  <td>{{ names(n) }}</td>
-                </tr>
-              }
-            </tbody>
-          </table>
+          <app-data-table
+            testid="explore-table"
+            ariaLabel="Nodes of the graph and what they connect to"
+            [rows]="graph().nodes"
+            [columns]="nodeColumns"
+            (linked)="selectedId.set($event.row.id)"
+          />
         </details>
       }
     } @else {
@@ -309,6 +292,11 @@ export class Explore {
   protected readonly ranges = MONTHS;
   protected readonly kinds = Object.keys(KIND_LABEL) as NodeKind[];
   protected readonly kindLabel = KIND_LABEL;
+  protected readonly nodeColumns: TableColumn<GraphNode>[] = [
+    { id: 'name', header: 'Name', value: (n) => n.label, href: (n) => `#${n.id}` },
+    { id: 'type', header: 'Type', value: (n) => KIND_LABEL[n.kind] },
+    { id: 'connected', header: 'Connected to', value: (n) => this.names(n) },
+  ];
   protected readonly months = computed(() => monthsOf(this.params().get('months')));
   protected readonly data = signal<ExploreData | null>(null);
   protected readonly truncated = signal(false);

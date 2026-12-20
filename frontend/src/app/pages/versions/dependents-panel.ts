@@ -1,11 +1,22 @@
 import { FormCard } from '../../shared/form-card';
+import { DataTable, TableColumn } from '../../shared/data-table';
 import { AutoMore } from '../../shared/auto-more';
-import { CUSTOM_ELEMENTS_SCHEMA, Component, OnInit, inject, input, signal } from '@angular/core';
+import {
+  CUSTOM_ELEMENTS_SCHEMA,
+  Component,
+  OnInit,
+  computed,
+  inject,
+  input,
+  signal,
+} from '@angular/core';
 import { Router } from '@angular/router';
 import { ApiError } from '../../api/api';
 import { DEPENDENTS_API, VersionDependent, provideDependentsApi } from '../../api/dependents-api';
 import { ErrorState } from '../../states/error-state';
 import { stateLabel } from './versions.logic';
+
+type Row = VersionDependent & { id: string };
 
 /**
  * "Used by" (T6.5, REQ-DEP-007): the service versions that depend on this one,
@@ -16,7 +27,7 @@ import { stateLabel } from './versions.logic';
   selector: 'app-dependents-panel',
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   providers: [provideDependentsApi()],
-  imports: [AutoMore, ErrorState, FormCard],
+  imports: [DataTable, AutoMore, ErrorState, FormCard],
   template: `
     <app-form-card
       heading="Used by"
@@ -47,43 +58,13 @@ import { stateLabel } from './versions.logic';
             The list is incomplete: the search stopped at its limits.
           </p>
         }
-        <table class="table" data-testid="dependents-table">
-          <caption class="visually-hidden">
-            Service versions that depend on this version
-          </caption>
-          <thead>
-            <tr>
-              <th scope="col">Service</th>
-              <th scope="col">Project</th>
-              <th scope="col">Version</th>
-              <th scope="col">Via</th>
-              <th scope="col">Stages</th>
-            </tr>
-          </thead>
-          <tbody>
-            @for (d of items(); track d.serviceVersion.serviceVersionId) {
-              <tr data-testid="dependents-row">
-                <td>{{ d.serviceVersion.serviceName }}</td>
-                <td>{{ d.projectName }}</td>
-                <td>
-                  <a
-                    data-testid="dependents-version"
-                    [href]="
-                      '/projects/' +
-                      d.serviceVersion.projectId +
-                      '/versions/' +
-                      d.serviceVersion.serviceVersionId
-                    "
-                    (click)="goto($event, d)"
-                    >{{ d.serviceVersion.version }}</a
-                  >
-                </td>
-                <td>{{ d.direct ? 'Direct' : (d.path ?? []).join(' → ') }}</td>
-                <td>{{ stages(d) }}</td>
-              </tr>
-            }
-          </tbody>
-        </table>
+        <app-data-table
+          testid="dependents-table"
+          ariaLabel="Service versions that depend on this version"
+          [rows]="rows()"
+          [columns]="columns"
+          (linked)="goto($event.row)"
+        />
         @if (next()) {
           <ix-button
             variant="secondary"
@@ -115,6 +96,31 @@ export class DependentsPanel implements OnInit {
   private readonly router = inject(Router);
 
   protected readonly items = signal<VersionDependent[]>([]);
+  protected readonly rows = computed<Row[]>(() =>
+    this.items().map((d) => ({ ...d, id: d.serviceVersion.serviceVersionId })),
+  );
+  protected readonly columns: TableColumn<Row>[] = [
+    { id: 'service', header: 'Service', value: (d) => d.serviceVersion.serviceName },
+    { id: 'project', header: 'Project', value: (d) => d.projectName },
+    {
+      id: 'version',
+      header: 'Version',
+      testid: 'dependents-version',
+      value: (d) => d.serviceVersion.version,
+      href: (d) =>
+        `/projects/${d.serviceVersion.projectId}/versions/${d.serviceVersion.serviceVersionId}`,
+    },
+    {
+      id: 'via',
+      header: 'Via',
+      value: (d) => (d.direct ? 'Direct' : (d.path ?? []).join(' → ')),
+    },
+    {
+      id: 'stages',
+      header: 'Stages',
+      value: (d) => d.stages.map((s) => `${s.stageName}: ${stateLabel(s.state)}`).join(', '),
+    },
+  ];
   protected readonly next = signal<string | undefined>(undefined);
   protected readonly truncated = signal(false);
   protected readonly archivedHidden = signal(0);
@@ -126,12 +132,7 @@ export class DependentsPanel implements OnInit {
     await this.load();
   }
 
-  protected stages(d: VersionDependent): string {
-    return d.stages.map((s) => `${s.stageName}: ${stateLabel(s.state)}`).join(', ');
-  }
-
-  protected goto(event: Event, d: VersionDependent): void {
-    event.preventDefault();
+  protected goto(d: VersionDependent): void {
     const v = d.serviceVersion;
     void this.router.navigate(['/projects', v.projectId, 'versions', v.serviceVersionId]);
   }

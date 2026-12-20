@@ -314,8 +314,12 @@ test.describe('version detail', () => {
 test.describe('staging board', () => {
   test('shows the newest released version per service and stage', async ({ page }) => {
     await open(page, user, `/projects/${PROJECT}/staging`);
-    await expect(byId(page, 'board-stage')).toHaveText(['dev', 'qa', 'prod']);
-    const cells = byId(page, 'board-cell');
+    await expect(
+      byId(page, 'board-table')
+        .locator('th')
+        .filter({ hasText: /^(dev|qa|prod)$/ }),
+    ).toContainText(['dev', 'qa', 'prod']);
+    const cells = byId(page, 'board-table').locator('tbody tr td:not(:first-child)');
     await expect(cells.nth(0)).toContainText('2.4.0');
     await expect(cells.nth(1)).toContainText('2.3.0');
     await expect(cells.nth(1)).toContainText('Next: 2.4.0 on 15-01-2027');

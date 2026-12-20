@@ -73,11 +73,12 @@ function definitions<R extends { id: string }>(
       const note = c.note?.(row);
       const sub = c.sub?.(row);
       const badges = c.badges?.(row) ?? [];
-      const body = c.href
+      const href = c.href?.(row);
+      const body = href
         ? h(
             Link,
             {
-              href: c.href(row),
+              href,
               onFollow: (e) => {
                 e.preventDefault();
                 p.onLink(row, c.id);
