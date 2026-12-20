@@ -196,9 +196,9 @@ export class VersionList implements OnInit {
     },
   ];
   protected readonly actions: TableAction<VersionInfo>[] = [
-    { id: 'edit-version', label: 'Edit' },
-    { id: 'restore-version', label: 'Restore', visible: (v) => v.archived },
-    { id: 'delete-version', label: 'Delete', visible: (v) => !v.archived },
+    { id: 'edit-version', label: 'Edit', icon: 'edit' },
+    { id: 'restore-version', label: 'Restore', icon: 'undo', visible: (v) => v.archived },
+    { id: 'delete-version', label: 'Delete', icon: 'remove', visible: (v) => !v.archived },
   ];
 
   protected act(v: VersionInfo, action: string): void {

@@ -122,7 +122,7 @@ function definitions<R extends { id: string }>(
             .map((a) =>
               h(
                 'span',
-                { key: a.id, 'data-testid': a.id },
+                { key: a.id, 'data-testid': a.id, title: a.icon ? a.label : undefined },
                 h(Button, {
                   onClick: () => p.onAction(row, a.id),
                   ariaLabel: a.name

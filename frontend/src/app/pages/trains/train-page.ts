@@ -355,7 +355,12 @@ export class TrainPage implements OnInit {
     },
   ];
   protected readonly memberActions: TableAction<MemberInfo>[] = [
-    { id: 'remove-member', label: 'Remove', name: (m) => `Remove ${m.serviceName} ${m.version}` },
+    {
+      id: 'remove-member',
+      label: 'Remove',
+      icon: 'remove',
+      name: (m) => `Remove ${m.serviceName} ${m.version}`,
+    },
   ];
   protected readonly milestoneColumns: TableColumn<MilestoneInfo>[] = [
     { id: 'name', header: 'Name', testid: 'milestone-name', value: (m) => m.name },
@@ -378,11 +383,17 @@ export class TrainPage implements OnInit {
     {
       id: 'reach-milestone',
       label: 'Mark reached',
+      icon: 'status-positive',
       visible: (m) => m.state === 'open',
       name: (m) => `Mark reached: ${m.name}`,
     },
-    { id: 'edit-milestone', label: 'Edit', name: (m) => `Edit ${m.name}` },
-    { id: 'delete-milestone', label: 'Delete', name: (m) => `Delete ${m.name}` },
+    { id: 'edit-milestone', label: 'Edit', icon: 'edit', name: (m) => `Edit ${m.name}` },
+    {
+      id: 'delete-milestone',
+      label: 'Delete',
+      icon: 'remove',
+      name: (m) => `Delete ${m.name}`,
+    },
   ];
 
   protected openVersion(id: string): void {
