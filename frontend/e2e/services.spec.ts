@@ -3,6 +3,13 @@ import { expect, test, type Page } from '@playwright/test';
 import { mockBackend } from './mock-backend';
 
 const byId = (page: Page, id: string) => page.locator(`[data-testid="${id}"]`);
+const svcRows = (page: Page) => byId(page, 'services-table').locator('tbody tr');
+// The table keeps a second header that sticks to the top: that is the one a reader clicks.
+const header = (page: Page, name: string) =>
+  byId(page, 'services-table')
+    .locator('th')
+    .filter({ hasText: new RegExp(`^${name}$`) })
+    .first();
 const names = (page: Page) => byId(page, 'service-name').allTextContents();
 
 const SHOP = '00000000-0000-4000-8000-000000000001';
@@ -75,9 +82,9 @@ test.describe('services table', () => {
     page,
   }) => {
     await open(page, '/services');
-    await expect(byId(page, 'service-row')).toHaveCount(3);
+    await expect(svcRows(page)).toHaveCount(3);
     expect(await names(page)).toEqual(['cart', 'orders', 'payments']);
-    const payments = byId(page, 'service-row').filter({ hasText: 'payments' });
+    const payments = svcRows(page).filter({ hasText: 'payments' });
     await expect(payments).toContainText('shop');
     await expect(payments).toContainText('2.10.0');
     await expect(payments).toContainText('pkg:generic/acme/payments');
@@ -87,11 +94,11 @@ test.describe('services table', () => {
 
   test('the service name opens the service, the project name the project', async ({ page }) => {
     await open(page, '/services');
-    const payments = byId(page, 'service-row').filter({ hasText: 'payments' });
-    expect(await payments.locator('[data-testid="service-name"]').getAttribute('href')).toBe(
+    const payments = svcRows(page).filter({ hasText: 'payments' });
+    expect(await payments.locator('[data-testid="service-name"] a').getAttribute('href')).toBe(
       `/projects/${SHOP}/services/00000000-0000-4000-8000-00000000` + '0a01',
     );
-    expect(await payments.locator('[data-testid="project-link"]').getAttribute('href')).toBe(
+    expect(await payments.locator('[data-testid="project-link"] a').getAttribute('href')).toBe(
       `/projects/${SHOP}`,
     );
   });
@@ -100,13 +107,12 @@ test.describe('services table', () => {
     page,
   }) => {
     await open(page, '/services');
-    await byId(page, 'sort-name').click();
-    expect(await names(page)).toEqual(['payments', 'orders', 'cart']);
+    await header(page, 'Service').click();
+    await expect.poll(() => names(page)).toEqual(['payments', 'orders', 'cart']);
     await expect(page).toHaveURL(/sort=-name/);
-    await byId(page, 'sort-latestVersion').click();
-    await expect(page.locator('th[aria-sort="ascending"]')).toContainText('Latest version');
-    expect(await names(page)).toEqual(['cart', 'orders', 'payments']);
-    await expect(page.locator('th[aria-sort="ascending"]')).toContainText('Latest version');
+    await header(page, 'Latest version').click();
+    await expect(header(page, 'Latest version')).toHaveAttribute('aria-sort', 'ascending');
+    await expect.poll(() => names(page)).toEqual(['cart', 'orders', 'payments']);
   });
 
   test('a text filter, the project filter and the archived switch narrow the rows', async ({
@@ -114,20 +120,18 @@ test.describe('services table', () => {
   }) => {
     await open(page, '/services');
     await byId(page, 'filter-q').locator('input').fill('checkout');
-    await expect(byId(page, 'service-row')).toHaveCount(1);
+    await expect(svcRows(page)).toHaveCount(1);
     await expect(page).toHaveURL(/q=checkout/);
     await expect(byId(page, 'row-count')).toHaveText('1 of 3 services');
     await byId(page, 'filter-q').locator('input').fill('');
     await byId(page, 'filter-archived').locator('input').check();
-    await expect(byId(page, 'service-row')).toHaveCount(4);
-    await expect(byId(page, 'service-row').filter({ hasText: 'old-billing' })).toContainText(
-      'archived',
-    );
+    await expect(svcRows(page)).toHaveCount(4);
+    await expect(svcRows(page).filter({ hasText: 'old-billing' })).toContainText('archived');
   });
 
   test('filters from the URL are applied on load', async ({ page }) => {
     await open(page, `/services?project=${WEB}&sort=-name`);
-    await expect(byId(page, 'service-row')).toHaveCount(1);
+    await expect(svcRows(page)).toHaveCount(1);
     expect(await names(page)).toEqual(['cart']);
   });
 
@@ -141,7 +145,7 @@ test.describe('services table', () => {
 
   test('has no accessibility violations', async ({ page }) => {
     await open(page, '/services');
-    await expect(byId(page, 'service-row')).toHaveCount(3);
+    await expect(svcRows(page)).toHaveCount(3);
     const result = await new AxeBuilder({ page })
       .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
       .analyze();
@@ -177,13 +181,13 @@ test.describe('services table', () => {
     expect(cursors).toEqual([null, '200', '400', '600', '800', '1000']);
     await expect(byId(page, 'cut')).toHaveCount(0);
     // only the first 100 rows are in the DOM, the rest follows on scroll
-    await expect(byId(page, 'service-row')).toHaveCount(100);
+    await expect(svcRows(page)).toHaveCount(100);
     // scrolling to the end of the table loads the next rows by itself
     await expect(async () => {
       await byId(page, 'more')
         .scrollIntoViewIfNeeded({ timeout: 500 })
         .catch(() => undefined);
-      await expect(byId(page, 'service-row')).toHaveCount(1200, { timeout: 500 });
+      await expect(svcRows(page)).toHaveCount(1200, { timeout: 500 });
     }).toPass({ timeout: 20000 });
     await expect(byId(page, 'more')).toHaveCount(0);
   });

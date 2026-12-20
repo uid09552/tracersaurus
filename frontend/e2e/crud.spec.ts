@@ -28,6 +28,8 @@ async function axe(page: Page) {
   return result.violations.map((v) => `${v.id}: ${v.help} (${v.nodes.length})`);
 }
 
+const svcRows = (page: Page) => byId(page, 'services-table').locator('tbody tr');
+
 test.describe('stages (REQ-STAGE-008)', () => {
   const names = (page: Page) =>
     page.locator('[data-testid="stage-row"] [data-testid="stage-name"]');
@@ -107,7 +109,7 @@ test.describe('services (REQ-SVC-007)', () => {
     await input(page, 'new-service-name').fill('invoices');
     await byId(page, 'save-new-service').click();
     await closed(page, 'new-service-dialog');
-    await expect(byId(page, 'service-row').filter({ hasText: 'invoices' })).toHaveCount(1);
+    await expect(svcRows(page).filter({ hasText: 'invoices' })).toHaveCount(1);
     expect(s.services.map((x) => x.name)).toContain('invoices');
   });
 
@@ -123,22 +125,24 @@ test.describe('services (REQ-SVC-007)', () => {
   test('services page: delete a row, and undo it', async ({ page }) => {
     const s = await withService(page, user);
     await page.goto('/services');
-    await byId(page, 'service-row').locator('[data-testid="delete-service"]').click();
+    await svcRows(page)
+      .getByRole('button', { name: /^Delete/ })
+      .click();
     await byId(page, 'confirm-ok').click();
     await expect.poll(() => s.services[0].archived).toBe(true);
-    await expect(byId(page, 'service-row')).toHaveCount(0);
+    await expect(svcRows(page)).toHaveCount(0);
     await closed(page, 'confirm-dialog');
     await byId(page, 'undo-delete').click();
     await expect.poll(() => s.services[0].archived).toBe(false);
-    await expect(byId(page, 'service-row')).toHaveCount(1);
+    await expect(svcRows(page)).toHaveCount(1);
   });
 
   test('a viewer gets none of it', async ({ page }) => {
     await withService(page, viewer);
     await page.goto('/services');
-    await expect(byId(page, 'service-row')).toHaveCount(1);
-    for (const id of ['new-service', 'delete-service', 'edit-service'])
-      await expect(byId(page, id)).toHaveCount(0);
+    await expect(svcRows(page)).toHaveCount(1);
+    await expect(byId(page, 'new-service')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /^(Delete|Edit) / })).toHaveCount(0);
   });
 });
 

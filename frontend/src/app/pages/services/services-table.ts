@@ -11,6 +11,7 @@ import {
 } from '@angular/core';
 import { SessionService } from '../../auth/session.service';
 import { AutoMore } from '../../shared/auto-more';
+import { DataTable, TableAction, TableColumn } from '../../shared/data-table';
 import { ConfirmDialog } from '../../shared/confirm-dialog';
 import { ActivatedRoute, Router } from '@angular/router';
 import { ApiError } from '../../api/api';
@@ -20,7 +21,6 @@ import {
   Column,
   Filters,
   ServiceRow,
-  ariaSort,
   nextSort,
   queryFor,
   readQuery,
@@ -41,7 +41,7 @@ const RENDER_STEP = 100;
   selector: 'app-services-table',
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   providers: [provideServicesTableApi()],
-  imports: [AutoMore, ConfirmDialog, ErrorState],
+  imports: [AutoMore, ConfirmDialog, DataTable, ErrorState],
   template: `
     <div class="title-row">
       <h1 class="ix-text-h1" data-testid="page-title">Services</h1>
@@ -115,97 +115,35 @@ const RENDER_STEP = 100;
           Not every project or service was read. Narrow the filter by project.
         </p>
       }
-      <div class="table-scroll" tabindex="0" role="region" aria-label="Services table">
-        <table class="table" data-testid="services-table">
-          <caption class="visually-hidden">
-            Services of all projects
-          </caption>
-          <thead>
-            <tr>
-              @for (c of columns; track c.key) {
-                <th scope="col" [attr.aria-sort]="sortOf(c.key)">
-                  <button
-                    type="button"
-                    class="sort"
-                    [attr.data-testid]="'sort-' + c.key"
-                    (click)="sortBy(c.key)"
-                  >
-                    {{ c.label }} {{ arrow(c.key) }}
-                  </button>
-                </th>
-              }
-              <th scope="col">Tags</th>
-              <th scope="col">Description</th>
-              @if (session.canWrite()) {
-                <th scope="col">Actions</th>
-              }
-            </tr>
-          </thead>
-          <tbody>
-            @for (r of shownRows(); track r.id) {
-              <tr data-testid="service-row" [class.archived]="r.archived">
-                <td>
-                  <a
-                    data-testid="service-name"
-                    [href]="'/projects/' + r.projectId + '/services/' + r.id"
-                    (click)="go($event, ['/projects', r.projectId, 'services', r.id])"
-                    >{{ r.name }}</a
-                  >
-                  @if (r.archived) {
-                    <span class="flag">archived</span>
-                  }
-                </td>
-                <td>
-                  <a
-                    data-testid="project-link"
-                    [href]="'/projects/' + r.projectId"
-                    (click)="go($event, ['/projects', r.projectId])"
-                    >{{ r.projectName }}</a
-                  >
-                </td>
-                <td>{{ r.latestVersion }}</td>
-                <td class="mono">{{ r.purl }}</td>
-                <td>{{ formatDate(r.createdAt) }}</td>
-                <td>{{ r.tags }}</td>
-                <td>{{ r.description }}</td>
-                @if (session.canWrite()) {
-                  <td class="row-actions">
-                    <ix-button
-                      variant="secondary"
-                      outline
-                      data-testid="edit-service"
-                      (click)="edit(r)"
-                      >Edit</ix-button
-                    >
-                    @if (!r.archived) {
-                      <ix-button
-                        variant="secondary"
-                        outline
-                        data-testid="delete-service"
-                        (click)="remove(r)"
-                        >Delete</ix-button
-                      >
-                    }
-                  </td>
-                }
-              </tr>
-            }
-          </tbody>
-        </table>
-        <!-- Inside the scroll box: the next rows load when the user reaches the end of the table,
-             not whenever the page has room below it. -->
-        @if (rows().length > shown()) {
-          <div class="more-row">
-            <ix-button
-              variant="secondary"
-              data-testid="more"
-              [appAutoMore]="'' + shown()"
-              (click)="showMore()"
-              >Show more</ix-button
-            >
-          </div>
-        }
-      </div>
+      <app-data-table
+        testid="services-table"
+        ariaLabel="Services of all projects"
+        empty="No services"
+        [rows]="shownRows()"
+        [columns]="columns"
+        [actions]="session.canWrite() ? actions : []"
+        [sortColumn]="sortColumn()"
+        [sortDescending]="sortDescending()"
+        (sorted)="sortBy(asColumn($event))"
+        (linked)="follow($event.row, $event.column)"
+        (acted)="act($event.row, $event.action)"
+      >
+        <!-- At the end of the table: the next rows load when the reader reaches it, not
+             whenever the page has room below it. -->
+        <div data-table-footer>
+          @if (rows().length > shown()) {
+            <div class="more-row">
+              <ix-button
+                variant="secondary"
+                data-testid="more"
+                [appAutoMore]="'' + shown()"
+                (click)="showMore()"
+                >Show more</ix-button
+              >
+            </div>
+          }
+        </div>
+      </app-data-table>
     }
 
     <ix-modal size="720" #dialog data-testid="new-service-dialog">
@@ -256,10 +194,6 @@ const RENDER_STEP = 100;
       justify-content: space-between;
       gap: var(--theme-space-3, 0.75rem);
     }
-    .row-actions {
-      display: flex;
-      gap: var(--theme-space-2, 0.5rem);
-    }
     .deleted {
       display: flex;
       align-items: center;
@@ -282,22 +216,9 @@ const RENDER_STEP = 100;
       gap: var(--theme-space-3, 0.75rem);
       margin-block: var(--theme-space-4, 1rem);
     }
-    tr.archived td {
-      color: var(--si-sys-color-text-weak);
-    }
-    .mono {
-      font-family: var(--theme-font-family-mono, monospace);
-    }
     .flag,
     .soft {
       color: var(--si-sys-color-text-weak);
-    }
-    .visually-hidden {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      overflow: hidden;
-      clip-path: inset(50%);
     }
   `,
 })
@@ -320,12 +241,38 @@ export class ServicesTable implements OnInit {
   protected newName = '';
   protected newDescription = '';
 
-  protected readonly columns: { key: Column; label: string }[] = [
-    { key: 'name', label: 'Service' },
-    { key: 'project', label: 'Project' },
-    { key: 'latestVersion', label: 'Latest version' },
-    { key: 'purl', label: 'Purl' },
-    { key: 'createdAt', label: 'Created' },
+  protected readonly columns: TableColumn<ServiceRow>[] = [
+    {
+      id: 'name',
+      header: 'Service',
+      sortable: true,
+      testid: 'service-name',
+      value: (r) => r.name,
+      href: (r) => `/projects/${r.projectId}/services/${r.id}`,
+      note: (r) => (r.archived ? 'archived' : ''),
+    },
+    {
+      id: 'project',
+      header: 'Project',
+      sortable: true,
+      testid: 'project-link',
+      value: (r) => r.projectName,
+      href: (r) => `/projects/${r.projectId}`,
+    },
+    {
+      id: 'latestVersion',
+      header: 'Latest version',
+      sortable: true,
+      value: (r) => r.latestVersion,
+    },
+    { id: 'purl', header: 'Purl', sortable: true, mono: true, value: (r) => r.purl },
+    { id: 'createdAt', header: 'Created', sortable: true, value: (r) => formatDate(r.createdAt) },
+    { id: 'tags', header: 'Tags', value: (r) => r.tags },
+    { id: 'description', header: 'Description', value: (r) => r.description },
+  ];
+  protected readonly actions: TableAction<ServiceRow>[] = [
+    { id: 'edit', label: 'Edit' },
+    { id: 'delete', label: 'Delete', visible: (r) => !r.archived },
   ];
   protected readonly filters = signal<Filters>(readQuery(new URLSearchParams()));
   protected readonly all = signal<ServiceRow[]>([]);
@@ -439,17 +386,28 @@ export class ServicesTable implements OnInit {
     }
   }
 
-  protected sortOf(column: Column): string {
-    return ariaSort(this.filters().sort, column);
-  }
+  protected readonly sortColumn = computed(() => this.filters().sort.replace(/^-/, ''));
+  protected readonly sortDescending = computed(() => this.filters().sort.startsWith('-'));
 
-  protected arrow(column: Column): string {
-    const state = this.sortOf(column);
-    return state === 'ascending' ? '▲' : state === 'descending' ? '▼' : '';
+  protected asColumn(id: string): Column {
+    return (this.columns.find((c) => c.id === id)?.id ?? 'name') as Column;
   }
 
   protected sortBy(column: Column): void {
     void this.apply({ ...this.filters(), sort: nextSort(this.filters().sort, column) });
+  }
+
+  protected follow(row: ServiceRow, column: string): void {
+    void this.router.navigate(
+      column === 'project'
+        ? ['/projects', row.projectId]
+        : ['/projects', row.projectId, 'services', row.id],
+    );
+  }
+
+  protected act(row: ServiceRow, action: string): void {
+    if (action === 'edit') this.edit(row);
+    else void this.remove(row);
   }
 
   protected search(text: string): void {
@@ -461,11 +419,6 @@ export class ServicesTable implements OnInit {
     const v = Array.isArray(value) ? value[0] : value;
     const project = v === 'all' ? '' : v;
     if (project !== this.filters().project) void this.apply({ ...this.filters(), project });
-  }
-
-  protected go(event: Event, commands: string[]): void {
-    event.preventDefault();
-    void this.router.navigate(commands);
   }
 
   protected async apply(filters: Filters): Promise<void> {

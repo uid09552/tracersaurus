@@ -26,7 +26,7 @@ export class AutoMore implements AfterViewInit, OnChanges, OnDestroy {
     if (typeof IntersectionObserver === 'undefined') return;
     this.observer = new IntersectionObserver(
       (entries) => {
-        if (entries.some((e) => e.isIntersecting)) this.fire();
+        if (entries.some((e) => e.isIntersecting)) this.confirm();
       },
       { rootMargin: '300px' },
     );
@@ -42,6 +42,17 @@ export class AutoMore implements AfterViewInit, OnChanges, OnDestroy {
 
   ngOnDestroy(): void {
     this.observer?.disconnect();
+  }
+
+  /**
+   * The rows above the button can still be on their way (a table that renders on its own),
+   * so look again after the layout settled before loading anything.
+   */
+  private confirm(): void {
+    setTimeout(() => {
+      const top = this.element.getBoundingClientRect().top;
+      if (top < window.innerHeight + 300) this.fire();
+    }, 150);
   }
 
   private fire(): void {
