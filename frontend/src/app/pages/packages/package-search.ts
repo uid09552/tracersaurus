@@ -9,7 +9,7 @@ import {
 } from '../../api/packages-api';
 import { SessionService } from '../../auth/session.service';
 import { ErrorState } from '../../states/error-state';
-import { checkTag } from '../settings/settings.logic';
+import { AttributeEditorPanel, AttributesEdit } from '../../shared/attribute-editor';
 import { stateLabel } from '../versions/versions.logic';
 import { FormCard } from '../../shared/form-card';
 import { toSignal } from '@angular/core/rxjs-interop';
@@ -25,7 +25,7 @@ import { Icon } from '../dashboard/icon';
   selector: 'app-package-search',
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   providers: [providePackagesApi()],
-  imports: [ErrorState, Explore, FormCard, Icon],
+  imports: [ErrorState, Explore, FormCard, Icon, AttributeEditorPanel],
   template: `
     <h1 class="ix-text-h1" data-testid="page-title">Search</h1>
     <nav class="tabs" aria-label="Search views">
@@ -127,41 +127,11 @@ import { Icon } from '../dashboard/icon';
               icon="tag"
               data-testid="tag-editor"
             >
-              <ul class="list">
-                @for (t of draftEntries(); track t[0]) {
-                  <li class="row" data-testid="tag-row">
-                    <span
-                      ><strong>{{ t[0] }}</strong> = {{ t[1] }}</span
-                    >
-                    <ix-button
-                      variant="secondary"
-                      data-testid="remove-tag"
-                      (click)="removeTag(t[0])"
-                      >Remove</ix-button
-                    >
-                  </li>
-                }
-              </ul>
-              <div class="filters">
-                <ix-input
-                  data-testid="tag-key-input"
-                  label="Key"
-                  placeholder="license-file"
-                  [value]="tagKey"
-                  (valueChange)="tagKey = $event.detail"
-                ></ix-input>
-                <ix-input
-                  data-testid="tag-value-input"
-                  label="Value"
-                  [value]="tagValue"
-                  (valueChange)="tagValue = $event.detail"
-                ></ix-input>
-                <ix-button data-testid="add-tag" (click)="addTag()">Add tag</ix-button>
-              </div>
-              @if (tagMessage()) {
-                <p role="alert" data-testid="error-tag">{{ tagMessage() }}</p>
-              }
-              <ix-button data-testid="save-tags" [disabled]="!tagsChanged()" (click)="saveTags()"
+              <app-attribute-editor [value]="draft()" (edited)="editTags($event)" />
+              <ix-button
+                data-testid="save-tags"
+                [disabled]="!tagsChanged() || !tagsValid()"
+                (click)="saveTags()"
                 >Save tags</ix-button
               >
               @if (saveMessage()) {
@@ -325,10 +295,8 @@ export class PackageSearch implements OnInit {
       queryParams: id === 'explore' ? { tab: 'explore' } : {},
     });
   }
-  protected tagKey = '';
-  protected tagValue = '';
+  protected readonly tagsValid = signal(true);
   protected readonly draft = signal<Record<string, string>>({});
-  protected readonly tagMessage = signal('');
   protected readonly saveMessage = signal('');
 
   protected readonly q = signal('');
@@ -449,12 +417,7 @@ export class PackageSearch implements OnInit {
     this.selected.set(p);
     this.etag = etag;
     this.draft.set({ ...(p.tags ?? {}) });
-    this.tagMessage.set('');
     this.saveMessage.set('');
-  }
-
-  protected draftEntries(): [string, string][] {
-    return Object.entries(this.draft()).sort(([a], [b]) => a.localeCompare(b));
   }
 
   protected tagsChanged(): boolean {
@@ -464,18 +427,9 @@ export class PackageSearch implements OnInit {
     return keys.length !== Object.keys(saved).length || keys.some((k) => saved[k] !== now[k]);
   }
 
-  protected addTag(): void {
-    const key = this.tagKey.trim();
-    const message = checkTag(key, this.tagValue, this.draft());
-    this.tagMessage.set(message ?? '');
-    if (message) return;
-    this.draft.update((t) => ({ ...t, [key]: this.tagValue }));
-    this.tagKey = '';
-    this.tagValue = '';
-  }
-
-  protected removeTag(key: string): void {
-    this.draft.update((t) => Object.fromEntries(Object.entries(t).filter(([k]) => k !== key)));
+  protected editTags(edit: AttributesEdit): void {
+    this.draft.set(edit.value);
+    this.tagsValid.set(edit.valid);
   }
 
   protected async saveTags(): Promise<void> {

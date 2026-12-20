@@ -23,7 +23,7 @@ import {
 import { SessionService } from '../../auth/session.service';
 import { ErrorState } from '../../states/error-state';
 import { fieldErrors } from '../projects/projects.logic';
-import { checkTag } from '../settings/settings.logic';
+import { AttributeEditorPanel, AttributesEdit } from '../../shared/attribute-editor';
 import { MarkdownView } from './markdown-view';
 import { DependentsPanel } from './dependents-panel';
 import { SbomPanel } from './sbom-panel';
@@ -68,6 +68,7 @@ function cameFrom(router: Router): { url: string; label: string } | null {
     ComponentsPanel,
     Icon,
     BoardPanel,
+    AttributeEditorPanel,
     DependentsPanel,
     ErrorState,
     MarkdownView,
@@ -206,75 +207,29 @@ function cameFrom(router: Router): { url: string; label: string } | null {
           </div>
         </div>
 
-        <div data-board-actions="tags">
-          @if (session.canWrite()) {
-            <ix-button
-              variant="secondary"
-              data-testid="show-tag-form"
-              [attr.aria-expanded]="addingTag()"
-              (click)="toggleTagForm()"
-            >
-              @if (addingTag()) {
-                Close
-              } @else {
-                <app-icon class="btn-icon" name="plus" />Add tag
-              }
-            </ix-button>
-          }
-        </div>
         <div data-board-item="tags" id="section-tags">
           <div class="card-body">
-            <p class="soft">
-              {{ tagEntries().length }} {{ tagEntries().length === 1 ? 'tag' : 'tags' }}
-            </p>
-            <ul class="tags" data-testid="tag-list">
-              @for (t of tagEntries(); track t[0]) {
-                <li data-testid="tag-row">
-                  <span class="tag"
-                    ><strong data-testid="tag-key-text">{{ t[0] }}</strong> =
-                    <span data-testid="tag-value-text">{{ t[1] }}</span></span
-                  >
-                  @if (session.canWrite()) {
-                    <ix-button
-                      variant="secondary"
-                      data-testid="edit-tag"
-                      (click)="editTag(t[0], t[1])"
-                      >Edit</ix-button
+            @if (!session.canWrite()) {
+              <p class="soft">
+                {{ tagEntries().length }} {{ tagEntries().length === 1 ? 'tag' : 'tags' }}
+              </p>
+              <ul class="tags" data-testid="tag-list">
+                @for (t of tagEntries(); track t[0]) {
+                  <li data-testid="tag-row">
+                    <span class="tag"
+                      ><strong data-testid="tag-key-text">{{ t[0] }}</strong> =
+                      <span data-testid="tag-value-text">{{ t[1] }}</span></span
                     >
-                    <ix-button
-                      variant="secondary"
-                      data-testid="remove-tag"
-                      (click)="removeTag(t[0])"
-                      >Remove</ix-button
-                    >
-                  }
-                </li>
-              }
-            </ul>
+                  </li>
+                }
+              </ul>
+            }
             @if (session.canWrite()) {
-              @if (addingTag()) {
-                <div class="toolbar">
-                  <ix-input
-                    data-testid="tag-key-input"
-                    label="Key"
-                    [value]="tagKey"
-                    (valueChange)="tagKey = $event.detail"
-                  ></ix-input>
-                  <ix-input
-                    data-testid="tag-value-input"
-                    label="Value"
-                    [value]="tagValue"
-                    (valueChange)="tagValue = $event.detail"
-                  ></ix-input>
-                  <ix-button data-testid="add-tag" (click)="addTag()">{{
-                    editedTag ? 'Apply' : 'Add'
-                  }}</ix-button>
-                </div>
-              }
-              @if (messages()['tag']; as message) {
-                <p role="alert" data-testid="error-tag">{{ message }}</p>
-              }
-              <ix-button data-testid="save-tags" [disabled]="!tagsChanged()" (click)="saveTags()"
+              <app-attribute-editor [value]="tags()" (edited)="editTags($event)" />
+              <ix-button
+                data-testid="save-tags"
+                [disabled]="!tagsChanged() || !tagsValid()"
+                (click)="saveTags()"
                 ><app-icon class="btn-icon" name="save" />Save tags</ix-button
               >
               @if (messages()['tags']; as message) {
@@ -691,8 +646,7 @@ export class VersionDetail implements OnInit {
   protected readonly draftNotes = signal('');
 
   protected notes = '';
-  protected tagKey = '';
-  protected tagValue = '';
+  protected readonly tagsValid = signal(true);
   protected draftStage = '';
   protected kind: EventKind = 'released';
   protected plannedDate = '';
@@ -708,7 +662,6 @@ export class VersionDetail implements OnInit {
     ),
   );
 
-  protected readonly addingTag = signal(false);
   protected readonly boardEntries: readonly BoardEntry[] = [
     { id: 'notes', title: 'Release notes', columnSpan: 2, rowSpan: 3 },
     { id: 'tags', title: 'Tags', columnSpan: 2, rowSpan: 3 },
@@ -906,40 +859,9 @@ export class VersionDetail implements OnInit {
     return keys.length !== Object.keys(saved).length || keys.some((k) => saved[k] !== now[k]);
   }
 
-  /** The key of the tag that is being edited; empty while a new tag is added. */
-  protected editedTag = '';
-
-  protected toggleTagForm(): void {
-    this.editedTag = '';
-    this.tagKey = '';
-    this.tagValue = '';
-    this.addingTag.set(!this.addingTag());
-  }
-
-  protected editTag(key: string, value: string): void {
-    this.editedTag = key;
-    this.tagKey = key;
-    this.tagValue = value;
-    this.messages.update((m) => ({ ...m, tag: '' }));
-    this.addingTag.set(true);
-  }
-
-  protected addTag(): void {
-    const key = this.tagKey.trim();
-    const others = Object.fromEntries(
-      Object.entries(this.tags()).filter(([k]) => k !== this.editedTag),
-    );
-    const message = checkTag(key, this.tagValue, others);
-    this.messages.update((m) => ({ ...m, tag: message ?? '' }));
-    if (message) return;
-    this.tags.set({ ...others, [key]: this.tagValue });
-    this.editedTag = '';
-    this.tagKey = '';
-    this.tagValue = '';
-  }
-
-  protected removeTag(key: string): void {
-    this.tags.update((t) => Object.fromEntries(Object.entries(t).filter(([k]) => k !== key)));
+  protected editTags(edit: AttributesEdit): void {
+    this.tags.set(edit.value);
+    this.tagsValid.set(edit.valid);
   }
 
   protected async saveTags(): Promise<void> {

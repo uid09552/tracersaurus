@@ -35,6 +35,15 @@ const stageNames = (page: Page) =>
   page.locator('[data-testid="stage-row"] [data-testid="stage-name"]');
 const user: Scenario = { roles: ['user'], projects: [{ name: 'shop', labels: [] }] };
 
+async function addTagRow(page: Page) {
+  const keys = byId(page, 'tag-key-input').locator('input');
+  const add = page.getByRole('button', { name: 'Add tag' });
+  await expect(add).toBeVisible();
+  const before = await keys.count();
+  await add.click();
+  await expect(keys).toHaveCount(before + 1);
+}
+
 test.describe('project settings: stages', () => {
   test('reorder with the buttons, then by dragging', async ({ page }) => {
     const s = await open(page, user, `/projects/${SHOP}`);
@@ -211,29 +220,26 @@ test.describe('service detail: tags and stage rules', () => {
 
   test('add tags with key suggestions, remove one, and it persists', async ({ page }) => {
     const s = await seeded(page);
-    await input(page, 'tag-key-input').fill('te');
-    await expect(page.locator('[data-testid="key-suggestion"]')).toHaveText(['team']);
-    await page.locator('[data-testid="key-suggestion"]').click();
-    await input(page, 'tag-value-input').fill('checkout');
-    await byId(page, 'add-tag').click();
-    await input(page, 'tag-key-input').fill('Bad Key');
-    await input(page, 'tag-value-input').fill('x');
-    await byId(page, 'add-tag').click();
-    await expect(byId(page, 'error-tag')).toBeVisible();
-    await input(page, 'tag-key-input').fill('tier');
-    await input(page, 'tag-value-input').fill('2');
-    await byId(page, 'add-tag').click();
-    await expect(page.locator('[data-testid="tag-row"]')).toHaveCount(2);
-    await page
-      .locator('[data-testid="tag-row"]')
-      .filter({ hasText: 'tier' })
-      .locator('[data-testid="remove-tag"]')
-      .click();
+    await addTagRow(page);
+    const keys = byId(page, 'tag-key-input').locator('input');
+    await keys.last().fill('te');
+    await expect(page.getByRole('option', { name: 'team' })).toBeVisible();
+    await page.getByRole('option', { name: 'team' }).click();
+    await byId(page, 'tag-value-input').locator('input').last().fill('checkout');
+    await addTagRow(page);
+    await keys.last().fill('Bad Key');
+    await byId(page, 'tag-value-input').locator('input').last().fill('x');
+    await expect(page.getByText('lowercase letters')).toBeVisible();
+    await expect(byId(page, 'save-tags')).toHaveAttribute('disabled', '');
+    await keys.last().fill('tier');
+    await byId(page, 'tag-value-input').locator('input').last().fill('2');
+    await expect(keys).toHaveCount(2);
+    await page.getByRole('button', { name: 'Remove tag tier' }).click();
     await byId(page, 'save-tags').click();
     await expect(byId(page, 'saved-tags')).toBeVisible();
     expect(s.services.find((x) => x.name === 'orders')?.tags).toEqual({ team: 'checkout' });
     await page.reload();
-    await expect(page.locator('[data-testid="tag-row"]')).toHaveCount(1);
+    await expect(byId(page, 'tag-key-input')).toHaveCount(1);
   });
 
   test('set a mandatory stage and keep it after a reload', async ({ page }) => {
@@ -262,7 +268,7 @@ test.describe('service detail: tags and stage rules', () => {
     await mockSettings(page).then((fresh) => fresh.services.push(...s.services));
     await page.goto(`/projects/${SHOP}/services/${id}`);
     await expect(byId(page, 'service-title')).toHaveText('orders');
-    for (const control of ['add-tag', 'save-tags', 'save-rules', 'save-service-details']) {
+    for (const control of ['save-tags', 'save-rules', 'save-service-details']) {
       await expect(byId(page, control)).toHaveCount(0);
     }
   });
