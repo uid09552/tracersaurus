@@ -22,13 +22,16 @@ async function save(page: Page) {
   await expect(byId(page, 'project-dialog')).toBeHidden();
   // The host is hidden before the modal <dialog> inside it has closed, and the
   // page behind an open modal dialog is inert.
-  await page.waitForFunction(() => {
-    const modal = document.querySelector('ix-modal');
-    return !modal?.shadowRoot?.querySelector('dialog')?.open;
-  });
+  await expect(page.locator('[role="dialog"]:visible')).toHaveCount(0);
 }
 
-const rows = (page: Page) => page.locator('[data-testid="project-row"]');
+const rows = (page: Page) => page.locator('[data-testid="project-table"] tbody tr');
+// The table keeps a second header that sticks to the top: that is the one a reader clicks.
+const header = (page: Page, name: string) =>
+  page
+    .locator('[data-testid="project-table"] th')
+    .filter({ hasText: new RegExp(`^${name}$`) })
+    .first();
 
 test.describe('projects', () => {
   test('create, label, search, open', async ({ page }) => {
@@ -59,7 +62,7 @@ test.describe('projects', () => {
     await expect(rows(page)).toHaveCount(1);
     expect(page.url()).toContain('label=web');
 
-    await rows(page).first().locator('[data-testid="open-project"]').click();
+    await rows(page).first().locator('[data-testid="open-project"] button').click();
     await expect(page).toHaveURL(
       'http://localhost:4300/?project=00000000-0000-4000-8000-000000000001',
     );
@@ -116,26 +119,21 @@ test.describe('projects', () => {
     );
   });
 
-  test('REQ-PROJ-008: action tooltip appears on focus and hover', async ({ page }) => {
+  test('REQ-PROJ-008: the icon buttons can be reached with the keyboard', async ({ page }) => {
     await open(page, { roles: ['user'], projects: [{ name: 'shop', labels: [] }] });
     const button = rows(page).first().getByRole('button', { name: 'Open shop dashboard' });
-    const tooltip = page.locator('ix-tooltip').filter({ hasText: 'Open shop dashboard' });
-    const shown = () =>
-      tooltip.evaluate((host) =>
-        host.shadowRoot?.querySelector('dialog')?.matches(':popover-open'),
-      );
     await button.focus();
-    await expect.poll(shown).toBe(true);
-    await button.blur();
-    await expect.poll(shown).toBe(false);
-    await button.hover();
-    await expect.poll(shown).toBe(true);
+    await expect(button).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(
+      rows(page).first().getByRole('button', { name: 'Stages and services for shop' }),
+    ).toBeFocused();
   });
 
   test('the project table scrolls within the page at compact width', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await open(page, { roles: ['user'], projects: [{ name: 'shop', labels: ['a'.repeat(63)] }] });
-    const table = page.getByRole('region', { name: 'Projects table' });
+    const table = page.getByRole('region', { name: 'Projects' });
     await expect(rows(page)).toHaveCount(1);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
       390,
@@ -189,12 +187,12 @@ test.describe('projects', () => {
 
   test('edit renames and archives a project', async ({ page }) => {
     await open(page, { roles: ['user'], projects: [{ name: 'shop', labels: ['web'] }] });
-    await rows(page).first().locator('[data-testid="edit-project"]').click();
+    await rows(page).first().locator('[data-testid="edit-project"] button').click();
     await page.locator('[data-testid="project-name"] input').fill('store');
     await save(page);
     await expect(rows(page).first()).toContainText('store');
-    await rows(page).first().locator('[data-testid="edit-project"]').click();
-    await byId(page, 'project-archived').click();
+    await rows(page).first().locator('[data-testid="edit-project"] button').click();
+    await byId(page, 'project-archived').getByText('Archived').click();
     await save(page);
     await expect(rows(page)).toHaveCount(0);
   });
@@ -238,26 +236,17 @@ test.describe('projects', () => {
     });
     const names = rows(page).locator('[data-testid="project-name-text"]');
     await expect(names).toHaveText(['alpha', 'beta', 'gamma']);
-    await expect(page.locator('th', { has: byId(page, 'sort-name') })).toHaveAttribute(
-      'aria-sort',
-      'ascending',
-    );
+    await expect(header(page, 'Name')).toHaveAttribute('aria-sort', 'ascending');
 
-    await byId(page, 'sort-name').click();
+    await header(page, 'Name').click();
     await expect(names).toHaveText(['gamma', 'beta', 'alpha']);
-    await expect(page.locator('th', { has: byId(page, 'sort-name') })).toHaveAttribute(
-      'aria-sort',
-      'descending',
-    );
+    await expect(header(page, 'Name')).toHaveAttribute('aria-sort', 'descending');
     expect(page.url()).toContain('sort=-name');
 
-    await byId(page, 'sort-created').click();
+    await header(page, 'Created').click();
     await expect(names).toHaveText(['beta', 'alpha', 'gamma']);
-    await expect(page.locator('th', { has: byId(page, 'sort-created') })).toHaveAttribute(
-      'aria-sort',
-      'ascending',
-    );
-    await byId(page, 'sort-created').click();
+    await expect(header(page, 'Created')).toHaveAttribute('aria-sort', 'ascending');
+    await header(page, 'Created').click();
     await expect(names).toHaveText(['gamma', 'alpha', 'beta']);
     expect(page.url()).toContain('sort=-createdAt');
   });
@@ -272,7 +261,7 @@ test.describe('projects', () => {
         { name: 'billing', labels: ['payments'] },
       ],
     });
-    await expect(page.locator('table[data-testid="project-table"]')).toBeVisible();
+    await expect(page.locator('[data-testid="project-table"]')).toBeVisible();
     await expect(page.locator('th')).toContainText(['Name', 'Labels', 'Created']);
     await expect(rows(page).first().locator('td').nth(2)).toContainText('2026');
     await byId(page, 'label-chip-web').click();
@@ -284,14 +273,11 @@ test.describe('projects', () => {
   }) => {
     await open(page, { roles: ['user'], projects: [{ name: 'shop', labels: [] }] });
     for (let i = 0; i < 2; i++) {
-      await byId(page, 'new-project').click();
+      await page.locator('#top-nav').getByRole('button', { name: 'New project' }).click();
       await expect(page.locator('[data-testid="project-name"] input')).toBeVisible();
       await page.locator('ix-modal-footer ix-button', { hasText: 'Cancel' }).first().click();
       await expect(byId(page, 'project-dialog')).toBeHidden();
-      await page.waitForFunction(() => {
-        const modal = document.querySelector('ix-modal');
-        return !modal?.shadowRoot?.querySelector('dialog')?.open;
-      });
+      await expect(page.locator('[role="dialog"]:visible')).toHaveCount(0);
     }
     expect(page.url()).not.toContain('new=1');
   });

@@ -1,4 +1,5 @@
 import { formatDateTime } from '../../shared/dates';
+import { DataTable, TableColumn } from '../../shared/data-table';
 import { FormCard } from '../../shared/form-card';
 import {
   CUSTOM_ELEMENTS_SCHEMA,
@@ -28,7 +29,7 @@ const POLL_MAX = 120;
   selector: 'app-sbom-panel',
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   providers: [provideSbomsApi()],
-  imports: [ErrorState, FormCard],
+  imports: [DataTable, ErrorState, FormCard],
   template: `
     <app-form-card
       heading="SBOMs"
@@ -81,40 +82,13 @@ const POLL_MAX = 120;
       } @else if (items().length === 0 && !loading()) {
         <p class="soft" data-testid="sbom-empty">No SBOM has been uploaded for this version.</p>
       } @else {
-        <table class="table" data-testid="sbom-table">
-          <caption class="visually-hidden">
-            SBOM revisions, newest first
-          </caption>
-          <thead>
-            <tr>
-              <th scope="col">Uploaded</th>
-              <th scope="col">Format</th>
-              <th scope="col">Status</th>
-              <th scope="col">Components</th>
-              <th scope="col">Licenses</th>
-              <th scope="col"><span class="visually-hidden">Download</span></th>
-            </tr>
-          </thead>
-          <tbody>
-            @for (s of items(); track s.id) {
-              <tr data-testid="sbom-row">
-                <td>{{ formatDateTime(s.uploadedAt) }}{{ s.current ? ' (current)' : '' }}</td>
-                <td>{{ s.format }} {{ s.specVersion ?? '' }}</td>
-                <td data-testid="sbom-status">{{ s.status }}</td>
-                <td data-testid="sbom-components">{{ s.componentCount ?? '' }}</td>
-                <td>{{ s.licenses.join(', ') }}</td>
-                <td>
-                  <a
-                    data-testid="sbom-download"
-                    [href]="'#download-' + s.id"
-                    (click)="download($event, s)"
-                    >Download</a
-                  >
-                </td>
-              </tr>
-            }
-          </tbody>
-        </table>
+        <app-data-table
+          testid="sbom-table"
+          ariaLabel="SBOM revisions, newest first"
+          [rows]="items()"
+          [columns]="columns"
+          (linked)="download($event.row)"
+        />
       }
     </app-form-card>
   `,
@@ -138,7 +112,29 @@ const POLL_MAX = 120;
   `,
 })
 export class SbomPanel implements OnInit, OnDestroy {
-  protected readonly formatDateTime = formatDateTime;
+  protected readonly columns: TableColumn<SbomItem>[] = [
+    {
+      id: 'uploaded',
+      header: 'Uploaded',
+      value: (s) => `${formatDateTime(s.uploadedAt)}${s.current ? ' (current)' : ''}`,
+    },
+    { id: 'format', header: 'Format', value: (s) => `${s.format} ${s.specVersion ?? ''}`.trim() },
+    { id: 'status', header: 'Status', testid: 'sbom-status', value: (s) => s.status },
+    {
+      id: 'components',
+      header: 'Components',
+      testid: 'sbom-components',
+      value: (s) => String(s.componentCount ?? ''),
+    },
+    { id: 'licenses', header: 'Licenses', value: (s) => s.licenses.join(', ') },
+    {
+      id: 'download',
+      header: 'Download',
+      testid: 'sbom-download',
+      value: () => 'Download',
+      href: (s) => `#download-${s.id}`,
+    },
+  ];
   readonly versionId = input.required<string>();
   protected readonly fileInput = viewChild<ElementRef<HTMLInputElement>>('file');
   protected readonly session = inject(SessionService);
@@ -217,8 +213,7 @@ export class SbomPanel implements OnInit, OnDestroy {
     await this.reload();
   }
 
-  protected async download(event: Event, sbom: SbomItem): Promise<void> {
-    event.preventDefault();
+  protected async download(sbom: SbomItem): Promise<void> {
     try {
       const blob = await this.api.download(sbom.id);
       const url = URL.createObjectURL(blob);

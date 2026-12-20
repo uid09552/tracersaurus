@@ -227,8 +227,10 @@ test.describe('search tabs and explore graph (REQ-PKG-006, REQ-PKG-007)', () => 
     await open(page, '/search?tab=explore');
     await expect(nodes(page, 'release')).toHaveCount(1);
     await byId(page, 'explore-as-table').click();
-    await expect(byId(page, 'explore-row')).toHaveCount(5);
-    const select = byId(page, 'explore-row').getByRole('button', { name: 'payments 2.4.0' });
+    await expect(byId(page, 'explore-table').locator('tbody tr')).toHaveCount(5);
+    const select = byId(page, 'explore-table')
+      .locator('tbody tr')
+      .getByRole('link', { name: 'payments 2.4.0' });
     await select.focus();
     await page.keyboard.press('Enter');
     await expect(byId(page, 'explore-details')).toContainText('payments 2.4.0');

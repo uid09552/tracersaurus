@@ -1,82 +1,122 @@
-import { NgComponentOutlet } from '@angular/common';
-import { Component, OnInit, Type, inject, signal } from '@angular/core';
-import { Router, RouterOutlet } from '@angular/router';
 import {
-  IxApplication,
-  IxApplicationHeader,
-  IxAvatar,
-  IxContent,
-  IxDropdownItem,
-  IxMenu,
-  IxMenuCategory,
-  IxMenuItem,
-} from '@siemens/ix-angular/standalone';
+  Component,
+  InjectionToken,
+  ElementRef,
+  OnDestroy,
+  OnInit,
+  effect,
+  inject,
+  signal,
+  viewChild,
+} from '@angular/core';
+import { NavigationEnd, Router, RouterOutlet } from '@angular/router';
+import { filter } from 'rxjs';
 import { AuthService } from './auth/auth.service';
 import { SessionService } from './auth/session.service';
+import type { ShellHandle } from './cloudscape/shell-view';
 import { ErrorState } from './states/error-state';
+import { ProjectSelection } from './shell/project-selection';
 import { ProjectsService } from './shell/projects.service';
-import { NAV } from './shell/nav';
+import { breadcrumbsFor, sideNavItems } from './shell/nav-model';
 
-/** The cockpit: side menu on the left, header with the profile menu on the right. */
+/** Loads and mounts the Cloudscape layout. A token so tests can replace the React tree. */
+export const MOUNT_SHELL = new InjectionToken<(host: HTMLElement) => Promise<ShellHandle>>(
+  'MOUNT_SHELL',
+  {
+    providedIn: 'root',
+    factory: () => async (host) => (await import('./cloudscape/shell-view')).mountShell(host),
+  },
+);
+
+/**
+ * The cockpit: the Cloudscape app layout (top navigation, side navigation, breadcrumbs) is a
+ * React tree in the `shell` element, loaded on demand. The routed page stays Angular and is
+ * moved into the layout's content area.
+ */
 @Component({
   selector: 'app-root',
-  imports: [
-    RouterOutlet,
-    IxApplication,
-    IxApplicationHeader,
-    IxAvatar,
-    IxContent,
-    IxDropdownItem,
-    IxMenu,
-    IxMenuCategory,
-    IxMenuItem,
-    NgComponentOutlet,
-    ErrorState,
-  ],
+  imports: [RouterOutlet, ErrorState],
   templateUrl: './app.html',
   styleUrl: './app.scss',
 })
-export class App implements OnInit {
+export class App implements OnInit, OnDestroy {
   private readonly router = inject(Router);
   private readonly auth = inject(AuthService);
+  private readonly selection = inject(ProjectSelection);
+  private readonly mountShell = inject(MOUNT_SHELL);
   protected readonly session = inject(SessionService);
   protected readonly projectList = inject(ProjectsService);
-  protected readonly nav = NAV;
 
-  /**
-   * The iX wrappers for the switcher and the banner are loaded on demand: they
-   * would push the first bundle over its size budget (angular.json).
-   */
-  protected readonly projectSwitcher = signal<Type<unknown> | null>(null);
-  protected readonly devBanner = signal<Type<unknown> | null>(null);
+  private readonly shellHost = viewChild.required<ElementRef<HTMLElement>>('shell');
+  private readonly pageHost = viewChild.required<ElementRef<HTMLElement>>('page');
+  private readonly url = signal(this.router.url);
+  private readonly handle = signal<ShellHandle | null>(null);
+  private readonly nav = sideNavItems();
+  /** A stable ref callback: React calls a new one on every render and the page would be moved each time. */
+  private readonly contentHost = (el: HTMLElement | null): void => {
+    if (el && this.pageHost().nativeElement.parentElement !== el) {
+      el.appendChild(this.pageHost().nativeElement);
+    }
+  };
 
-  async ngOnInit(): Promise<void> {
-    if (this.session.state() === 'loading') await this.session.load();
-    if (this.session.state() !== 'ready') return;
-    const [{ ProjectSwitcher }, { DevBanner }] = await Promise.all([
-      import('./shell/project-switcher'),
-      import('./shell/dev-banner'),
-      this.projectList.load(),
-    ]);
-    this.projectSwitcher.set(ProjectSwitcher);
-    if (this.session.devMode()) this.devBanner.set(DevBanner);
-  }
-
-  protected isActive(path: string): boolean {
-    return this.router.isActive(path, {
-      paths: path === '/' ? 'exact' : 'subset',
-      queryParams: 'ignored',
-      fragment: 'ignored',
-      matrixParams: 'ignored',
+  constructor() {
+    this.router.events
+      .pipe(filter((e) => e instanceof NavigationEnd))
+      .subscribe(() => this.url.set(this.router.url));
+    effect(() => {
+      const handle = this.handle();
+      if (!handle) return;
+      const url = this.url();
+      const user = this.session.displayName();
+      void this.projectList.projects();
+      handle.render({
+        title: 'Tracersaurus',
+        userName: user || 'Signed-in user',
+        canWrite: this.session.canWrite(),
+        projects: this.projectList.projects(),
+        selectedProject: this.selection.selected(),
+        nav: this.nav,
+        activeHref: this.activeHref(url),
+        breadcrumbs: breadcrumbsFor(url),
+        devMode: this.session.devMode(),
+        onNavigate: (href) => void this.router.navigateByUrl(href),
+        onSelectProject: (id) => this.selection.select(id),
+        onNewProject: () => this.selection.create(),
+        onProfile: (id) => this.profile(id),
+        onContentHost: this.contentHost,
+      });
     });
   }
 
-  protected go(path: string): void {
-    void this.router.navigateByUrl(path);
+  async ngOnInit(): Promise<void> {
+    this.handle.set(await this.mountShell(this.shellHost().nativeElement));
+    this.url.set(this.router.url);
+    if (this.session.state() === 'loading') await this.session.load();
+    if (this.session.state() !== 'ready') return;
+    await this.projectList.load();
+    this.selection.start();
+    this.url.set(this.router.url);
+  }
+
+  ngOnDestroy(): void {
+    this.handle()?.destroy();
+  }
+
+  /** The menu entry of the current page: the longest entry path the URL starts with. */
+  private activeHref(url: string): string {
+    const path = url.split(/[?#]/)[0] || '/';
+    const hrefs = ['/projects', '/services', '/releases', '/calendar', '/search'];
+    return hrefs.find((h) => path === h || path.startsWith(`${h}/`)) ?? (path === '/' ? '/' : '');
+  }
+
+  private profile(id: string): void {
+    if (id === 'menu-user-profile') void this.router.navigateByUrl('/profile');
+    else if (id === 'menu-settings') void this.router.navigateByUrl('/settings');
+    else this.logout();
   }
 
   /** With login configured the identity provider ends the session and returns to the Signed-out page. */
-  protected logout(): void {
+  private logout(): void {
     if (this.auth.enabled) {
       void this.auth.logout();
     } else {

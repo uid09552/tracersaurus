@@ -1,6 +1,8 @@
+import { AppCheckbox, AppInput, AppSelect } from '../../shared/fields';
 import { formatDate } from '../../shared/dates';
+import { DataTable, TableColumn } from '../../shared/data-table';
 import { AutoMore } from '../../shared/auto-more';
-import { CUSTOM_ELEMENTS_SCHEMA, Component, OnInit, inject, signal } from '@angular/core';
+import { CUSTOM_ELEMENTS_SCHEMA, Component, OnInit, computed, inject, signal } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { ApiError } from '../../api/api';
 import { SCHEDULE_API, ScheduleEntryInfo, provideScheduleApi } from '../../api/schedule-api';
@@ -11,12 +13,17 @@ import {
   Filters,
   LateFilter,
   StateFilter,
-  ariaSort,
   checkRange,
   nextSort,
   queryFor,
   readQuery,
 } from './schedule.logic';
+
+type Row = ScheduleEntryInfo & { id: string };
+
+function dateOf(e: ScheduleEntryInfo): string {
+  return (e.state === 'released' ? e.actualAt?.slice(0, 10) : e.plannedDate) ?? '';
+}
 
 /**
  * The release schedule as a table (T5.3): planned and actual stage dates in a
@@ -28,7 +35,7 @@ import {
   selector: 'app-schedule-table',
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   providers: [provideScheduleApi()],
-  imports: [AutoMore, ErrorState],
+  imports: [AppCheckbox, AppInput, AppSelect, DataTable, AutoMore, ErrorState],
   template: `
     <h1 class="ix-text-h1" data-testid="page-title">Releases</h1>
 
@@ -38,28 +45,28 @@ import {
       aria-label="Filter the schedule"
       (submit)="$event.preventDefault()"
     >
-      <ix-input
+      <app-input
         data-testid="filter-from"
         label="From"
         type="date"
         [value]="filters().from"
         (valueChange)="setRange($event.detail, filters().to)"
-      ></ix-input>
-      <ix-input
+      ></app-input>
+      <app-input
         data-testid="filter-to"
         label="To"
         type="date"
         [value]="filters().to"
         (valueChange)="setRange(filters().from, $event.detail)"
-      ></ix-input>
-      <ix-input
+      ></app-input>
+      <app-input
         data-testid="filter-q"
         label="Search"
         placeholder="Service, project, version or stage"
         [value]="filters().q"
         (valueChange)="search($event.detail)"
-      ></ix-input>
-      <ix-select
+      ></app-input>
+      <app-select
         data-testid="filter-state"
         label="State"
         [value]="filters().state || 'any'"
@@ -70,8 +77,8 @@ import {
         <ix-select-item label="Planned" value="planned" />
         <ix-select-item label="Released" value="released" />
         <ix-select-item label="Skipped" value="skipped" />
-      </ix-select>
-      <ix-select
+      </app-select>
+      <app-select
         data-testid="filter-late"
         label="Late"
         [value]="filters().late || 'any'"
@@ -80,13 +87,13 @@ import {
         <ix-select-item label="Any" value="any" />
         <ix-select-item label="Late only" value="true" />
         <ix-select-item label="Not late" value="false" />
-      </ix-select>
-      <ix-checkbox
+      </app-select>
+      <app-checkbox
         data-testid="filter-archived"
         label="Include withdrawn versions"
         [checked]="filters().includeArchived"
         (checkedChange)="apply({ ...filters(), includeArchived: $event.detail })"
-      ></ix-checkbox>
+      ></app-checkbox>
     </form>
     @if (rangeError(); as message) {
       <p role="alert" data-testid="error-range">{{ message }}</p>
@@ -105,51 +112,16 @@ import {
         {{ items().length }} {{ items().length === 1 ? 'entry' : 'entries'
         }}{{ next() ? ' so far' : '' }}
       </p>
-      <div class="table-scroll">
-        <table class="table" data-testid="schedule-table">
-          <caption class="visually-hidden">
-            Planned and actual stage dates
-          </caption>
-          <thead>
-            <tr>
-              @for (c of columns; track c.key) {
-                <th scope="col" [attr.aria-sort]="sortOf(c.key)">
-                  <button
-                    type="button"
-                    class="sort"
-                    [attr.data-testid]="'sort-' + c.key"
-                    (click)="sortBy(c.key)"
-                  >
-                    {{ c.label }} {{ arrow(c.key) }}
-                  </button>
-                </th>
-              }
-              <th scope="col">State</th>
-              <th scope="col">Late</th>
-            </tr>
-          </thead>
-          <tbody>
-            @for (e of items(); track e.serviceVersionId + e.stageId) {
-              <tr data-testid="schedule-row">
-                <td data-testid="row-date">{{ formatDate(dateOf(e)) }}</td>
-                <td data-testid="row-service">{{ e.serviceName }}</td>
-                <td data-testid="row-project">{{ e.projectName }}</td>
-                <td>
-                  <a
-                    data-testid="row-version"
-                    [href]="'/projects/' + e.projectId + '/versions/' + e.serviceVersionId"
-                    (click)="open($event, e)"
-                    >{{ e.version }}</a
-                  >
-                </td>
-                <td data-testid="row-stage">{{ e.stageName }}</td>
-                <td data-testid="row-state">{{ label(e.state) }}</td>
-                <td data-testid="row-late">{{ e.late ? 'Late' : '' }}</td>
-              </tr>
-            }
-          </tbody>
-        </table>
-      </div>
+      <app-data-table
+        testid="schedule-table"
+        ariaLabel="Planned and actual stage dates"
+        [rows]="rows()"
+        [columns]="columns"
+        [sortColumn]="sortColumn()"
+        [sortDescending]="sortDescending()"
+        (sorted)="sortBy(asColumn($event))"
+        (linked)="open($event.row)"
+      />
       @if (next()) {
         <ix-button variant="secondary" data-testid="more" [appAutoMore]="next()" (click)="more()"
           >Show more</ix-button
@@ -183,15 +155,51 @@ export class ScheduleTable implements OnInit {
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
 
-  protected readonly columns: { key: Column; label: string }[] = [
-    { key: 'date', label: 'Date' },
-    { key: 'serviceName', label: 'Service' },
-    { key: 'projectName', label: 'Project' },
-    { key: 'version', label: 'Version' },
-    { key: 'stage', label: 'Stage' },
+  protected readonly columns: TableColumn<Row>[] = [
+    {
+      id: 'date',
+      header: 'Date',
+      sortable: true,
+      testid: 'row-date',
+      value: (e) => formatDate(dateOf(e)),
+    },
+    {
+      id: 'serviceName',
+      header: 'Service',
+      sortable: true,
+      testid: 'row-service',
+      value: (e) => e.serviceName,
+    },
+    {
+      id: 'projectName',
+      header: 'Project',
+      sortable: true,
+      testid: 'row-project',
+      value: (e) => e.projectName,
+    },
+    {
+      id: 'version',
+      header: 'Version',
+      sortable: true,
+      testid: 'row-version',
+      value: (e) => e.version,
+      href: (e) => `/projects/${e.projectId}/versions/${e.serviceVersionId}`,
+    },
+    {
+      id: 'stage',
+      header: 'Stage',
+      sortable: true,
+      testid: 'row-stage',
+      value: (e) => e.stageName,
+    },
+    { id: 'state', header: 'State', testid: 'row-state', value: (e) => stateLabel(e.state) },
+    { id: 'late', header: 'Late', testid: 'row-late', value: (e) => (e.late ? 'Late' : '') },
   ];
   protected readonly filters = signal<Filters>(readQuery(new URLSearchParams(), new Date()));
   protected readonly items = signal<ScheduleEntryInfo[]>([]);
+  protected readonly rows = computed<Row[]>(() =>
+    this.items().map((e) => ({ ...e, id: e.serviceVersionId + e.stageId })),
+  );
   protected readonly next = signal<string | undefined>(undefined);
   protected readonly loading = signal(true);
   protected readonly error = signal<ApiError | null>(null);
@@ -204,25 +212,18 @@ export class ScheduleTable implements OnInit {
     await this.reload();
   }
 
-  protected dateOf(e: ScheduleEntryInfo): string {
-    return (e.state === 'released' ? e.actualAt?.slice(0, 10) : e.plannedDate) ?? '';
-  }
+  protected readonly sortColumn = computed(() => this.filters().sort.replace(/^-/, ''));
+  protected readonly sortDescending = computed(() => this.filters().sort.startsWith('-'));
 
-  protected sortOf(column: Column): string {
-    return ariaSort(this.filters().sort, column);
-  }
-
-  protected arrow(column: Column): string {
-    const state = this.sortOf(column);
-    return state === 'ascending' ? '▲' : state === 'descending' ? '▼' : '';
+  protected asColumn(id: string): Column {
+    return (this.columns.find((c) => c.id === id)?.id ?? 'date') as Column;
   }
 
   protected sortBy(column: Column): void {
     void this.apply({ ...this.filters(), sort: nextSort(this.filters().sort, column) });
   }
 
-  protected open(event: Event, e: ScheduleEntryInfo): void {
-    event.preventDefault();
+  protected open(e: ScheduleEntryInfo): void {
     void this.router.navigate(['/projects', e.projectId, 'versions', e.serviceVersionId]);
   }
 

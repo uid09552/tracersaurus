@@ -1,3 +1,4 @@
+import { AppSelect } from '../../shared/fields';
 import { formatDate, formatDayMonth } from '../../shared/dates';
 import {
   CUSTOM_ELEMENTS_SCHEMA,
@@ -50,7 +51,7 @@ function readHidden(): boolean {
 @Component({
   selector: 'app-train-timeline',
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
-  imports: [Icon],
+  imports: [AppSelect, Icon],
   template: `
     <section class="card" data-testid="train-timeline" aria-label="Release trains">
       <header class="top">
@@ -105,7 +106,7 @@ function readHidden(): boolean {
         }
         <span class="grow"></span>
         @if (hidden() && trains().length > 0) {
-          <ix-select
+          <app-select
             data-testid="train-select"
             aria-label="Release train"
             [value]="selectedId() ?? ''"
@@ -114,7 +115,7 @@ function readHidden(): boolean {
             @for (t of trains(); track t.id) {
               <ix-select-item [label]="t.name" [value]="t.id" />
             }
-          </ix-select>
+          </app-select>
         }
         <button
           type="button"
@@ -287,13 +288,13 @@ function readHidden(): boolean {
       margin-bottom: 1rem;
     }
     .card {
-      background: #fff;
+      background: var(--cs-container);
       border-radius: 0.9rem;
       box-shadow:
         0 2px 10px rgb(20 40 80 / 8%),
         0 0 1px rgb(20 40 80 / 12%);
       padding: 0.9rem 1.1rem;
-      color: #1b2a41;
+      color: var(--cs-heading);
     }
     .top {
       display: flex;
@@ -315,7 +316,7 @@ function readHidden(): boolean {
       display: inline-flex;
       border-radius: 0.5rem;
       overflow: hidden;
-      border: 1px solid #d6deeb;
+      border: 1px solid var(--cs-border);
     }
     .seg {
       all: unset;
@@ -326,7 +327,7 @@ function readHidden(): boolean {
       padding: 0.3rem 0.8rem;
       font-size: 0.85rem;
       font-weight: 600;
-      background: #fff;
+      background: var(--cs-container);
     }
     .seg.on {
       background: #1f6fe0;
@@ -334,17 +335,17 @@ function readHidden(): boolean {
     }
     .date {
       font-size: 0.8rem;
-      color: #4b5b73;
+      color: var(--cs-secondary);
     }
     .date input {
       margin-inline-start: 0.25rem;
-      border: 1px solid #d6deeb;
+      border: 1px solid var(--cs-border);
       border-radius: 0.4rem;
       padding: 0.2rem 0.4rem;
     }
     .text {
       font-size: 0.85rem;
-      color: #4b5b73;
+      color: var(--cs-secondary);
     }
     .toggle {
       all: unset;
@@ -353,11 +354,11 @@ function readHidden(): boolean {
       align-items: center;
       gap: 0.3rem;
       font-size: 0.85rem;
-      color: #1f6fe0;
+      color: var(--cs-accent);
     }
     .none {
       margin: 0.75rem 0 0;
-      color: #4b5b73;
+      color: var(--cs-secondary);
     }
     .timeline-table {
       margin-top: 0.6rem;
@@ -367,20 +368,20 @@ function readHidden(): boolean {
       grid-template-columns: 13rem 7.5rem 1fr;
       align-items: center;
       min-height: 2.4rem;
-      border-top: 1px solid #edf0f5;
+      border-top: 1px solid var(--cs-border);
     }
     .row {
       transition: background-color 120ms ease;
     }
     .row:not(.head):hover {
-      background: #f5f8fd;
+      background: var(--cs-raised);
     }
     .row.selected {
-      background: #e8f1ff;
+      background: var(--cs-selected);
     }
     .row.head {
       font-size: 0.8rem;
-      color: #4b5b73;
+      color: var(--cs-secondary);
       border-top: 0;
       min-height: 1.8rem;
     }
@@ -402,17 +403,17 @@ function readHidden(): boolean {
       font-size: 0.75rem;
       border-radius: 999px;
       padding: 0.1rem 0.6rem;
-      background: #e9edf4;
-      color: #36445a;
+      background: var(--cs-raised);
+      color: var(--cs-heading);
     }
     .pill[data-state='On Track'],
     .pill[data-state='Released'] {
-      background: #dff3e6;
-      color: #1d6b3a;
+      background: var(--cs-ok-bg);
+      color: var(--cs-ok-text);
     }
     .pill[data-state='Planned'] {
-      background: #e3eeff;
-      color: #1b4f9c;
+      background: var(--cs-selected);
+      color: var(--cs-accent);
     }
     .scale {
       position: relative;
@@ -452,23 +453,23 @@ function readHidden(): boolean {
       box-sizing: border-box;
       overflow: hidden;
       white-space: nowrap;
-      border-inline-start: 1px solid #edf0f5;
+      border-inline-start: 1px solid var(--cs-border);
     }
     .month {
       font-size: 0.7rem;
       font-weight: 600;
       text-transform: uppercase;
       letter-spacing: 0.04em;
-      color: #4b5b73;
-      border-bottom: 1px solid #edf0f5;
+      color: var(--cs-secondary);
+      border-bottom: 1px solid var(--cs-border);
     }
     .week {
       font-size: 0.7rem;
-      color: #4b5b73;
+      color: var(--cs-secondary);
     }
     .week strong {
       font-size: 0.78rem;
-      color: #1b2a41;
+      color: var(--cs-heading);
     }
     .mark {
       position: absolute;
@@ -495,10 +496,10 @@ function readHidden(): boolean {
       position: absolute;
       top: 0;
       bottom: 0;
-      border-inline-start: 1px solid #edf0f5;
+      border-inline-start: 1px solid var(--cs-border);
     }
     .lane {
-      border-inline-start: 1px solid #edf0f5;
+      border-inline-start: 1px solid var(--cs-border);
     }
     .bar {
       position: absolute;
@@ -511,7 +512,7 @@ function readHidden(): boolean {
       border-radius: 0.4rem;
       font-size: 0.75rem;
       font-weight: 600;
-      color: #0b2a4a;
+      color: var(--cs-heading);
       background: #5ea2f5;
       overflow: hidden;
       white-space: nowrap;
@@ -535,14 +536,14 @@ function readHidden(): boolean {
       background-color: #b79cf0;
     }
     .bar.planned {
-      background-image: linear-gradient(rgb(255 255 255 / 0.55), rgb(255 255 255 / 0.55));
+      background-image: linear-gradient(var(--cs-planned-overlay), var(--cs-planned-overlay));
     }
     .bar[data-state='Released'],
     .bar[data-state='Archived'] {
-      background: #8fd4a8;
+      background: var(--cs-released-bar);
     }
     .bar[data-state='Planned'] {
-      background: #f7c47a;
+      background: var(--cs-planned-bar);
     }
     .milestone {
       display: contents;
@@ -551,7 +552,7 @@ function readHidden(): boolean {
       position: absolute;
       left: 0;
       right: 0;
-      border-top: 1px dashed #c3cddd;
+      border-top: 1px dashed var(--cs-border);
     }
     .stem {
       position: absolute;
@@ -565,7 +566,7 @@ function readHidden(): boolean {
       width: 0.7rem;
       height: 0.7rem;
       transform: translate(-50%, -50%) rotate(45deg);
-      background: #e9edf4;
+      background: var(--cs-raised);
       border: 2px solid #1b2a41;
     }
     .bubble {

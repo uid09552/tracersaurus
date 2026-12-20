@@ -32,3 +32,4 @@ Thumbs.db
 .claude/settings.local.json
 /deploy/compose/.local/
 /zap-report/
+/frontend/src/cloudscape.generated.scss

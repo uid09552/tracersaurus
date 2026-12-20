@@ -14,33 +14,119 @@ body {
   margin: 0;
 }
 
-// Dark scheme: a deep-blue tint over the iX base, so the app reads blue-black
-// rather than gray-black. Built from iX reference tokens, no own colors.
-@mixin tint {
-  --tr-page: color-mix(
-    in srgb,
-    var(--si-ref-color-data-deep-blue-900) 55%,
-    var(--si-sys-color-background-0)
-  );
-  --tr-raised: color-mix(
-    in srgb,
-    var(--si-ref-color-data-deep-blue-900) 80%,
-    var(--si-sys-color-background-0)
-  );
-  background: var(--tr-page);
-  ix-application-header {
-    --ix-application-header--background: var(--tr-raised);
-  }
+// Cloudscape theme (https://cloudscape.design). The page and the iX controls use the Cloudscape
+// palette (values from @cloudscape-design/design-tokens, visual refresh); light is the default.
+// The iX system tokens are re-pointed, so no component needs its own colors.
+@mixin cloudscape-tokens {
+  --si-sys-color-background-0: var(--cs-layout);
+  --si-sys-color-background-1: var(--cs-container);
+  --si-sys-color-background-2: var(--cs-raised);
+  --si-sys-color-background-3: var(--cs-raised);
+  --si-sys-color-background-4: var(--cs-hover);
+  --si-sys-color-background-hover: var(--cs-hover);
+  --si-sys-color-background-active: var(--cs-raised);
+  --si-sys-color-background-selected: var(--cs-selected);
+  --si-sys-color-background-accent: var(--cs-accent);
+  --si-sys-color-background-accent-hover: var(--cs-accent-hover);
+  --si-sys-color-background-accent-active: var(--cs-accent);
+  --si-sys-color-text-primary: var(--cs-text);
+  --si-sys-color-text-weak: var(--cs-secondary);
+  --si-sys-color-text-accent: var(--cs-accent);
+  --si-sys-color-text-accent-hover: var(--cs-accent-hover);
+  --si-sys-color-text-accent-active: var(--cs-accent-hover);
+  --si-sys-color-text-on-accent: var(--cs-on-accent);
+  --si-sys-color-border-1: var(--cs-border);
+  --si-sys-color-border-2: var(--cs-border);
+  --si-sys-color-border-3: var(--cs-border-soft);
+  --si-sys-color-border-4: var(--cs-input-border);
+  --si-sys-color-border-accent: var(--cs-accent);
+  --si-sys-sizing-border-radius-sm: 8px;
 }
 
-@media (prefers-color-scheme: dark) {
-  html[data-ix-color-schema='system'] body {
-    @include tint;
-  }
+html[data-ix-color-schema='light'] {
+  --cs-layout: #ffffff;
+  --cs-container: #ffffff;
+  --cs-raised: #f6f6f9;
+  --cs-hover: #f3f3f7;
+  --cs-border: #c6c6cd;
+  --cs-border-soft: #ebebf0;
+  --cs-input-border: #8c8c94;
+  --cs-text: #0f141a;
+  --cs-heading: #0f141a;
+  --cs-secondary: #424650;
+  --cs-accent: #006ce0;
+  --cs-accent-hover: #002b66;
+  --cs-on-accent: #ffffff;
+  --cs-selected: #f0fbff;
+  --cs-ok-bg: #effff1;
+  --cs-ok-text: #00802f;
+  --cs-err-bg: #fff5f5;
+  --cs-err-text: #db0000;
+  --cs-planned-overlay: rgb(255 255 255 / 0.55);
+  --cs-released-bar: #8fd4a8;
+  --cs-planned-bar: #f7c47a;
+  --cs-shadow:
+    0 1px 1px 0 rgb(0 28 36 / 30%), 1px 1px 1px 0 rgb(0 28 36 / 15%),
+    -1px 1px 1px 0 rgb(0 28 36 / 15%);
+  --cs-button-hover: #f0fbff;
+  --cs-info-bg: #f0fbff;
+  --cs-warn-bg: #fffef0;
+  --cs-warn-text: #855900;
+  @include cloudscape-tokens;
 }
 
+// Dark scheme: the Cloudscape dark palette.
+html[data-ix-color-schema='dark'] {
+  --cs-layout: #161d26;
+  --cs-container: #161d26;
+  --cs-raised: #1b232d;
+  --cs-hover: #131920;
+  --cs-border: #424650;
+  --cs-border-soft: #232b37;
+  --cs-input-border: #656871;
+  --cs-text: #c6c6cd;
+  --cs-heading: #ebebf0;
+  --cs-secondary: #a4a4ad;
+  --cs-accent: #42b4ff;
+  --cs-accent-hover: #75cfff;
+  --cs-on-accent: #0f141a;
+  --cs-selected: #001129;
+  --cs-ok-bg: #001401;
+  --cs-ok-text: #2bb534;
+  --cs-err-bg: #1f0000;
+  --cs-err-text: #ff7a7a;
+  --cs-planned-overlay: rgb(22 29 38 / 0.5);
+  --cs-released-bar: #2b8a57;
+  --cs-planned-bar: #b9770e;
+  --cs-shadow: none;
+  --cs-button-hover: #1b232d;
+  --cs-info-bg: #001129;
+  --cs-warn-bg: #191100;
+  --cs-warn-text: #fbd332;
+  @include cloudscape-tokens;
+}
+
+html[data-ix-color-schema='light'] body,
 html[data-ix-color-schema='dark'] body {
-  @include tint;
+  background: var(--cs-layout);
+  color: var(--cs-text);
+}
+
+// Headings inside the page follow Cloudscape: bold, light on dark.
+html[data-ix-color-schema='light'] h1,
+html[data-ix-color-schema='dark'] h1 {
+  margin-block: 0.5rem;
+  color: var(--cs-heading);
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+html[data-ix-color-schema='light'] h2,
+html[data-ix-color-schema='light'] h3,
+html[data-ix-color-schema='dark'] h2,
+html[data-ix-color-schema='dark'] h3 {
+  color: var(--cs-heading);
 }
 
 // Layout helpers for the content of `app-form-card` (edit pages).
@@ -104,7 +190,7 @@ app-form-card {
   border-collapse: separate;
   border-spacing: 0;
   border: 1px solid var(--si-sys-color-border-3);
-  border-radius: var(--theme-space-2, 0.5rem);
+  border-radius: 16px;
   background: var(--si-sys-color-background-1);
 
   th,
@@ -169,4 +255,189 @@ app-form-card {
     top: 0;
     z-index: 1;
   }
+}
+
+// Edit forms (dialogs and form cards): one column of full-width fields with the same spacing,
+// like a Cloudscape form: label above, control below, 20px between fields.
+ix-modal-content,
+app-form-card .body {
+  ix-input,
+  ix-select,
+  ix-textarea,
+  ix-date-input,
+  ix-number-input,
+  ix-checkbox {
+    display: block;
+    width: 100%;
+  }
+
+  .fields {
+    display: flex;
+    flex-direction: column;
+    gap: 1.25rem;
+  }
+}
+
+ix-modal-content {
+  padding-block: 0.5rem;
+  min-height: 8rem;
+}
+
+// Header, content and footer share one left edge.
+ix-modal-header,
+ix-modal-content,
+ix-modal-footer {
+  padding-inline: 1.5rem;
+}
+
+// ---- Cloudscape components: text, buttons, alerts, headers.
+html[data-ix-color-schema] body {
+  font-size: 14px;
+  line-height: 20px;
+}
+
+html[data-ix-color-schema] {
+  h2 {
+    font-size: 20px;
+    line-height: 24px;
+    font-weight: 700;
+  }
+
+  h3 {
+    font-size: 18px;
+    line-height: 22px;
+    font-weight: 700;
+  }
+
+  h4,
+  h5 {
+    font-size: 16px;
+    line-height: 20px;
+    font-weight: 700;
+  }
+
+  a {
+    color: var(--cs-accent);
+  }
+
+  a:hover {
+    color: var(--cs-accent-hover);
+  }
+}
+
+// Buttons: Cloudscape has pill buttons, 14px bold text. Primary is filled, the default
+// (secondary) is outlined, tertiary reads as a link.
+ix-button,
+ix-icon-button {
+  --ix-button--border-radius: 20px;
+  --ix-button--border-radius-left: 20px;
+  --ix-button--border-radius-right: 20px;
+  --ix-button--border-width: 2px;
+  --ix-icon-button-btn-oval--border-radius: 20px;
+  font-weight: 700;
+
+  --ix-button--background--primary: var(--cs-accent);
+  --ix-button--background--primary--hover: var(--cs-accent-hover);
+  --ix-button--background--primary--active: var(--cs-accent-hover);
+  --ix-button--border-color--primary: var(--cs-accent);
+  --ix-button--border-color--primary--hover: var(--cs-accent-hover);
+  --ix-button--border-color--primary--active: var(--cs-accent-hover);
+  --ix-button--color--primary: var(--cs-on-accent);
+  --ix-button--color--primary--hover: var(--cs-on-accent);
+  --ix-button--color--primary--active: var(--cs-on-accent);
+  --ix-button--background--primary--pressed: var(--cs-accent);
+  --ix-button--background--primary--pressed--hover: var(--cs-accent-hover);
+  --ix-button--background--primary--pressed--active: var(--cs-accent-hover);
+  --ix-button--border-color--primary--pressed: var(--cs-accent);
+  --ix-button--color--primary--pressed: var(--cs-on-accent);
+  --ix-button--color--primary--pressed--hover: var(--cs-on-accent);
+  --ix-button--color--primary--pressed--active: var(--cs-on-accent);
+
+  --ix-button--background--secondary: var(--cs-container);
+  --ix-button--background--secondary--hover: var(--cs-button-hover);
+  --ix-button--background--secondary--active: var(--cs-button-hover);
+  --ix-button--border-color--secondary: var(--cs-accent);
+  --ix-button--border-color--secondary--hover: var(--cs-accent-hover);
+  --ix-button--border-color--secondary--active: var(--cs-accent-hover);
+  --ix-button--color--secondary: var(--cs-accent);
+  --ix-button--color--secondary--hover: var(--cs-accent-hover);
+  --ix-button--color--secondary--active: var(--cs-accent-hover);
+
+  --ix-button--background--tertiary: transparent;
+  --ix-button--background--tertiary--hover: var(--cs-button-hover);
+  --ix-button--background--tertiary--active: var(--cs-button-hover);
+  --ix-button--border-color--tertiary: transparent;
+  --ix-button--color--tertiary: var(--cs-accent);
+  --ix-button--color--tertiary--hover: var(--cs-accent-hover);
+  --ix-button--color--tertiary--active: var(--cs-accent-hover);
+}
+
+// Alerts: a bordered box with a status color, like the Cloudscape Alert.
+[role='alert'],
+ix-message-bar {
+  --ix-message-bar--background: var(--cs-info-bg);
+  border: 2px solid var(--cs-accent);
+  border-radius: 12px;
+  background: var(--cs-info-bg);
+  color: var(--cs-text);
+  font-size: 14px;
+}
+
+[role='alert'] {
+  padding: 8px 12px;
+}
+
+ix-message-bar[type='warning'] {
+  --ix-message-bar--background: var(--cs-warn-bg);
+  background: var(--cs-warn-bg);
+  border-color: var(--cs-warn-text);
+}
+
+// Cloudscape container: white surface, 16px radius, soft shadow; the header is the heading.
+app-form-card section {
+  border: 1px solid var(--cs-border-soft);
+  border-radius: 16px;
+  box-shadow: var(--cs-shadow);
+}
+
+// Board panels (Cloudscape board): the board item is the card and its header is the heading,
+// so cards inside it lose their own frame, icon and title and keep only their actions.
+[data-board-item] app-form-card {
+  margin: 0;
+
+  section {
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    background: transparent;
+  }
+
+  header {
+    justify-content: flex-end;
+    padding: 0 0 0.75rem;
+    border: 0;
+    background: transparent;
+  }
+
+  header app-icon,
+  header h2 {
+    display: none;
+  }
+
+  .body {
+    padding: 0;
+  }
+}
+
+[data-board-item] {
+  min-width: 0;
+  height: 100%;
+  overflow: auto;
+}
+
+// Pills: dark text on the tinted background keeps AA contrast.
+ix-pill {
+  --ix-pill-color: var(--cs-text, #0f141a);
+  color: var(--cs-text, #0f141a);
+  font-weight: 700;
 }

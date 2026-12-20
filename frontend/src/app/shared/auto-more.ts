@@ -26,7 +26,7 @@ export class AutoMore implements AfterViewInit, OnChanges, OnDestroy {
     if (typeof IntersectionObserver === 'undefined') return;
     this.observer = new IntersectionObserver(
       (entries) => {
-        if (entries.some((e) => e.isIntersecting)) this.fire();
+        if (entries.some((e) => e.isIntersecting)) this.confirm();
       },
       { rootMargin: '300px' },
     );
@@ -35,13 +35,30 @@ export class AutoMore implements AfterViewInit, OnChanges, OnDestroy {
 
   /** A new cursor means a new page is wanted: look at the button again. */
   ngOnChanges(): void {
+    this.look();
+  }
+
+  ngOnDestroy(): void {
+    this.observer?.disconnect();
+  }
+
+  private look(): void {
     if (!this.observer) return;
     this.observer.unobserve(this.element);
     this.observer.observe(this.element);
   }
 
-  ngOnDestroy(): void {
-    this.observer?.disconnect();
+  /**
+   * The rows above the button can still be on their way (a table that renders on its own):
+   * look again after two frames, and load only if the button is still near the viewport.
+   */
+  private confirm(): void {
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        if (this.element.getBoundingClientRect().top < window.innerHeight + 300) this.fire();
+        else this.look();
+      }),
+    );
   }
 
   private fire(): void {

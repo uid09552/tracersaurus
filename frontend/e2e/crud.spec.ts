@@ -13,12 +13,7 @@ const viewer: Scenario = { roles: ['viewer'], projects: [{ name: 'shop', labels:
 
 async function closed(page: Page, dialog: string) {
   await expect(byId(page, dialog)).toBeHidden();
-  await page.waitForFunction(
-    () =>
-      !Array.from(document.querySelectorAll('ix-modal')).some(
-        (m) => m.shadowRoot?.querySelector('dialog')?.open,
-      ),
-  );
+  await expect(page.locator('[role="dialog"]:visible')).toHaveCount(0);
 }
 
 async function axe(page: Page) {
@@ -27,6 +22,10 @@ async function axe(page: Page) {
     .analyze();
   return result.violations.map((v) => `${v.id}: ${v.help} (${v.nodes.length})`);
 }
+
+const svcRows = (page: Page) => byId(page, 'services-table').locator('tbody tr');
+
+const verRows = (page: Page) => byId(page, 'versions-table').locator('tbody tr');
 
 test.describe('stages (REQ-STAGE-008)', () => {
   const names = (page: Page) =>
@@ -79,11 +78,11 @@ test.describe('services (REQ-SVC-007)', () => {
       version: 1,
     });
     await page.goto(`/projects/${PROJECT}/services/${SERVICE}`);
-    const rows = byId(page, 'version-row');
+    const rows = verRows(page);
     await expect(rows).toHaveCount(2);
     await expect(byId(page, 'new-version')).toBeVisible();
-    await expect(rows.first().locator('[data-testid="edit-version"]')).toBeVisible();
-    await expect(rows.first().locator('[data-testid="delete-version"]')).toBeVisible();
+    await expect(rows.first().locator('[data-testid="edit-version"] button')).toBeVisible();
+    await expect(rows.first().locator('[data-testid="delete-version"] button')).toBeVisible();
     const versions = (await byId(page, 'versions-table').boundingBox())!;
     const details = (await byId(page, 'detail-purl').boundingBox())!;
     expect(versions.x).toBeLessThan(details.x);
@@ -107,7 +106,7 @@ test.describe('services (REQ-SVC-007)', () => {
     await input(page, 'new-service-name').fill('invoices');
     await byId(page, 'save-new-service').click();
     await closed(page, 'new-service-dialog');
-    await expect(byId(page, 'service-row').filter({ hasText: 'invoices' })).toHaveCount(1);
+    await expect(svcRows(page).filter({ hasText: 'invoices' })).toHaveCount(1);
     expect(s.services.map((x) => x.name)).toContain('invoices');
   });
 
@@ -123,22 +122,24 @@ test.describe('services (REQ-SVC-007)', () => {
   test('services page: delete a row, and undo it', async ({ page }) => {
     const s = await withService(page, user);
     await page.goto('/services');
-    await byId(page, 'service-row').locator('[data-testid="delete-service"]').click();
+    await svcRows(page)
+      .getByRole('button', { name: /^Delete/ })
+      .click();
     await byId(page, 'confirm-ok').click();
     await expect.poll(() => s.services[0].archived).toBe(true);
-    await expect(byId(page, 'service-row')).toHaveCount(0);
+    await expect(svcRows(page)).toHaveCount(0);
     await closed(page, 'confirm-dialog');
     await byId(page, 'undo-delete').click();
     await expect.poll(() => s.services[0].archived).toBe(false);
-    await expect(byId(page, 'service-row')).toHaveCount(1);
+    await expect(svcRows(page)).toHaveCount(1);
   });
 
   test('a viewer gets none of it', async ({ page }) => {
     await withService(page, viewer);
     await page.goto('/services');
-    await expect(byId(page, 'service-row')).toHaveCount(1);
-    for (const id of ['new-service', 'delete-service', 'edit-service'])
-      await expect(byId(page, id)).toHaveCount(0);
+    await expect(svcRows(page)).toHaveCount(1);
+    await expect(byId(page, 'new-service')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /^(Delete|Edit) / })).toHaveCount(0);
   });
 });
 
@@ -196,14 +197,14 @@ test.describe('versions (REQ-VER-008)', () => {
 
   test('edit opens the version, delete asks first', async ({ page }) => {
     const { state } = await open(page);
-    const row = byId(page, 'version-row').filter({ hasText: '2.3.0' });
-    await row.locator('[data-testid="delete-version"]').click();
+    const row = verRows(page).filter({ hasText: '2.3.0' });
+    await row.locator('[data-testid="delete-version"] button').click();
     await byId(page, 'confirm-ok').click();
     await expect.poll(() => state.versions.find((v) => v.id === V230)?.archived).toBe(true);
     await closed(page, 'confirm-dialog');
-    await byId(page, 'version-row')
+    await verRows(page)
       .filter({ hasText: '2.4.0' })
-      .locator('[data-testid="edit-version"]')
+      .locator('[data-testid="edit-version"] button')
       .click();
     await expect(page).toHaveURL(new RegExp(`/versions/${V240}$`));
   });
@@ -211,18 +212,18 @@ test.describe('versions (REQ-VER-008)', () => {
   test('a deleted version can be restored', async ({ page }) => {
     const { state } = await open(page);
     await byId(page, 'include-archived').click();
-    await byId(page, 'version-row')
+    await verRows(page)
       .filter({ hasText: '2.2.0' })
-      .locator('[data-testid="restore-version"]')
+      .locator('[data-testid="restore-version"] button')
       .click();
     await expect.poll(() => state.versions.find((v) => v.id === V220)?.archived).toBe(false);
   });
 
   test('a viewer gets none of it', async ({ page }) => {
     await open(page, viewer);
-    await expect(byId(page, 'version-row')).not.toHaveCount(0);
-    for (const id of ['new-version', 'delete-version', 'edit-version'])
-      await expect(byId(page, id)).toHaveCount(0);
+    await expect(verRows(page)).not.toHaveCount(0);
+    await expect(byId(page, 'new-version')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /^(Delete|Edit) / })).toHaveCount(0);
   });
 });
 
@@ -271,18 +272,18 @@ test.describe('components (REQ-DEP-009)', () => {
     return { added };
   }
 
-  const rows = (page: Page) => byId(page, 'component-row');
+  const rows = (page: Page) => byId(page, 'components-table').locator('tbody tr');
 
   test('only components added by hand can be deleted', async ({ page }) => {
     await open(page);
     await expect(rows(page)).toHaveCount(2);
     await expect(rows(page).filter({ hasText: 'react' })).toContainText('From SBOM');
     await expect(
-      rows(page).filter({ hasText: 'react' }).locator('[data-testid="delete-component"]'),
+      rows(page).filter({ hasText: 'react' }).locator('[data-testid="delete-component"] button'),
     ).toHaveCount(0);
     await rows(page)
       .filter({ hasText: 'left-pad' })
-      .locator('[data-testid="delete-component"]')
+      .locator('[data-testid="delete-component"] button')
       .click();
     await byId(page, 'confirm-ok').click();
     await expect(rows(page)).toHaveCount(1);

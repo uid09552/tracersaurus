@@ -1,81 +1,17 @@
-<ix-application>
-  <ix-application-header name="Tracersaurus" data-testid="app-title">
-    @if (session.state() === 'ready') {
-      <ng-container *ngComponentOutlet="projectSwitcher()" />
-    }
-    <ix-avatar
-      slot="ix-application-header-avatar"
-      [username]="session.displayName() || 'Signed-in user'"
-      data-testid="profile-menu"
-    >
-      <ix-dropdown-item
-        label="User Profile"
-        icon="user"
-        data-testid="menu-user-profile"
-        (click)="go('/profile')"
+<div #shell data-testid="shell"></div>
+<div #page class="page">
+  @switch (session.state()) {
+    @case ('error') {
+      <app-error-state
+        [title]="session.error()?.title ?? 'Request failed'"
+        [traceId]="session.error()?.traceId"
       />
-      <ix-dropdown-item
-        label="Settings"
-        icon="cogwheel"
-        data-testid="menu-settings"
-        (click)="go('/settings')"
-      />
-      <ix-dropdown-item
-        label="Logout"
-        icon="log-out"
-        data-testid="menu-logout"
-        (click)="logout()"
-      />
-    </ix-avatar>
-  </ix-application-header>
-
-  <ix-menu data-testid="side-menu">
-    @for (entry of nav; track entry.testId) {
-      @if (entry.kind === 'category') {
-        <ix-menu-category
-          [label]="entry.label"
-          [icon]="entry.icon"
-          [attr.data-testid]="entry.testId"
-        >
-          @for (item of entry.items; track item.path) {
-            <ix-menu-item
-              [label]="item.label"
-              [icon]="item.icon"
-              [active]="isActive(item.path)"
-              [attr.data-testid]="item.testId"
-              (click)="go(item.path)"
-            />
-          }
-        </ix-menu-category>
-      } @else {
-        <ix-menu-item
-          [label]="entry.label"
-          [icon]="entry.icon"
-          [active]="isActive(entry.path)"
-          [attr.data-testid]="entry.testId"
-          (click)="go(entry.path)"
-        />
-      }
     }
-  </ix-menu>
-
-  <ix-content>
-    @if (session.devMode()) {
-      <ng-container *ngComponentOutlet="devBanner()" />
+    @case ('ready') {
+      <router-outlet />
     }
-    @switch (session.state()) {
-      @case ('error') {
-        <app-error-state
-          [title]="session.error()?.title ?? 'Request failed'"
-          [traceId]="session.error()?.traceId"
-        />
-      }
-      @case ('ready') {
-        <router-outlet />
-      }
-      @default {
-        <p data-testid="loading">Loading…</p>
-      }
+    @default {
+      <p data-testid="loading">Loading…</p>
     }
-  </ix-content>
-</ix-application>
+  }
+</div>

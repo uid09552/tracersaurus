@@ -27,12 +27,7 @@ async function axe(page: Page) {
 /** The page behind an open modal dialog is inert until it has closed. */
 async function closed(page: Page, dialog: string) {
   await expect(byId(page, dialog)).toBeHidden();
-  await page.waitForFunction(
-    () =>
-      !Array.from(document.querySelectorAll('ix-modal')).some(
-        (m) => m.shadowRoot?.querySelector('dialog')?.open,
-      ),
-  );
+  await expect(page.locator('[role="dialog"]:visible')).toHaveCount(0);
 }
 
 const user: Scenario = { roles: ['user'] };
@@ -65,7 +60,7 @@ test.describe('personal settings: API keys', () => {
     await byId(page, 'done-secret').click();
     await closed(page, 'key-dialog');
     // The list shows the prefix, never the secret.
-    const row = byId(page, 'key-row');
+    const row = byId(page, 'keys-table').locator('tbody tr');
     await expect(row).toHaveCount(1);
     await expect(row.locator('[data-testid="key-name"]')).toHaveText('release pipeline');
     await expect(row.locator('[data-testid="key-prefix"]')).toHaveText('trsk_abcdefghij01');
@@ -76,11 +71,13 @@ test.describe('personal settings: API keys', () => {
     // Opening the dialog again does not bring the secret back.
     await byId(page, 'create-key').click();
     await expect(byId(page, 'secret')).toHaveCount(0);
+    await expect(input(page, 'new-key-name')).toBeVisible();
+    await expect(page.getByRole('dialog').locator(':focus')).toHaveCount(1);
     await page.keyboard.press('Escape');
     await closed(page, 'key-dialog');
 
     // Revoking asks first.
-    await row.locator('[data-testid="revoke-key"]').click();
+    await row.locator('[data-testid="revoke-key"] button').click();
     await expect(byId(page, 'revoke-dialog')).toContainText('release pipeline');
     await byId(page, 'confirm-revoke').click();
     await closed(page, 'revoke-dialog');
@@ -94,7 +91,7 @@ test.describe('personal settings: API keys', () => {
     await byId(page, 'save-key').click();
     await expect(byId(page, 'error-name')).toBeVisible();
     await input(page, 'new-key-name').fill('ci');
-    await input(page, 'new-key-expiry').fill('2000-01-01');
+    await input(page, 'new-key-expiry').fill('2000/01/01');
     await byId(page, 'save-key').click();
     await expect(byId(page, 'error-expiry')).toContainText('future');
     expect(keys.created).toHaveLength(0);
@@ -145,7 +142,7 @@ test.describe('personal settings: API keys', () => {
 
   test('axe finds nothing', async ({ page }) => {
     await open(page, user, [{ name: 'live' }]);
-    await expect(byId(page, 'key-row')).toHaveCount(1);
+    await expect(byId(page, 'keys-table').locator('tbody tr')).toHaveCount(1);
     expect(await axe(page)).toEqual([]);
     await byId(page, 'create-key').click();
     await expect(byId(page, 'save-key')).toBeVisible();

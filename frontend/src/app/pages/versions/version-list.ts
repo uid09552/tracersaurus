@@ -1,3 +1,6 @@
+import { AppCheckbox, AppInput } from '../../shared/fields';
+import { AppModal } from '../../shared/modal';
+import { DataTable, TableAction, TableColumn } from '../../shared/data-table';
 import { formatDate } from '../../shared/dates';
 import { AutoMore } from '../../shared/auto-more';
 import {
@@ -27,7 +30,7 @@ import { Icon } from '../dashboard/icon';
   selector: 'app-version-list',
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   providers: [provideVersionsApi()],
-  imports: [AutoMore, ConfirmDialog, Icon, ErrorState],
+  imports: [AppCheckbox, AppInput, AppModal, DataTable, AutoMore, ConfirmDialog, Icon, ErrorState],
   template: `
     @if (!embedded()) {
       <a
@@ -56,12 +59,12 @@ import { Icon } from '../dashboard/icon';
     @if (error(); as e) {
       <app-error-state [title]="e.title" [traceId]="e.traceId" />
     } @else {
-      <ix-checkbox
+      <app-checkbox
         data-testid="include-archived"
         label="Show withdrawn versions"
         [checked]="includeArchived()"
         (checkedChange)="toggleArchived($event.detail)"
-      ></ix-checkbox>
+      ></app-checkbox>
 
       @if (!loading() && versions().length === 0) {
         <ix-empty-state
@@ -70,75 +73,15 @@ import { Icon } from '../dashboard/icon';
           subHeader="A pipeline records a version when it builds one."
         ></ix-empty-state>
       } @else {
-        <div class="table-scroll" tabindex="0" role="region" aria-label="Versions table">
-          <table class="table" data-testid="versions-table">
-            <caption class="visually-hidden">
-              Versions
-            </caption>
-            <thead>
-              <tr>
-                <th scope="col">Version</th>
-                <th scope="col">Stages</th>
-                <th scope="col">Released</th>
-                <th scope="col">Status</th>
-                @if (session.canWrite()) {
-                  <th scope="col">Actions</th>
-                }
-              </tr>
-            </thead>
-            <tbody>
-              @for (v of versions(); track v.id) {
-                <tr data-testid="version-row">
-                  <td>
-                    <a
-                      data-testid="version-link"
-                      [href]="'/projects/' + projectId + '/versions/' + v.id"
-                      (click)="go($event, ['/projects', projectId, 'versions', v.id])"
-                      >{{ v.version }}</a
-                    >
-                  </td>
-                  <td data-testid="version-stages">
-                    @for (s of v.stages; track s.stageId) {
-                      <span class="chip">{{ s.stageName }}: {{ label(s.state) }}</span>
-                    }
-                  </td>
-                  <td data-testid="version-released">
-                    {{ formatDate(v.releasedAt) }}
-                  </td>
-                  <td data-testid="version-status">{{ v.archived ? 'Withdrawn' : 'Active' }}</td>
-                  @if (session.canWrite()) {
-                    <td class="row-actions">
-                      <ix-button
-                        variant="secondary"
-                        outline
-                        data-testid="edit-version"
-                        (click)="open(v.id)"
-                        >Edit</ix-button
-                      >
-                      @if (v.archived) {
-                        <ix-button
-                          variant="secondary"
-                          outline
-                          data-testid="restore-version"
-                          (click)="setArchived(v, false)"
-                          >Restore</ix-button
-                        >
-                      } @else {
-                        <ix-button
-                          variant="secondary"
-                          outline
-                          data-testid="delete-version"
-                          (click)="remove(v)"
-                          >Delete</ix-button
-                        >
-                      }
-                    </td>
-                  }
-                </tr>
-              }
-            </tbody>
-          </table>
-        </div>
+        <app-data-table
+          testid="versions-table"
+          ariaLabel="Versions"
+          [rows]="versions()"
+          [columns]="columns"
+          [actions]="session.canWrite() ? actions : []"
+          (linked)="open($event.row.id)"
+          (acted)="act($event.row, $event.action)"
+        />
         @if (next()) {
           <ix-button variant="secondary" data-testid="more" [appAutoMore]="next()" (click)="more()"
             >Show more</ix-button
@@ -147,19 +90,19 @@ import { Icon } from '../dashboard/icon';
       }
     }
 
-    <ix-modal #dialog data-testid="new-version-dialog">
+    <app-modal size="720" #dialog data-testid="new-version-dialog">
       <ix-modal-header>New version</ix-modal-header>
       <ix-modal-content>
         @if (createError(); as message) {
           <p role="alert" data-testid="new-version-error">{{ message }}</p>
         }
-        <ix-input
+        <app-input
           data-testid="new-version-name"
           label="Version"
           helperText="For example 2.5.0"
           [value]="newVersion"
           (valueChange)="newVersion = $event.detail"
-        ></ix-input>
+        ></app-input>
       </ix-modal-content>
       <ix-modal-footer>
         <ix-button variant="secondary" (click)="dialog.dismissModal()">Cancel</ix-button>
@@ -167,7 +110,7 @@ import { Icon } from '../dashboard/icon';
           >Create</ix-button
         >
       </ix-modal-footer>
-    </ix-modal>
+    </app-modal>
     <app-confirm-dialog />
   `,
   styles: `
@@ -223,6 +166,46 @@ export class VersionList implements OnInit {
   protected readonly error = signal<ApiError | null>(null);
   protected readonly includeArchived = signal(false);
   protected readonly label = stateLabel;
+
+  protected readonly columns: TableColumn<VersionInfo>[] = [
+    {
+      id: 'version',
+      header: 'Version',
+      testid: 'version-link',
+      value: (v) => v.version,
+      href: (v) => `/projects/${this.projectId}/versions/${v.id}`,
+    },
+    {
+      id: 'stages',
+      header: 'Stages',
+      testid: 'version-stages',
+      value: () => '',
+      badges: (v) => v.stages.map((s) => `${s.stageName}: ${stateLabel(s.state)}`),
+    },
+    {
+      id: 'released',
+      header: 'Released',
+      testid: 'version-released',
+      value: (v) => formatDate(v.releasedAt),
+    },
+    {
+      id: 'status',
+      header: 'Status',
+      testid: 'version-status',
+      value: (v) => (v.archived ? 'Withdrawn' : 'Active'),
+    },
+  ];
+  protected readonly actions: TableAction<VersionInfo>[] = [
+    { id: 'edit-version', label: 'Edit' },
+    { id: 'restore-version', label: 'Restore', visible: (v) => v.archived },
+    { id: 'delete-version', label: 'Delete', visible: (v) => !v.archived },
+  ];
+
+  protected act(v: VersionInfo, action: string): void {
+    if (action === 'edit-version') this.open(v.id);
+    else if (action === 'restore-version') void this.setArchived(v, false);
+    else void this.remove(v);
+  }
 
   protected back(): string[] {
     return ['/projects', this.projectId, 'services', this.serviceId];

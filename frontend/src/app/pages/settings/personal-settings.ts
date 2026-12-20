@@ -1,4 +1,7 @@
+import { AppInput, AppSelect } from '../../shared/fields';
+import { AppModal } from '../../shared/modal';
 import { formatDate, formatDateTime } from '../../shared/dates';
+import { DataTable, TableAction, TableColumn } from '../../shared/data-table';
 import { AutoMore } from '../../shared/auto-more';
 import {
   CUSTOM_ELEMENTS_SCHEMA,
@@ -33,7 +36,7 @@ interface Modal {
   selector: 'app-personal-settings',
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   providers: [provideKeysApi()],
-  imports: [AutoMore, ErrorState, FormCard, PageHeader],
+  imports: [AppInput, AppSelect, AppModal, DataTable, AutoMore, ErrorState, FormCard, PageHeader],
   template: `
     <app-page-header
       icon="cog"
@@ -79,49 +82,14 @@ interface Modal {
       } @else if (!loading() && keys().length === 0) {
         <ix-empty-state data-testid="empty-state" header="No API keys yet"></ix-empty-state>
       } @else {
-        <table class="table" data-testid="keys-table">
-          <caption class="visually-hidden">
-            My API keys
-          </caption>
-          <thead>
-            <tr>
-              <th scope="col">Name</th>
-              <th scope="col">Key</th>
-              <th scope="col">Role</th>
-              <th scope="col">Expires</th>
-              <th scope="col">Last used</th>
-              <th scope="col">Status</th>
-              <th scope="col" class="end">Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            @for (k of keys(); track k.id) {
-              <tr data-testid="key-row">
-                <td data-testid="key-name">{{ k.name }}</td>
-                <td>
-                  <code data-testid="key-prefix">{{ k.prefix }}</code>
-                </td>
-                <td data-testid="key-role">{{ k.role }}</td>
-                <td data-testid="key-expiry" title="UTC">{{ day(k.expiresAt) }}</td>
-                <td data-testid="key-last-used" title="UTC">
-                  {{ k.lastUsedAt ? time(k.lastUsedAt) : 'Never' }}
-                </td>
-                <td data-testid="key-state">{{ state(k) }}</td>
-                <td class="end">
-                  @if (isActive(k)) {
-                    <ix-button
-                      variant="secondary"
-                      outline
-                      data-testid="revoke-key"
-                      (click)="askRevoke(k)"
-                      >Revoke</ix-button
-                    >
-                  }
-                </td>
-              </tr>
-            }
-          </tbody>
-        </table>
+        <app-data-table
+          testid="keys-table"
+          ariaLabel="My API keys"
+          [rows]="keys()"
+          [columns]="columns"
+          [actions]="actions"
+          (acted)="askRevoke($event.row)"
+        />
         @if (next()) {
           <ix-button variant="secondary" data-testid="more" [appAutoMore]="next()" (click)="more()"
             >Show more</ix-button
@@ -130,7 +98,8 @@ interface Modal {
       }
     </app-form-card>
 
-    <ix-modal
+    <app-modal
+      size="720"
       #createDialog
       data-testid="key-dialog"
       (dialogClose)="forgetSecret()"
@@ -163,18 +132,18 @@ interface Modal {
           @if (errors()['form']; as message) {
             <p role="alert" data-testid="error-form">{{ message }}</p>
           }
-          <ix-input
+          <app-input
             data-testid="new-key-name"
             label="Name"
             helperText="What the key is for, for example the pipeline"
             [value]="name"
             (valueChange)="name = $event.detail"
-            [class.ix-invalid]="!!errors()['name']"
-          ></ix-input>
+            [invalid]="!!errors()['name']"
+          ></app-input>
           @if (errors()['name']; as message) {
             <p data-testid="error-name">{{ message }}</p>
           }
-          <ix-select
+          <app-select
             data-testid="new-key-role"
             label="Role"
             [value]="role"
@@ -183,16 +152,16 @@ interface Modal {
             @for (r of roles(); track r) {
               <ix-select-item [label]="r" [value]="r" />
             }
-          </ix-select>
-          <ix-input
+          </app-select>
+          <app-input
             data-testid="new-key-expiry"
             label="Expires on"
             type="date"
             helperText="At most 365 days from today"
             [value]="expiry"
             (valueChange)="expiry = $event.detail"
-            [class.ix-invalid]="!!errors()['expiry']"
-          ></ix-input>
+            [invalid]="!!errors()['expiry']"
+          ></app-input>
           @if (errors()['expiry']; as message) {
             <p data-testid="error-expiry">{{ message }}</p>
           }
@@ -204,9 +173,9 @@ interface Modal {
           >
         </ix-modal-footer>
       }
-    </ix-modal>
+    </app-modal>
 
-    <ix-modal #revokeDialog data-testid="revoke-dialog">
+    <app-modal size="720" #revokeDialog data-testid="revoke-dialog">
       <ix-modal-header>Revoke API key</ix-modal-header>
       <ix-modal-content>
         <p>
@@ -221,7 +190,7 @@ interface Modal {
         <ix-button variant="secondary" (click)="revokeDialog.dismissModal()">Cancel</ix-button>
         <ix-button data-testid="confirm-revoke" (click)="revoke()">Revoke key</ix-button>
       </ix-modal-footer>
-    </ix-modal>
+    </app-modal>
   `,
   styles: `
     .note {
@@ -263,6 +232,27 @@ export class PersonalSettings implements OnInit {
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
 
   protected readonly keys = signal<KeyInfo[]>([]);
+  protected readonly columns: TableColumn<KeyInfo>[] = [
+    { id: 'name', header: 'Name', testid: 'key-name', value: (k) => k.name },
+    { id: 'prefix', header: 'Key', testid: 'key-prefix', mono: true, value: (k) => k.prefix },
+    { id: 'role', header: 'Role', testid: 'key-role', value: (k) => k.role },
+    { id: 'expires', header: 'Expires', testid: 'key-expiry', value: (k) => this.day(k.expiresAt) },
+    {
+      id: 'lastUsed',
+      header: 'Last used',
+      testid: 'key-last-used',
+      value: (k) => (k.lastUsedAt ? this.time(k.lastUsedAt) : 'Never'),
+    },
+    { id: 'status', header: 'Status', testid: 'key-state', value: (k) => this.state(k) },
+  ];
+  protected readonly actions: TableAction<KeyInfo>[] = [
+    {
+      id: 'revoke-key',
+      label: 'Revoke',
+      visible: (k) => this.isActive(k),
+      name: (k) => `Revoke ${k.name}`,
+    },
+  ];
   protected readonly next = signal<string | undefined>(undefined);
   protected readonly loading = signal(true);
   protected readonly error = signal<ApiError | null>(null);
@@ -291,7 +281,7 @@ export class PersonalSettings implements OnInit {
 
   private dialog(name: 'createDialog' | 'revokeDialog'): Modal {
     const index = name === 'createDialog' ? 0 : 1;
-    return this.host.nativeElement.querySelectorAll('ix-modal')[index] as unknown as Modal;
+    return this.host.nativeElement.querySelectorAll('app-modal')[index] as unknown as Modal;
   }
 
   async ngOnInit(): Promise<void> {

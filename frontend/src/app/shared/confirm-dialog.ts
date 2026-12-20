@@ -1,3 +1,4 @@
+import { AppModal } from './modal';
 import { CUSTOM_ELEMENTS_SCHEMA, Component, ElementRef, signal, viewChild } from '@angular/core';
 
 interface Modal extends HTMLElement {
@@ -7,10 +8,12 @@ interface Modal extends HTMLElement {
 
 /** "Are you sure?" before something is deleted. `ask` answers true only for the confirm button. */
 @Component({
+  imports: [AppModal],
   selector: 'app-confirm-dialog',
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   template: `
-    <ix-modal
+    <app-modal
+      size="720"
       #modal
       data-testid="confirm-dialog"
       (dialogClose)="settle(false)"
@@ -26,7 +29,7 @@ interface Modal extends HTMLElement {
           >Delete</ix-button
         >
       </ix-modal-footer>
-    </ix-modal>
+    </app-modal>
   `,
 })
 export class ConfirmDialog {

@@ -1,8 +1,12 @@
+import { AppCheckbox, AppInput, AppTextarea } from '../../shared/fields';
+import { AppModal } from '../../shared/modal';
 import { formatDate } from '../../shared/dates';
 import { AutoMore } from '../../shared/auto-more';
+import { DataTable, TableAction, TableColumn } from '../../shared/data-table';
 import {
   CUSTOM_ELEMENTS_SCHEMA,
   Component,
+  computed,
   ElementRef,
   OnInit,
   inject,
@@ -13,15 +17,7 @@ import { ApiError, FieldProblem, LabelInfo, PROJECTS_API, ProjectInfo } from '..
 import { SessionService } from '../../auth/session.service';
 import { ErrorState } from '../../states/error-state';
 import { ProjectsService } from '../../shell/projects.service';
-import {
-  Filters,
-  ariaSort,
-  fieldErrors,
-  nextSort,
-  parseLabels,
-  queryFor,
-  readQuery,
-} from './projects.logic';
+import { Filters, fieldErrors, nextSort, parseLabels, queryFor, readQuery } from './projects.logic';
 
 /** The two `ix-modal` methods the page calls. */
 interface Modal {
@@ -38,18 +34,18 @@ interface Modal {
 @Component({
   selector: 'app-projects',
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
-  imports: [AutoMore, ErrorState],
+  imports: [AppCheckbox, AppInput, AppTextarea, AppModal, AutoMore, DataTable, ErrorState],
   template: `
     <h1 class="ix-text-h1" data-testid="page-title">Projects</h1>
 
     <div class="toolbar">
-      <ix-input
+      <app-input
         data-testid="search"
         label="Search by name"
         placeholder="Name contains"
         [value]="filters().q"
         (valueChange)="search($event.detail)"
-      ></ix-input>
+      ></app-input>
       @if (session.canWrite()) {
         <ix-button data-testid="create-project" icon="plus" (click)="openCreate()"
           >New project</ix-button
@@ -78,104 +74,18 @@ interface Modal {
         [header]="hasFilters() ? 'No project matches' : 'No projects yet'"
       ></ix-empty-state>
     } @else {
-      <div
-        class="table-scroll project-table-scroll"
-        tabindex="0"
-        role="region"
-        aria-label="Projects table"
-      >
-        <table class="table" data-testid="project-table">
-          <thead>
-            <tr>
-              <th scope="col" [attr.aria-sort]="sortOf('name')">
-                <button type="button" class="sort" data-testid="sort-name" (click)="sortBy('name')">
-                  Name {{ arrow('name') }}
-                </button>
-              </th>
-              <th scope="col">Labels</th>
-              <th scope="col" [attr.aria-sort]="sortOf('createdAt')">
-                <button
-                  type="button"
-                  class="sort"
-                  data-testid="sort-created"
-                  (click)="sortBy('createdAt')"
-                >
-                  Created {{ arrow('createdAt') }}
-                </button>
-              </th>
-              <th scope="col" class="end">Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            @for (p of items(); track p.id) {
-              <tr data-testid="project-row" (dblclick)="open(p)">
-                <td>
-                  <strong data-testid="project-name-text">{{ p.name }}</strong>
-                  @if (p.description) {
-                    <div class="soft">{{ p.description }}</div>
-                  }
-                </td>
-                <td>
-                  <div class="labels">
-                    @for (l of p.labels; track l) {
-                      <span class="label">{{ l }}</span>
-                    }
-                  </div>
-                </td>
-                <td>{{ formatDate(p.audit.createdAt) }}</td>
-                <td class="end" (dblclick)="$event.stopPropagation()">
-                  <div class="actions">
-                    <ix-icon-button
-                      variant="secondary"
-                      size="16"
-                      icon="arrow-right"
-                      [id]="'project-open-' + p.id"
-                      [attr.aria-label]="'Open ' + p.name + ' dashboard'"
-                      data-testid="open-project"
-                      (click)="open(p)"
-                    ></ix-icon-button>
-                    <ix-tooltip
-                      [attr.for]="'#project-open-' + p.id"
-                      [attr.aria-label]="'Open ' + p.name + ' dashboard'"
-                      >Open {{ p.name }} dashboard</ix-tooltip
-                    >
-                    <ix-icon-button
-                      variant="secondary"
-                      size="16"
-                      icon="cogwheel"
-                      [id]="'project-settings-' + p.id"
-                      [attr.aria-label]="'Stages and services for ' + p.name"
-                      data-testid="project-settings"
-                      (click)="settings(p)"
-                    ></ix-icon-button>
-                    <ix-tooltip
-                      [attr.for]="'#project-settings-' + p.id"
-                      [attr.aria-label]="'Stages and services for ' + p.name"
-                      >Stages and services for {{ p.name }}</ix-tooltip
-                    >
-                    @if (session.canWrite()) {
-                      <ix-icon-button
-                        variant="secondary"
-                        size="16"
-                        icon="pen"
-                        [id]="'project-edit-' + p.id"
-                        [attr.aria-label]="'Edit ' + p.name"
-                        data-testid="edit-project"
-                        (click)="openEdit(p, $event)"
-                      ></ix-icon-button>
-                      <ix-tooltip
-                        [attr.for]="'#project-edit-' + p.id"
-                        [attr.aria-label]="'Edit ' + p.name"
-                        >Edit {{ p.name }}</ix-tooltip
-                      >
-                    }
-                  </div>
-                </td>
-              </tr>
-            }
-          </tbody>
-        </table>
-      </div>
+      <app-data-table
+        testid="project-table"
+        ariaLabel="Projects"
+        [rows]="items()"
+        [columns]="columns"
+        [actions]="actions()"
+        [sortColumn]="sortColumn()"
+        [sortDescending]="sortDescending()"
+        (sorted)="sortBy(asColumn($event))"
+        (opened)="open($event)"
+        (acted)="act($event.row, $event.action)"
+      />
       @if (next()) {
         <ix-button variant="secondary" data-testid="more" [appAutoMore]="next()" (click)="more()"
           >Show more</ix-button
@@ -183,7 +93,8 @@ interface Modal {
       }
     }
 
-    <ix-modal
+    <app-modal
+      size="720"
       #dialog
       data-testid="project-dialog"
       (dialogClose)="closed()"
@@ -195,42 +106,41 @@ interface Modal {
           @if (errors()['form']; as message) {
             <p role="alert" data-testid="error-form">{{ message }}</p>
           }
-          <ix-input
+          <app-input
             data-testid="project-name"
             label="Name"
             [value]="name"
             (valueChange)="name = $event.detail"
             [invalidText]="errors()['name']"
-            [class.ix-invalid]="!!errors()['name']"
-          ></ix-input>
+            [invalid]="!!errors()['name']"
+          ></app-input>
           @if (errors()['name']; as message) {
             <p data-testid="error-name">{{ message }}</p>
           }
-          <ix-textarea
+          <app-textarea
             data-testid="project-description"
             label="Description"
-            textarea-width="100%"
             [value]="description"
             (valueChange)="description = $event.detail"
-          ></ix-textarea>
-          <ix-input
+          ></app-textarea>
+          <app-input
             data-testid="project-labels"
             label="Labels"
-            helper-text="Separate with commas: lowercase letters, digits, dots, dashes"
+            helperText="Separate with commas: lowercase letters, digits, dots, dashes"
             [value]="labelText"
             (valueChange)="labelText = $event.detail"
-            [class.ix-invalid]="!!errors()['labels']"
-          ></ix-input>
+            [invalid]="!!errors()['labels']"
+          ></app-input>
           @if (errors()['labels']; as message) {
             <p data-testid="error-labels">{{ message }}</p>
           }
           @if (editing()) {
-            <ix-checkbox
+            <app-checkbox
               data-testid="project-archived"
               label="Archived"
               [checked]="archived"
               (checkedChange)="archived = $event.detail"
-            ></ix-checkbox>
+            ></app-checkbox>
           }
         </div>
       </ix-modal-content>
@@ -240,7 +150,7 @@ interface Modal {
           >Save</ix-button
         >
       </ix-modal-footer>
-    </ix-modal>
+    </app-modal>
   `,
   styles: `
     .toolbar {
@@ -299,7 +209,7 @@ export class Projects implements OnInit {
 
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly dialogRef = () =>
-    this.host.nativeElement.querySelector('ix-modal') as unknown as Modal;
+    this.host.nativeElement.querySelector('app-modal') as unknown as Modal;
 
   protected readonly filters = signal<Filters>({ q: '', labels: [], sort: 'name' });
   protected readonly items = signal<ProjectInfo[]>([]);
@@ -340,17 +250,64 @@ export class Projects implements OnInit {
     });
   }
 
-  protected sortOf(column: 'name' | 'createdAt'): string {
-    return ariaSort(this.filters().sort, column);
-  }
+  protected readonly columns: TableColumn<ProjectInfo>[] = [
+    {
+      id: 'name',
+      header: 'Name',
+      sortable: true,
+      bold: true,
+      opens: true,
+      textTestid: 'project-name-text',
+      value: (p) => p.name,
+      sub: (p) => p.description ?? '',
+    },
+    { id: 'labels', header: 'Labels', value: () => '', badges: (p) => p.labels },
+    {
+      id: 'createdAt',
+      header: 'Created',
+      sortable: true,
+      value: (p) => formatDate(p.audit.createdAt),
+    },
+  ];
+  protected readonly actions = computed<TableAction<ProjectInfo>[]>(() => [
+    {
+      id: 'open-project',
+      label: 'Open dashboard',
+      icon: 'angle-right',
+      name: (p) => `Open ${p.name} dashboard`,
+    },
+    {
+      id: 'project-settings',
+      label: 'Stages and services',
+      icon: 'settings',
+      name: (p) => `Stages and services for ${p.name}`,
+    },
+    ...(this.session.canWrite()
+      ? [
+          {
+            id: 'edit-project',
+            label: 'Edit',
+            icon: 'edit',
+            name: (p: ProjectInfo) => `Edit ${p.name}`,
+          },
+        ]
+      : []),
+  ]);
+  protected readonly sortColumn = computed(() => this.filters().sort.replace(/^-/, ''));
+  protected readonly sortDescending = computed(() => this.filters().sort.startsWith('-'));
 
-  protected arrow(column: 'name' | 'createdAt'): string {
-    const state = this.sortOf(column);
-    return state === 'ascending' ? '▲' : state === 'descending' ? '▼' : '';
+  protected asColumn(id: string): 'name' | 'createdAt' {
+    return id === 'createdAt' ? 'createdAt' : 'name';
   }
 
   protected sortBy(column: 'name' | 'createdAt'): void {
     void this.apply({ ...this.filters(), sort: nextSort(this.filters().sort, column) });
+  }
+
+  protected act(project: ProjectInfo, action: string): void {
+    if (action === 'open-project') this.open(project);
+    else if (action === 'project-settings') this.settings(project);
+    else void this.openEdit(project);
   }
 
   private async loadLabels(): Promise<void> {
@@ -430,8 +387,8 @@ export class Projects implements OnInit {
     void this.dialogRef().showModal();
   }
 
-  protected async openEdit(project: ProjectInfo, event: MouseEvent): Promise<void> {
-    if (event.detail > 1 || this.openingEdit) return;
+  protected async openEdit(project: ProjectInfo): Promise<void> {
+    if (this.openingEdit) return;
     this.openingEdit = true;
     try {
       const { project: fresh, etag } = await this.api.get(project.id);

@@ -1,3 +1,5 @@
+import { AppCheckbox, AppInput, AppTextarea } from '../../shared/fields';
+import { AppModal } from '../../shared/modal';
 import { formatDateTime } from '../../shared/dates';
 import {
   CUSTOM_ELEMENTS_SCHEMA,
@@ -62,6 +64,10 @@ type Failure = { title: string; traceId?: string };
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   providers: [provideTrainsApi(), provideDependenciesApi()],
   imports: [
+    AppCheckbox,
+    AppInput,
+    AppTextarea,
+    AppModal,
     ContextMenu,
     Icon,
     DependencyGraph,
@@ -103,12 +109,12 @@ type Failure = { title: string; traceId?: string };
               <legend>Stages</legend>
               @for (name of stageNames(); track name) {
                 <span [class]="'chip tone-' + toneOf(name)">
-                  <ix-checkbox
+                  <app-checkbox
                     [attr.data-testid]="'stage-filter-' + name"
                     [label]="name"
                     [checked]="selected().includes(name)"
                     (checkedChange)="toggleStage(name, $event.detail)"
-                  ></ix-checkbox>
+                  ></app-checkbox>
                 </span>
               }
             </fieldset>
@@ -303,63 +309,61 @@ type Failure = { title: string; traceId?: string };
       }
     </div>
     <app-context-menu />
-    <ix-modal data-testid="train-dialog">
+    <app-modal size="720" data-testid="train-dialog">
       <ix-modal-header>New release train</ix-modal-header>
       <ix-modal-content>
         @if (errors()['form']; as message) {
           <p role="alert" data-testid="error-form">{{ message }}</p>
         }
-        <ix-input
+        <app-input
           data-testid="train-name"
           label="Name"
           [value]="name"
           (valueChange)="name = $event.detail"
-          [class.ix-invalid]="!!errors()['name']"
-        ></ix-input>
+          [invalid]="!!errors()['name']"
+        ></app-input>
         @if (errors()['name']; as message) {
           <p role="alert" data-testid="error-name">{{ message }}</p>
         }
-        <ix-input
+        <app-input
           data-testid="train-start"
           label="Start date"
           type="date"
           [value]="startDate"
           (valueChange)="startDate = $event.detail"
-        ></ix-input>
+        ></app-input>
         @if (errors()['startDate']; as message) {
           <p role="alert" data-testid="error-start">{{ message }}</p>
         }
-        <ix-input
+        <app-input
           data-testid="train-end"
           label="End date"
           type="date"
           [value]="endDate"
           (valueChange)="endDate = $event.detail"
-        ></ix-input>
+        ></app-input>
         @if (errors()['endDate']; as message) {
           <p role="alert" data-testid="error-end">{{ message }}</p>
         }
-        <ix-textarea
+        <app-textarea
           data-testid="train-description"
           label="Description"
           [value]="description"
           (valueChange)="description = $event.detail"
-        ></ix-textarea>
+        ></app-textarea>
       </ix-modal-content>
       <ix-modal-footer>
         <ix-button variant="secondary" (click)="dialog().dismissModal()">Cancel</ix-button>
         <ix-button data-testid="save-train" (click)="saveTrain()">Create train</ix-button>
       </ix-modal-footer>
-    </ix-modal>
+    </app-modal>
   `,
   styles: `
     :host {
       display: block;
-      background: #eef2f8;
       min-height: 100%;
-      margin: calc(var(--theme-space-4, 1rem) * -1);
-      padding: 1.25rem 1.5rem 2rem;
-      color: #1b2a41;
+      padding-block-end: 2rem;
+      color: var(--cs-heading);
     }
     .head h1 {
       margin: 0;
@@ -369,7 +373,7 @@ type Failure = { title: string; traceId?: string };
     }
     .sub {
       margin: 0.25rem 0 0;
-      color: #4b5b73;
+      color: var(--cs-secondary);
     }
     .toolbar {
       display: flex;
@@ -403,7 +407,7 @@ type Failure = { title: string; traceId?: string };
       --ix-checkbox--border-color--checked: #8a63d2;
     }
     .toolbar > * {
-      background: #fff;
+      background: var(--cs-container);
       border-radius: 0.7rem;
       box-shadow:
         0 2px 10px rgb(20 40 80 / 8%),
@@ -419,7 +423,7 @@ type Failure = { title: string; traceId?: string };
       align-items: center;
       gap: 0.6rem;
       padding: 0.25rem 0.9rem;
-      color: #1b2a41;
+      color: var(--cs-heading);
     }
     .stages {
       display: flex;
@@ -480,7 +484,7 @@ type Failure = { title: string; traceId?: string };
       min-width: 0;
     }
     .card {
-      background: #fff;
+      background: var(--cs-container);
       border-radius: 0.9rem;
       box-shadow:
         0 2px 10px rgb(20 40 80 / 8%),
@@ -501,7 +505,7 @@ type Failure = { title: string; traceId?: string };
       font-weight: 600;
     }
     .accent {
-      color: #1f6fe0;
+      color: var(--cs-accent);
     }
     .close {
       all: unset;
@@ -511,7 +515,7 @@ type Failure = { title: string; traceId?: string };
       display: inline-flex;
     }
     .close:hover {
-      background: #eef2f8;
+      background: var(--cs-raised);
     }
     .dtitle {
       display: flex;
@@ -530,13 +534,13 @@ type Failure = { title: string; traceId?: string };
       font-weight: 500;
     }
     .pill.ok {
-      background: #e3f6ea;
-      color: #1c7a43;
+      background: var(--cs-ok-bg);
+      color: var(--cs-ok-text);
       border: 1px solid #8fd3a9;
     }
     .pill.tag {
-      background: #eef2f8;
-      color: #1b2a41;
+      background: var(--cs-raised);
+      color: var(--cs-heading);
       margin-inline-end: 0.5rem;
     }
     .pills {
@@ -545,18 +549,18 @@ type Failure = { title: string; traceId?: string };
     .tabs {
       display: flex;
       gap: 1.5rem;
-      border-bottom: 1px solid #dfe5ee;
+      border-bottom: 1px solid var(--cs-border);
       margin-block: 0.75rem;
     }
     .tabs button {
       all: unset;
       cursor: pointer;
       padding: 0.6rem 0.1rem;
-      color: #4b5b73;
+      color: var(--cs-secondary);
       border-bottom: 3px solid transparent;
     }
     .tabs button[aria-selected='true'] {
-      color: #1f6fe0;
+      color: var(--cs-accent);
       font-weight: 600;
       border-bottom-color: #1f6fe0;
     }
@@ -579,7 +583,7 @@ type Failure = { title: string; traceId?: string };
       margin-top: 1rem;
     }
     .more {
-      color: #1f6fe0;
+      color: var(--cs-accent);
       text-decoration: none;
       font-size: 0.875rem;
       display: inline-flex;
@@ -596,7 +600,7 @@ type Failure = { title: string; traceId?: string };
       margin: 0 0 0.5rem;
     }
     dt {
-      color: #4b5b73;
+      color: var(--cs-secondary);
     }
     dd {
       margin: 0;
@@ -612,7 +616,7 @@ type Failure = { title: string; traceId?: string };
       color: #1c9a56;
     }
     .soft {
-      color: #4b5b73;
+      color: var(--cs-secondary);
     }
   `,
 })
@@ -731,7 +735,7 @@ export class Dashboard implements OnInit, OnDestroy {
   }
 
   protected dialog(): Modal {
-    return this.host.nativeElement.querySelector('ix-modal') as unknown as Modal;
+    return this.host.nativeElement.querySelector('app-modal') as unknown as Modal;
   }
 
   protected toneOf(stage: string): number {

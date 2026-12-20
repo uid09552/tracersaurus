@@ -1,3 +1,4 @@
+import { AppCheckbox, AppInput, AppTextarea } from '../../shared/fields';
 import { VersionList } from '../versions/version-list';
 import { Icon } from '../dashboard/icon';
 import { CUSTOM_ELEMENTS_SCHEMA, Component, OnInit, inject, signal } from '@angular/core';
@@ -16,7 +17,8 @@ import { ErrorState } from '../../states/error-state';
 import { FormCard } from '../../shared/form-card';
 import { PageHeader } from '../../shared/page-header';
 import { fieldErrors } from '../projects/projects.logic';
-import { checkTag, suggestKeys, tagKeysOf } from './settings.logic';
+import { tagKeysOf } from './settings.logic';
+import { AttributeEditorPanel, AttributesEdit } from '../../shared/attribute-editor';
 
 /**
  * A service (T3.4): its description and purl, its tags (with key suggestions
@@ -28,7 +30,17 @@ import { checkTag, suggestKeys, tagKeysOf } from './settings.logic';
   selector: 'app-service-detail',
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   providers: [provideSettingsApi()],
-  imports: [VersionList, Icon, ErrorState, FormCard, PageHeader],
+  imports: [
+    AppCheckbox,
+    AppInput,
+    AppTextarea,
+    VersionList,
+    Icon,
+    ErrorState,
+    FormCard,
+    PageHeader,
+    AttributeEditorPanel,
+  ],
   template: `
     <a [href]="'/projects/' + projectId" class="back-link" (click)="back($event)"
       ><app-icon name="back" />Back to the project</a
@@ -52,28 +64,26 @@ import { checkTag, suggestKeys, tagKeysOf } from './settings.logic';
           <app-form-card heading="Details" headingId="details-heading" icon="info" [compact]="true">
             <div class="form-split">
               <div>
-                <ix-input
+                <app-input
                   data-testid="detail-purl"
                   label="Package URL"
                   [disabled]="!session.canWrite()"
                   [value]="purl"
                   (valueChange)="purl = $event.detail"
-                  [class.ix-invalid]="!!messages()['purl']"
-                ></ix-input>
+                  [invalid]="!!messages()['purl']"
+                ></app-input>
                 @if (messages()['purl']; as message) {
                   <p role="alert" data-testid="error-purl">{{ message }}</p>
                 }
               </div>
               <div>
-                <ix-textarea
+                <app-textarea
                   data-testid="detail-description"
                   label="Description"
-                  textarea-rows="3"
-                  textarea-width="100%"
                   [disabled]="!session.canWrite()"
                   [value]="description"
                   (valueChange)="description = $event.detail"
-                ></ix-textarea>
+                ></app-textarea>
               </div>
               @if (session.canWrite()) {
                 <div class="form-actions">
@@ -89,58 +99,28 @@ import { checkTag, suggestKeys, tagKeysOf } from './settings.logic';
           </app-form-card>
 
           <app-form-card heading="Tags" headingId="tags-heading" icon="tag" [compact]="true">
-            <ul class="list" data-testid="tag-list">
-              @for (t of tagEntries(); track t[0]) {
-                <li class="row" data-testid="tag-row">
-                  <span
-                    ><strong data-testid="tag-key-text">{{ t[0] }}</strong> =
-                    <span data-testid="tag-value-text">{{ t[1] }}</span></span
-                  >
-                  @if (session.canWrite()) {
-                    <ix-button
-                      variant="secondary"
-                      data-testid="remove-tag"
-                      (click)="removeTag(t[0])"
-                      >Remove</ix-button
+            @if (!session.canWrite()) {
+              <ul class="list" data-testid="tag-list">
+                @for (t of tagEntries(); track t[0]) {
+                  <li class="row" data-testid="tag-row">
+                    <span
+                      ><strong data-testid="tag-key-text">{{ t[0] }}</strong> =
+                      <span data-testid="tag-value-text">{{ t[1] }}</span></span
                     >
-                  }
-                </li>
-              }
-            </ul>
+                  </li>
+                }
+              </ul>
+            }
             @if (session.canWrite()) {
-              <div class="toolbar">
-                <ix-input
-                  data-testid="tag-key-input"
-                  label="Key"
-                  [value]="tagKey"
-                  (valueChange)="typeKey($event.detail)"
-                ></ix-input>
-                <ix-input
-                  data-testid="tag-value-input"
-                  label="Value"
-                  [value]="tagValue"
-                  (valueChange)="tagValue = $event.detail"
-                ></ix-input>
-                <ix-button data-testid="add-tag" (click)="addTag()"
-                  ><app-icon class="btn-icon" name="plus" />Add tag</ix-button
-                >
-              </div>
-              @if (suggestions().length > 0) {
-                <div class="chips" role="group" aria-label="Known tag keys">
-                  @for (k of suggestions(); track k) {
-                    <ix-button
-                      variant="secondary"
-                      data-testid="key-suggestion"
-                      (click)="pickKey(k)"
-                      >{{ k }}</ix-button
-                    >
-                  }
-                </div>
-              }
-              @if (messages()['tag']; as message) {
-                <p role="alert" data-testid="error-tag">{{ message }}</p>
-              }
-              <ix-button data-testid="save-tags" [disabled]="!tagsChanged()" (click)="saveTags()"
+              <app-attribute-editor
+                [value]="tags()"
+                [suggestions]="known()"
+                (edited)="editTags($event)"
+              />
+              <ix-button
+                data-testid="save-tags"
+                [disabled]="!tagsChanged() || !tagsValid()"
+                (click)="saveTags()"
                 ><app-icon class="btn-icon" name="save" />Save tags</ix-button
               >
               @if (messages()['tags']; as message) {
@@ -162,13 +142,13 @@ import { checkTag, suggestKeys, tagKeysOf } from './settings.logic';
             <ul class="list" data-testid="rule-list">
               @for (s of stages(); track s.id) {
                 <li class="row" data-testid="rule-row">
-                  <ix-checkbox
+                  <app-checkbox
                     [attr.data-testid]="'rule-mandatory-' + s.name"
                     [label]="s.name + ' is mandatory'"
                     [disabled]="!session.canWrite()"
                     [checked]="mandatory().has(s.id)"
                     (checkedChange)="setMandatory(s.id, $event.detail)"
-                  ></ix-checkbox>
+                  ></app-checkbox>
                 </li>
               }
             </ul>
@@ -267,12 +247,10 @@ export class ServiceDetail implements OnInit {
   protected readonly tags = signal<Record<string, string>>({});
   protected readonly mandatory = signal<Set<string>>(new Set());
   protected readonly known = signal<string[]>([]);
-  protected readonly suggestions = signal<string[]>([]);
 
   protected purl = '';
   protected description = '';
-  protected tagKey = '';
-  protected tagValue = '';
+  protected readonly tagsValid = signal(true);
 
   /** A plain link that routes inside the app (`RouterLink` would land in the first bundle). */
   protected back(event: Event): void {
@@ -336,30 +314,9 @@ export class ServiceDetail implements OnInit {
       : [{ pointer: '', message: problem.detail ?? problem.title }];
   }
 
-  protected typeKey(text: string): void {
-    this.tagKey = text;
-    this.suggestions.set(suggestKeys(this.known(), text, Object.keys(this.tags())));
-  }
-
-  protected pickKey(key: string): void {
-    this.tagKey = key;
-    this.suggestions.set([]);
-  }
-
-  protected addTag(): void {
-    const key = this.tagKey.trim();
-    const message = checkTag(key, this.tagValue, this.tags());
-    this.messages.update((m) => ({ ...m, tag: message ?? '' }));
-    if (message) return;
-    this.tags.update((t) => ({ ...t, [key]: this.tagValue }));
-    this.tagKey = '';
-    this.tagValue = '';
-    this.suggestions.set([]);
-    this.saved.set('');
-  }
-
-  protected removeTag(key: string): void {
-    this.tags.update((tags) => Object.fromEntries(Object.entries(tags).filter(([k]) => k !== key)));
+  protected editTags(edit: AttributesEdit): void {
+    this.tags.set(edit.value);
+    this.tagsValid.set(edit.valid);
     this.saved.set('');
   }
 

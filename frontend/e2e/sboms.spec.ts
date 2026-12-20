@@ -24,12 +24,12 @@ test.describe('SBOM upload (REQ-SBOM-008)', () => {
     page,
   }) => {
     const sboms = await open(page, { roles: ['user'] }, { existing: true });
-    await expect(byId(page, 'sbom-row')).toHaveCount(1);
+    await expect(byId(page, 'sbom-table').locator('tbody tr')).toHaveCount(1);
     await byId(page, 'sbom-file').setInputFiles(FIXTURE);
     await expect(byId(page, 'upload-summary')).toHaveText('parsed, 3 components', {
       timeout: 10_000,
     });
-    await expect(byId(page, 'sbom-row')).toHaveCount(2);
+    await expect(byId(page, 'sbom-table').locator('tbody tr')).toHaveCount(2);
     await expect(byId(page, 'sbom-status').first()).toHaveText('parsed');
     await expect(byId(page, 'sbom-components').first()).toHaveText('3');
     expect(sboms.uploads).toHaveLength(1);
@@ -56,13 +56,13 @@ test.describe('SBOM upload (REQ-SBOM-008)', () => {
 
   test('a viewer sees the revisions but has no upload control', async ({ page }) => {
     await open(page, { roles: ['viewer'] }, { existing: true });
-    await expect(byId(page, 'sbom-row')).toHaveCount(1);
+    await expect(byId(page, 'sbom-table').locator('tbody tr')).toHaveCount(1);
     await expect(byId(page, 'sbom-file')).toHaveCount(0);
   });
 
   test('has no accessibility violations', async ({ page }) => {
     await open(page, { roles: ['user'] }, { existing: true });
-    await expect(byId(page, 'sbom-row')).toHaveCount(1);
+    await expect(byId(page, 'sbom-table').locator('tbody tr')).toHaveCount(1);
     const result = await new AxeBuilder({ page })
       .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
       .analyze();

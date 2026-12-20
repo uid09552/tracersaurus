@@ -190,8 +190,8 @@ test.describe('empty dashboard', () => {
     await expect.poll(() => header(page, 'empty-state')).toBe('No release trains yet');
     await byId(page, 'empty-state').getByRole('button', { name: 'New release train' }).click();
     await page.locator('[data-testid="train-name"] input').fill('RTrain-2026.12');
-    await page.locator('[data-testid="train-start"] input').fill('2026-12-01');
-    await page.locator('[data-testid="train-end"] input').fill('2027-01-31');
+    await page.locator('[data-testid="train-start"] input').fill('2026/12/01');
+    await page.locator('[data-testid="train-end"] input').fill('2027/01/31');
     await byId(page, 'save-train').click();
 
     await expect(page).toHaveURL(/[?&]train=00000000-0000-4000-8000-0000000042/);

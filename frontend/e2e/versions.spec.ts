@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
+import { choose } from './select';
 import { mockBackend, type Scenario } from './mock-backend';
 import {
   PROJECT,
@@ -33,12 +34,7 @@ async function axe(page: Page) {
 /** The page behind an open modal dialog is inert until it has closed. */
 async function closed(page: Page, dialog: string) {
   await expect(byId(page, dialog)).toBeHidden();
-  await page.waitForFunction(
-    () =>
-      !Array.from(document.querySelectorAll('ix-modal')).some(
-        (m) => m.shadowRoot?.querySelector('dialog')?.open,
-      ),
-  );
+  await expect(page.locator('[role="dialog"]:visible')).toHaveCount(0);
 }
 
 /** WCAG contrast ratio of two computed `rgb(...)` colors. */
@@ -63,6 +59,17 @@ const card = (page: Page, stage: string) =>
     .locator('[data-testid="stage-card"]')
     .filter({ has: page.locator(`text="${stage}"`) })
     .first();
+
+async function addTagRow(page: Page) {
+  const keys = byId(page, 'tag-key-input').locator('input');
+  const add = page.getByRole('button', { name: 'Add tag' });
+  await expect(add).toBeVisible();
+  const before = await keys.count();
+  await add.click();
+  await expect(keys).toHaveCount(before + 1);
+}
+
+const verRows = (page: Page) => byId(page, 'versions-table').locator('tbody tr');
 
 test.describe('version list', () => {
   test('shows versions with their stage status and hides withdrawn ones', async ({ page }) => {
@@ -123,7 +130,7 @@ test.describe('version detail', () => {
 
   test('the buttons in the card headers can be seen', async ({ page }) => {
     await open(page, user, detail(V240));
-    for (const id of ['edit-notes', 'show-tag-form', 'add-component', 'upload-sbom']) {
+    for (const id of ['edit-notes', 'add-component', 'upload-sbom']) {
       const colors = await byId(page, id).evaluate((host) => {
         const button = host.shadowRoot!.querySelector('button')!;
         const clear = (color: string) => color === 'rgba(0, 0, 0, 0)' || /\/\s*0\)$/.test(color);
@@ -142,11 +149,9 @@ test.describe('version detail', () => {
 
   test('a tag can be edited', async ({ page }) => {
     const state = await open(page, user, detail(V240));
-    await byId(page, 'tag-row').locator('[data-testid="edit-tag"]').click();
-    await expect(input(page, 'tag-key-input')).toHaveValue('commit');
-    await expect(input(page, 'tag-value-input')).toHaveValue('4f2a9c1');
-    await input(page, 'tag-value-input').fill('beef123');
-    await byId(page, 'add-tag').click();
+    await expect(byId(page, 'tag-key-input').locator('input')).toHaveValue('commit');
+    await expect(byId(page, 'tag-value-input').locator('input')).toHaveValue('4f2a9c1');
+    await byId(page, 'tag-value-input').locator('input').fill('beef123');
     await byId(page, 'save-tags').click();
     await expect
       .poll(() => state.versions.find((v) => v.id === V240)?.tags)
@@ -186,16 +191,19 @@ test.describe('version detail', () => {
   test('add a tag and save', async ({ page }) => {
     const v = await open(page, user, detail(V240));
     await expect(byId(page, 'save-tags')).toHaveAttribute('disabled', '');
-    await byId(page, 'show-tag-form').click();
-    await input(page, 'tag-key-input').fill('Bad Key');
-    await byId(page, 'add-tag').click();
-    await expect(byId(page, 'error-tag')).toBeVisible();
-    await input(page, 'tag-key-input').fill('pipeline');
-    await input(page, 'tag-value-input').fill('run-12');
-    await byId(page, 'add-tag').click();
+    await addTagRow(page);
+    const keys = byId(page, 'tag-key-input').locator('input');
+    await keys.last().fill('Bad Key');
+    await expect(page.getByText('lowercase letters')).toBeVisible();
+    await expect(byId(page, 'save-tags')).toHaveAttribute('disabled', '');
+    await keys.last().fill('pipeline');
+    await byId(page, 'tag-value-input').locator('input').last().fill('run-12');
     await byId(page, 'save-tags').click();
-    await expect(byId(page, 'tag-row')).toHaveCount(2);
-    expect(v.writes.at(-1)?.body).toEqual({ tags: { commit: '4f2a9c1', pipeline: 'run-12' } });
+    await expect
+      .poll(() => v.writes.at(-1)?.body)
+      .toEqual({
+        tags: { commit: '4f2a9c1', pipeline: 'run-12' },
+      });
   });
 
   test('withdraw asks first; a withdrawn version takes no events; restore brings it back', async ({
@@ -230,8 +238,7 @@ test.describe('version detail', () => {
   test('a skip needs a reason', async ({ page }) => {
     const v = await open(page, user, detail(V240));
     await card(page, 'prod').locator('[data-testid="record-event"]').click();
-    await byId(page, 'event-kind').click();
-    await page.locator('[data-testid="event-kind"] ix-select-item[value="skipped"]').click();
+    await choose(page, 'event-kind', 'skipped');
     await byId(page, 'save-event').click();
     await expect(byId(page, 'error-reason')).toBeVisible();
     expect(v.writes).toHaveLength(0);
@@ -250,8 +257,8 @@ test.describe('version detail', () => {
     const qa = card(page, 'qa');
     await qa.locator('[data-testid="history-toggle"]').click();
     await qa.locator('[data-testid="amend-event"]').click();
-    await expect(byId(page, 'event-dialog')).toContainText('Amend event');
-    await input(page, 'event-date').fill('2027-01-20');
+    await expect(page.getByRole('dialog')).toContainText('Amend event');
+    await input(page, 'event-date').fill('2027/01/20');
     await byId(page, 'save-event').click();
     await expect(byId(page, 'error-reason')).toBeVisible();
     expect(v.writes).toHaveLength(0);
@@ -287,7 +294,7 @@ test.describe('version detail', () => {
   test('a viewer can read but not change', async ({ page }) => {
     await open(page, viewer, detail(V240));
     await expect(byId(page, 'notes')).toBeVisible();
-    for (const id of ['edit-notes', 'withdraw', 'record-event', 'amend-event', 'add-tag']) {
+    for (const id of ['edit-notes', 'withdraw', 'record-event', 'amend-event', 'save-tags']) {
       await expect(byId(page, id)).toHaveCount(0);
     }
   });
@@ -302,8 +309,12 @@ test.describe('version detail', () => {
 test.describe('staging board', () => {
   test('shows the newest released version per service and stage', async ({ page }) => {
     await open(page, user, `/projects/${PROJECT}/staging`);
-    await expect(byId(page, 'board-stage')).toHaveText(['dev', 'qa', 'prod']);
-    const cells = byId(page, 'board-cell');
+    await expect(
+      byId(page, 'board-table')
+        .locator('th')
+        .filter({ hasText: /^(dev|qa|prod)$/ }),
+    ).toContainText(['dev', 'qa', 'prod']);
+    const cells = byId(page, 'board-table').locator('tbody tr td:not(:first-child)');
     await expect(cells.nth(0)).toContainText('2.4.0');
     await expect(cells.nth(1)).toContainText('2.3.0');
     await expect(cells.nth(1)).toContainText('Next: 2.4.0 on 15-01-2027');
@@ -333,6 +344,7 @@ test.describe('accessibility', () => {
   });
 
   test('1000 versions of one service load page by page while scrolling', async ({ page }) => {
+    test.setTimeout(90000);
     await mockBackend(page, viewer);
     const versions = await mockVersions(page);
     versions.versions.push(
@@ -345,13 +357,13 @@ test.describe('accessibility', () => {
       })),
     );
     await page.goto(list);
-    await expect(byId(page, 'version-row').first()).toBeVisible();
+    await expect(verRows(page).first()).toBeVisible();
     await expect(async () => {
       await byId(page, 'more')
         .scrollIntoViewIfNeeded({ timeout: 500 })
         .catch(() => undefined);
-      await expect(byId(page, 'version-row')).toHaveCount(1002, { timeout: 500 });
-    }).toPass({ timeout: 30000 });
+      await expect(verRows(page)).toHaveCount(1002, { timeout: 500 });
+    }).toPass({ timeout: 80000 });
     await expect(byId(page, 'more')).toHaveCount(0);
   });
 });

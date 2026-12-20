@@ -1,18 +1,17 @@
-import { CUSTOM_ELEMENTS_SCHEMA, Component, input } from '@angular/core';
+import { Component, input } from '@angular/core';
 import { Icon } from '../pages/dashboard/icon';
 
 /** A section of an edit page: a card with an icon and a title. */
 @Component({
   selector: 'app-form-card',
   imports: [Icon],
-  schemas: [CUSTOM_ELEMENTS_SCHEMA],
   host: { '[class.compact]': 'compact()' },
   template: `
     <section [attr.aria-labelledby]="headingId()">
       <header>
         <app-icon [name]="icon()" [size]="20" />
         <h2 [id]="headingId()">
-          <ix-typography [format]="compact() ? 'h5' : 'h4'">{{ heading() }}</ix-typography>
+          <span class="heading">{{ heading() }}</span>
         </h2>
         <div class="actions"><ng-content select="[cardActions]" /></div>
       </header>
@@ -27,7 +26,7 @@ import { Icon } from '../pages/dashboard/icon';
     section {
       overflow: hidden;
       border: 1px solid var(--si-sys-color-border-3);
-      border-radius: var(--theme-space-2, 0.5rem);
+      border-radius: 16px;
       background: var(--si-sys-color-background-1);
     }
     header {
@@ -35,15 +34,19 @@ import { Icon } from '../pages/dashboard/icon';
       align-items: center;
       gap: var(--theme-space-3, 0.75rem);
       padding: var(--theme-space-2, 0.5rem) var(--theme-space-4, 1rem);
-      background: var(--form-card-header-background, var(--si-sys-color-background-2));
+      border-bottom: 1px solid var(--si-sys-color-border-3);
+      background: var(--form-card-header-background, var(--si-sys-color-background-1));
       color: var(--form-card-header-color, var(--si-sys-color-text-primary));
     }
     h2 {
       margin: 0;
       display: flex;
     }
-    ix-typography {
-      color: inherit;
+    .heading {
+      color: var(--cs-heading, inherit);
+      font-size: 18px;
+      font-weight: 700;
+      line-height: 22px;
     }
     .actions {
       display: flex;
@@ -55,7 +58,7 @@ import { Icon } from '../pages/dashboard/icon';
       display: none;
     }
     .body {
-      padding: var(--theme-space-4, 1rem) var(--theme-space-6, 1.5rem);
+      padding: var(--theme-space-5, 1.25rem);
     }
     :host(.compact) {
       margin-block: var(--theme-space-2, 0.5rem);
