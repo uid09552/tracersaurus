@@ -1,5 +1,6 @@
 import { createElement as h } from 'react';
 import { Root, createRoot } from 'react-dom/client';
+import Badge from '@cloudscape-design/components/badge';
 import Box from '@cloudscape-design/components/box';
 import Button from '@cloudscape-design/components/button';
 import Link from '@cloudscape-design/components/link';
@@ -16,12 +17,25 @@ export interface TableColumn<R> {
   mono?: boolean;
   /** Small note behind the text, e.g. "archived". */
   note?: (row: R) => string;
+  /** A second, smaller line under the text. */
+  sub?: (row: R) => string;
+  /** Chips shown after the text. */
+  badges?: (row: R) => readonly string[];
+  /** Id of the element the text is wrapped in, for tests of the text alone. */
+  textTestid?: string;
+  bold?: boolean;
+  /** A double click on the cell opens the row. */
+  opens?: boolean;
   testid?: string;
 }
 
 export interface TableAction<R> {
   id: string;
   label: string;
+  /** A Cloudscape icon name; with `iconOnly` the label is only the accessible name. */
+  icon?: string;
+  /** The accessible name of the button of a row; default: the label and the first column. */
+  name?: (row: R) => string;
   visible?: (row: R) => boolean;
 }
 
@@ -36,6 +50,7 @@ export interface TableViewProps<R extends { id: string }> {
   onSort: (columnId: string) => void;
   onLink: (row: R, columnId: string) => void;
   onAction: (row: R, actionId: string) => void;
+  onOpen: (row: R) => void;
   onFooterHost: (el: HTMLElement | null) => void;
   /** Whether a footer element was given. */
   footer: boolean;
@@ -56,23 +71,40 @@ function definitions<R extends { id: string }>(
     cell: (row) => {
       const text = c.value(row);
       const note = c.note?.(row);
+      const sub = c.sub?.(row);
+      const badges = c.badges?.(row) ?? [];
+      const body = c.href
+        ? h(
+            Link,
+            {
+              href: c.href(row),
+              onFollow: (e) => {
+                e.preventDefault();
+                p.onLink(row, c.id);
+              },
+            },
+            text,
+          )
+        : c.bold
+          ? h('strong', { 'data-testid': c.textTestid }, text)
+          : text;
       return h(
         'span',
-        { 'data-testid': c.testid, style: c.mono ? { fontFamily: 'monospace' } : undefined },
-        c.href
-          ? h(
-              Link,
-              {
-                href: c.href(row),
-                onFollow: (e) => {
-                  e.preventDefault();
-                  p.onLink(row, c.id);
-                },
-              },
-              text,
-            )
-          : text,
+        {
+          'data-testid': c.testid,
+          style: c.mono ? { fontFamily: 'monospace' } : undefined,
+          onDoubleClick: c.opens ? () => p.onOpen(row) : undefined,
+        },
+        body,
         note ? h(Box, { variant: 'small', color: 'text-status-inactive' }, ` ${note}`) : null,
+        sub ? h(Box, { variant: 'small', color: 'text-body-secondary' }, sub) : null,
+        badges.length > 0
+          ? h(
+              SpaceBetween,
+              { direction: 'horizontal', size: 'xxs' },
+              ...badges.map((b) => h(Badge, { key: b }, b)),
+            )
+          : null,
       );
     },
   }));
@@ -88,13 +120,17 @@ function definitions<R extends { id: string }>(
             .filter((a) => !a.visible || a.visible(row))
             .map((a) =>
               h(
-                Button,
-                {
-                  key: a.id,
+                'span',
+                { key: a.id, 'data-testid': a.id },
+                h(Button, {
                   onClick: () => p.onAction(row, a.id),
-                  ariaLabel: `${a.label} ${p.columns[0]?.value(row) ?? row.id}`,
-                },
-                a.label,
+                  ariaLabel: a.name
+                    ? a.name(row)
+                    : `${a.label} ${p.columns[0]?.value(row) ?? row.id}`,
+                  iconName: a.icon as never,
+                  variant: a.icon ? 'icon' : 'normal',
+                  children: a.icon ? undefined : a.label,
+                }),
               ),
             ),
         ),

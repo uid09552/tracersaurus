@@ -1,8 +1,10 @@
 import { formatDate } from '../../shared/dates';
 import { AutoMore } from '../../shared/auto-more';
+import { DataTable, TableAction, TableColumn } from '../../shared/data-table';
 import {
   CUSTOM_ELEMENTS_SCHEMA,
   Component,
+  computed,
   ElementRef,
   OnInit,
   inject,
@@ -13,15 +15,7 @@ import { ApiError, FieldProblem, LabelInfo, PROJECTS_API, ProjectInfo } from '..
 import { SessionService } from '../../auth/session.service';
 import { ErrorState } from '../../states/error-state';
 import { ProjectsService } from '../../shell/projects.service';
-import {
-  Filters,
-  ariaSort,
-  fieldErrors,
-  nextSort,
-  parseLabels,
-  queryFor,
-  readQuery,
-} from './projects.logic';
+import { Filters, fieldErrors, nextSort, parseLabels, queryFor, readQuery } from './projects.logic';
 
 /** The two `ix-modal` methods the page calls. */
 interface Modal {
@@ -38,7 +32,7 @@ interface Modal {
 @Component({
   selector: 'app-projects',
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
-  imports: [AutoMore, ErrorState],
+  imports: [AutoMore, DataTable, ErrorState],
   template: `
     <h1 class="ix-text-h1" data-testid="page-title">Projects</h1>
 
@@ -78,104 +72,18 @@ interface Modal {
         [header]="hasFilters() ? 'No project matches' : 'No projects yet'"
       ></ix-empty-state>
     } @else {
-      <div
-        class="table-scroll project-table-scroll"
-        tabindex="0"
-        role="region"
-        aria-label="Projects table"
-      >
-        <table class="table" data-testid="project-table">
-          <thead>
-            <tr>
-              <th scope="col" [attr.aria-sort]="sortOf('name')">
-                <button type="button" class="sort" data-testid="sort-name" (click)="sortBy('name')">
-                  Name {{ arrow('name') }}
-                </button>
-              </th>
-              <th scope="col">Labels</th>
-              <th scope="col" [attr.aria-sort]="sortOf('createdAt')">
-                <button
-                  type="button"
-                  class="sort"
-                  data-testid="sort-created"
-                  (click)="sortBy('createdAt')"
-                >
-                  Created {{ arrow('createdAt') }}
-                </button>
-              </th>
-              <th scope="col" class="end">Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            @for (p of items(); track p.id) {
-              <tr data-testid="project-row" (dblclick)="open(p)">
-                <td>
-                  <strong data-testid="project-name-text">{{ p.name }}</strong>
-                  @if (p.description) {
-                    <div class="soft">{{ p.description }}</div>
-                  }
-                </td>
-                <td>
-                  <div class="labels">
-                    @for (l of p.labels; track l) {
-                      <span class="label">{{ l }}</span>
-                    }
-                  </div>
-                </td>
-                <td>{{ formatDate(p.audit.createdAt) }}</td>
-                <td class="end" (dblclick)="$event.stopPropagation()">
-                  <div class="actions">
-                    <ix-icon-button
-                      variant="secondary"
-                      size="16"
-                      icon="arrow-right"
-                      [id]="'project-open-' + p.id"
-                      [attr.aria-label]="'Open ' + p.name + ' dashboard'"
-                      data-testid="open-project"
-                      (click)="open(p)"
-                    ></ix-icon-button>
-                    <ix-tooltip
-                      [attr.for]="'#project-open-' + p.id"
-                      [attr.aria-label]="'Open ' + p.name + ' dashboard'"
-                      >Open {{ p.name }} dashboard</ix-tooltip
-                    >
-                    <ix-icon-button
-                      variant="secondary"
-                      size="16"
-                      icon="cogwheel"
-                      [id]="'project-settings-' + p.id"
-                      [attr.aria-label]="'Stages and services for ' + p.name"
-                      data-testid="project-settings"
-                      (click)="settings(p)"
-                    ></ix-icon-button>
-                    <ix-tooltip
-                      [attr.for]="'#project-settings-' + p.id"
-                      [attr.aria-label]="'Stages and services for ' + p.name"
-                      >Stages and services for {{ p.name }}</ix-tooltip
-                    >
-                    @if (session.canWrite()) {
-                      <ix-icon-button
-                        variant="secondary"
-                        size="16"
-                        icon="pen"
-                        [id]="'project-edit-' + p.id"
-                        [attr.aria-label]="'Edit ' + p.name"
-                        data-testid="edit-project"
-                        (click)="openEdit(p, $event)"
-                      ></ix-icon-button>
-                      <ix-tooltip
-                        [attr.for]="'#project-edit-' + p.id"
-                        [attr.aria-label]="'Edit ' + p.name"
-                        >Edit {{ p.name }}</ix-tooltip
-                      >
-                    }
-                  </div>
-                </td>
-              </tr>
-            }
-          </tbody>
-        </table>
-      </div>
+      <app-data-table
+        testid="project-table"
+        ariaLabel="Projects"
+        [rows]="items()"
+        [columns]="columns"
+        [actions]="actions()"
+        [sortColumn]="sortColumn()"
+        [sortDescending]="sortDescending()"
+        (sorted)="sortBy(asColumn($event))"
+        (opened)="open($event)"
+        (acted)="act($event.row, $event.action)"
+      />
       @if (next()) {
         <ix-button variant="secondary" data-testid="more" [appAutoMore]="next()" (click)="more()"
           >Show more</ix-button
@@ -343,17 +251,64 @@ export class Projects implements OnInit {
     });
   }
 
-  protected sortOf(column: 'name' | 'createdAt'): string {
-    return ariaSort(this.filters().sort, column);
-  }
+  protected readonly columns: TableColumn<ProjectInfo>[] = [
+    {
+      id: 'name',
+      header: 'Name',
+      sortable: true,
+      bold: true,
+      opens: true,
+      textTestid: 'project-name-text',
+      value: (p) => p.name,
+      sub: (p) => p.description ?? '',
+    },
+    { id: 'labels', header: 'Labels', value: () => '', badges: (p) => p.labels },
+    {
+      id: 'createdAt',
+      header: 'Created',
+      sortable: true,
+      value: (p) => formatDate(p.audit.createdAt),
+    },
+  ];
+  protected readonly actions = computed<TableAction<ProjectInfo>[]>(() => [
+    {
+      id: 'open-project',
+      label: 'Open dashboard',
+      icon: 'angle-right',
+      name: (p) => `Open ${p.name} dashboard`,
+    },
+    {
+      id: 'project-settings',
+      label: 'Stages and services',
+      icon: 'settings',
+      name: (p) => `Stages and services for ${p.name}`,
+    },
+    ...(this.session.canWrite()
+      ? [
+          {
+            id: 'edit-project',
+            label: 'Edit',
+            icon: 'edit',
+            name: (p: ProjectInfo) => `Edit ${p.name}`,
+          },
+        ]
+      : []),
+  ]);
+  protected readonly sortColumn = computed(() => this.filters().sort.replace(/^-/, ''));
+  protected readonly sortDescending = computed(() => this.filters().sort.startsWith('-'));
 
-  protected arrow(column: 'name' | 'createdAt'): string {
-    const state = this.sortOf(column);
-    return state === 'ascending' ? '▲' : state === 'descending' ? '▼' : '';
+  protected asColumn(id: string): 'name' | 'createdAt' {
+    return id === 'createdAt' ? 'createdAt' : 'name';
   }
 
   protected sortBy(column: 'name' | 'createdAt'): void {
     void this.apply({ ...this.filters(), sort: nextSort(this.filters().sort, column) });
+  }
+
+  protected act(project: ProjectInfo, action: string): void {
+    if (action === 'open-project') this.open(project);
+    else if (action === 'project-settings') this.settings(project);
+    else void this.openEdit(project);
   }
 
   private async loadLabels(): Promise<void> {
@@ -433,8 +388,8 @@ export class Projects implements OnInit {
     void this.dialogRef().showModal();
   }
 
-  protected async openEdit(project: ProjectInfo, event: MouseEvent): Promise<void> {
-    if (event.detail > 1 || this.openingEdit) return;
+  protected async openEdit(project: ProjectInfo): Promise<void> {
+    if (this.openingEdit) return;
     this.openingEdit = true;
     try {
       const { project: fresh, etag } = await this.api.get(project.id);

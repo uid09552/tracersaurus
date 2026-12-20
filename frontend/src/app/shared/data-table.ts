@@ -56,6 +56,7 @@ export class DataTable<R extends { id: string }> implements OnDestroy {
   readonly testid = input('table');
   readonly sorted = output<string>();
   readonly linked = output<{ row: R; column: string }>();
+  readonly opened = output<R>();
   readonly acted = output<{ row: R; action: string }>();
 
   private readonly mount = inject(MOUNT_TABLE);
@@ -79,6 +80,7 @@ export class DataTable<R extends { id: string }> implements OnDestroy {
         footer: this.footer !== null,
         onSort: (c) => this.sorted.emit(c),
         onLink: (row, column) => this.linked.emit({ row, column }),
+        onOpen: (row) => this.opened.emit(row),
         onAction: (row, action) => this.acted.emit({ row, action }),
         onFooterHost: (slot) => {
           if (slot && this.footer && this.footer.parentElement !== slot)
