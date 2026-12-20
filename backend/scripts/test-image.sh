@@ -39,7 +39,9 @@ else
   pass "no shell in the image"
 fi
 
-if docker run --rm --read-only "$image" --help | grep -q 'Usage: tracersaurus'; then
+# Capture the output first: `grep -q` closing the pipe early makes docker fail under pipefail.
+help_output="$(docker run --rm --read-only "$image" --help)" || help_output=""
+if grep -q 'Usage: tracersaurus' <<<"$help_output"; then
   pass "--help prints usage"
 else
   fail "--help does not print usage"
