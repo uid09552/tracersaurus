@@ -284,7 +284,7 @@ test.describe('projects', () => {
   }) => {
     await open(page, { roles: ['user'], projects: [{ name: 'shop', labels: [] }] });
     for (let i = 0; i < 2; i++) {
-      await byId(page, 'new-project').click();
+      await page.locator('#top-nav').getByRole('button', { name: 'New project' }).click();
       await expect(page.locator('[data-testid="project-name"] input')).toBeVisible();
       await page.locator('ix-modal-footer ix-button', { hasText: 'Cancel' }).first().click();
       await expect(byId(page, 'project-dialog')).toBeHidden();

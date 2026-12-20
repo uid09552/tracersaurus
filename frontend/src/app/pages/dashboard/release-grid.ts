@@ -202,7 +202,7 @@ interface BandSegment {
     }
     .scroll {
       overflow-x: auto;
-      background: #fff;
+      background: var(--cs-container);
       border-radius: 0.9rem;
       box-shadow:
         0 2px 10px rgb(20 40 80 / 8%),
@@ -219,7 +219,7 @@ interface BandSegment {
       padding: 0 0.75rem;
       text-align: start;
       white-space: nowrap;
-      color: #1b2a41;
+      color: var(--cs-heading);
     }
     .grid td {
       height: 3rem;
@@ -227,7 +227,7 @@ interface BandSegment {
     .dates-table th,
     .dates-table td {
       padding: 0.35rem 0.75rem;
-      border-bottom: 1px solid #e6eaf0;
+      border-bottom: 1px solid var(--cs-border);
     }
     .name-head,
     .name {
@@ -248,10 +248,10 @@ interface BandSegment {
       padding-inline-start: calc(0.75rem + var(--depth, 0) * 1.4rem);
     }
     .cube {
-      color: #8995a8;
+      color: var(--cs-secondary);
     }
     .cube.root {
-      color: #1f6fe0;
+      color: var(--cs-accent);
     }
     .week {
       position: relative;
@@ -260,12 +260,12 @@ interface BandSegment {
       text-align: center;
     }
     tbody .week {
-      border-inline-start: 1px dashed #edf0f5;
+      border-inline-start: 1px dashed var(--cs-border);
     }
     th.week {
       font-weight: 500;
-      color: #1b2a41;
-      background: #f3f6fb;
+      color: var(--cs-heading);
+      background: var(--cs-raised);
       border-inline-start: 1px solid #fff;
     }
     .band-row th,
@@ -275,7 +275,7 @@ interface BandSegment {
     }
     .band {
       text-align: center;
-      color: #0b2a4a;
+      color: var(--cs-heading);
       font-weight: 600;
       font-size: 0.95rem;
       text-transform: capitalize;
@@ -295,7 +295,7 @@ interface BandSegment {
       transition: background-color 120ms ease;
     }
     tbody tr:hover {
-      background: #f5f8fd;
+      background: var(--cs-raised);
     }
     .band.tone-0,
     .tone-0 {
@@ -316,7 +316,7 @@ interface BandSegment {
       height: 2.2rem;
       line-height: 1.05rem;
       padding: 0.1rem 0.5rem;
-      color: #0b2a4a;
+      color: var(--cs-heading);
       font-size: 0.8rem;
       font-weight: 500;
       text-align: start;
@@ -342,7 +342,7 @@ interface BandSegment {
       box-shadow: 0 3px 8px rgb(20 40 80 / 25%);
     }
     .bar.planned {
-      background-image: linear-gradient(rgb(255 255 255 / 0.55), rgb(255 255 255 / 0.55));
+      background-image: linear-gradient(var(--cs-planned-overlay), var(--cs-planned-overlay));
     }
     .today,
     .today-line {
@@ -380,24 +380,24 @@ interface BandSegment {
       justify-content: center;
       align-items: center;
       width: 1.25rem;
-      color: #5b6b82;
+      color: var(--cs-secondary);
     }
     button:focus-visible {
       outline: 2px solid #1f6fe0;
       outline-offset: 2px;
     }
     tbody tr:hover td {
-      background: #f6f9fe;
+      background: var(--cs-raised);
     }
     tr.selected td {
-      background: #e4effc;
+      background: var(--cs-selected);
     }
     tr.selected td.week {
-      background: #e4effc;
+      background: var(--cs-selected);
     }
     .dates {
       margin: 0.75rem 0.5rem;
-      color: #5b6b82;
+      color: var(--cs-secondary);
     }
     .visually-hidden {
       position: absolute;

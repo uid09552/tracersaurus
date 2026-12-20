@@ -8,7 +8,7 @@ import { Icon } from '../pages/dashboard/icon';
   template: `
     <app-icon class="icon" [name]="icon()" [size]="64" />
     <div class="text">
-      <h1 class="ix-text-h1" [attr.data-testid]="titleTestId()">{{ heading() }}</h1>
+      <h1 [attr.data-testid]="titleTestId()">{{ heading() }}</h1>
       <p>{{ subtitle() }}</p>
     </div>
     <div class="actions"><ng-content /></div>
@@ -21,7 +21,6 @@ import { Icon } from '../pages/dashboard/icon';
       gap: var(--theme-space-4, 1rem);
       margin-block: var(--theme-space-3, 0.75rem);
       padding-block-end: var(--theme-space-2, 0.5rem);
-      border-bottom: 1px solid var(--si-sys-color-border-3);
     }
     .icon {
       color: var(--si-sys-color-text-accent);
@@ -35,8 +34,9 @@ import { Icon } from '../pages/dashboard/icon';
       margin: 0;
     }
     p {
-      margin: 0;
+      margin: 0.25rem 0 0;
       color: var(--si-sys-color-text-weak);
+      font-size: 14px;
     }
     .actions {
       display: flex;

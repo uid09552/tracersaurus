@@ -90,13 +90,13 @@ const LABEL: Record<TrainStatus, string> = {
   styles: `
     .card {
       container-type: inline-size;
-      background: #fff;
+      background: var(--cs-container);
       border-radius: 0.9rem;
       box-shadow:
         0 2px 10px rgb(20 40 80 / 8%),
         0 0 1px rgb(20 40 80 / 12%);
       padding: 1.25rem;
-      color: #1b2a41;
+      color: var(--cs-heading);
     }
     h2 {
       display: flex;
@@ -112,7 +112,7 @@ const LABEL: Record<TrainStatus, string> = {
       font-weight: 700;
     }
     .accent {
-      color: #1f6fe0;
+      color: var(--cs-accent);
     }
     .title {
       display: flex;
@@ -133,13 +133,13 @@ const LABEL: Record<TrainStatus, string> = {
       padding: 0.15rem 0.7rem;
       font-size: 0.8rem;
       font-weight: 500;
-      background: #e3f6ea;
-      color: #1c7a43;
+      background: var(--cs-ok-bg);
+      color: var(--cs-ok-text);
       border: 1px solid #8fd3a9;
     }
     .status.delayed {
-      background: #fdeaea;
-      color: #b42318;
+      background: var(--cs-err-bg);
+      color: var(--cs-err-text);
       border-color: #f1a9a4;
     }
     .steps {
@@ -204,14 +204,14 @@ const LABEL: Record<TrainStatus, string> = {
     }
     .step.expected .dot,
     .step.open .dot {
-      background: #fff;
+      background: var(--cs-container);
     }
     .stage {
       font-weight: 500;
       text-transform: capitalize;
     }
     .text {
-      color: #4b5b73;
+      color: var(--cs-secondary);
     }
     .related-head {
       display: flex;
@@ -223,7 +223,7 @@ const LABEL: Record<TrainStatus, string> = {
       display: inline-flex;
       align-items: center;
       gap: 0.25rem;
-      color: #1f6fe0;
+      color: var(--cs-accent);
       font-size: 0.875rem;
       text-decoration: none;
     }
@@ -241,7 +241,7 @@ const LABEL: Record<TrainStatus, string> = {
       flex-wrap: wrap;
       gap: 0.75rem;
       padding: 0.65rem 0;
-      border-top: 1px solid #edf0f5;
+      border-top: 1px solid var(--cs-border);
     }
     .related button {
       all: unset;
@@ -254,7 +254,7 @@ const LABEL: Record<TrainStatus, string> = {
     }
     .date {
       margin-inline-start: auto;
-      color: #4b5b73;
+      color: var(--cs-secondary);
       font-size: 0.8rem;
       white-space: nowrap;
     }

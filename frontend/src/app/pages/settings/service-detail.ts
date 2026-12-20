@@ -66,6 +66,8 @@ import { checkTag, suggestKeys, tagKeysOf } from './settings.logic';
               </div>
               <div>
                 <ix-textarea
+                  [textareaRows]="5"
+                  [textareaWidth]="'100%'"
                   data-testid="detail-description"
                   label="Description"
                   textarea-rows="3"

@@ -1,20 +1,8 @@
-// ix-application sizes itself to the viewport (100vw x 100vh).
+// The page content sits inside the Cloudscape layout.
 :host {
   display: block;
 }
 
-// Keep the menu and its collapsed category flyouts on a contrasting dark surface.
-ix-menu {
-  --ix-menu--background: var(--si-ref-color-main-cool-gray-850);
-  --si-sys-color-text-primary: var(--si-ref-color-main-brand-white);
-  --si-sys-color-background-0: var(--si-ref-color-main-brand-900);
-  --si-sys-color-background-3: var(--ix-menu--background);
-  --si-sys-color-background-hover: var(--si-ref-color-main-cool-gray-750);
-  --si-sys-color-background-active: var(--si-ref-color-main-cool-gray-700);
-  --si-sys-color-background-selected: var(--si-ref-color-main-brand-900);
-}
-
-ix-menu-item {
-  --ix-menu-item--background--primary--selected: var(--si-ref-color-main-brand-900);
-  --ix-menu-item-icon--color--primary--selected: var(--si-ref-color-main-brand-white);
+.page {
+  min-width: 0;
 }

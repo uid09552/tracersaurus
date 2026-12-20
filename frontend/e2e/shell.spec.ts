@@ -3,6 +3,11 @@ import { expect, test, type Page } from '@playwright/test';
 import { ACCESS_TOKEN, mockBackend, type Scenario } from './mock-backend';
 
 const byId = (page: Page, id: string) => page.locator(`[data-testid="${id}"]`);
+/** The Cloudscape top navigation, side navigation and breadcrumbs. */
+const topNav = (page: Page) => page.locator('#top-nav');
+const sideNav = (page: Page) => page.getByRole('navigation', { name: 'Main navigation' });
+const link = (page: Page, name: string) => sideNav(page).getByRole('link', { name, exact: true });
+const writeControl = (page: Page) => topNav(page).getByRole('button', { name: 'New project' });
 
 async function open(page: Page, scenario: Scenario, path = '/') {
   const seen = await mockBackend(page, scenario);
@@ -20,21 +25,17 @@ async function axe(page: Page) {
 test.describe('sign-in and roles', () => {
   test('a user signs in with the code flow and sees the write controls', async ({ page }) => {
     const seen = await open(page, { roles: ['user'] });
-    await expect(byId(page, 'new-project')).toBeVisible();
-    await expect(byId(page, 'project-switcher')).toBeVisible();
-    expect(
-      await byId(page, 'profile-menu').evaluate(
-        (el) => (el as unknown as { username: string }).username,
-      ),
-    ).toBe('Release Manager');
+    await expect(writeControl(page)).toBeVisible();
+    await expect(topNav(page).getByRole('button', { name: 'Select project' })).toBeVisible();
+    await expect(topNav(page).getByRole('button', { name: 'Release Manager' })).toBeVisible();
     expect(seen.meAuthorization.at(-1)).toBe(`Bearer ${ACCESS_TOKEN}`);
-    await expect(byId(page, 'dev-banner')).toHaveCount(0);
+    await expect(page.getByText('Dev mode: authorization is disabled')).toHaveCount(0);
   });
 
   test('a viewer signs in and sees no write controls', async ({ page }) => {
     await open(page, { roles: ['viewer'] });
-    await expect(byId(page, 'project-switcher')).toBeVisible();
-    await expect(byId(page, 'new-project')).toHaveCount(0);
+    await expect(topNav(page).getByRole('button', { name: 'Select project' })).toBeVisible();
+    await expect(writeControl(page)).toHaveCount(0);
   });
 
   test('returns to the page the user asked for after sign-in', async ({ page }) => {
@@ -50,17 +51,17 @@ test.describe('sign-in and roles', () => {
     });
     await expect(byId(page, 'error-state')).toBeVisible();
     await expect(byId(page, 'error-trace-id')).toContainText('trace-e2e-1');
-    await expect(byId(page, 'new-project')).toHaveCount(0);
+    await expect(writeControl(page)).toHaveCount(0);
   });
 });
 
 test.describe('dev mode', () => {
   test('shows the banner on every page and sends no token', async ({ page }) => {
     const seen = await open(page, { roles: ['user'], devMode: true });
-    await expect(byId(page, 'dev-banner')).toContainText('Dev mode: authorization is disabled');
-    await byId(page, 'nav-workspace').click();
-    await byId(page, 'nav-projects').click();
-    await expect(byId(page, 'dev-banner')).toBeVisible();
+    await expect(page.getByText('Dev mode: authorization is disabled')).toBeVisible();
+    await link(page, 'Projects').click();
+    await expect(page).toHaveURL(/\/projects$/);
+    await expect(page.getByText('Dev mode: authorization is disabled')).toBeVisible();
     expect(seen.meAuthorization.every((h) => h === undefined)).toBe(true);
   });
 });
@@ -68,122 +69,52 @@ test.describe('dev mode', () => {
 test.describe('navigation (REQ-NAV-001)', () => {
   test('groups related routes and navigates to a workspace view', async ({ page }) => {
     await open(page, { roles: ['user'] });
+    await expect(sideNav(page).getByRole('link')).toHaveText([
+      'Tracersaurus',
+      'Dashboard',
+      'Projects',
+      'Services',
+      'Releases',
+      'Calendar',
+      'Search',
+    ]);
+    await expect(sideNav(page).getByText('Workspace', { exact: true })).toBeVisible();
+    await expect(sideNav(page).getByText('Release Management', { exact: true })).toBeVisible();
 
-    const rootLabels = await byId(page, 'side-menu').evaluate((menu) =>
-      Array.from(menu.children)
-        .filter((item) => ['ix-menu-item', 'ix-menu-category'].includes(item.localName))
-        .map((item) => (item as HTMLElement & { label: string }).label),
-    );
-    expect(rootLabels).toEqual(['Dashboard', 'Workspace', 'Release Management', 'Search']);
-
-    const workspaceLabels = await byId(page, 'nav-workspace').evaluate((category) =>
-      Array.from(category.children)
-        .filter((item) => item.localName === 'ix-menu-item')
-        .map((item) => (item as HTMLElement & { label: string }).label),
-    );
-    expect(workspaceLabels).toEqual(['Projects', 'Services']);
-
-    await byId(page, 'nav-workspace').click();
-    await byId(page, 'nav-services').click();
+    await link(page, 'Services').click();
     await expect(page).toHaveURL(/\/services$/);
-    await expect(byId(page, 'nav-services')).toHaveJSProperty('active', true);
-    expect(
-      await byId(page, 'nav-workspace').evaluate(
-        (category) =>
-          (
-            category.shadowRoot?.querySelector('ix-menu-item') as
-              (HTMLElement & { active: boolean }) | null
-          )?.active ?? false,
-      ),
-    ).toBe(true);
+    await expect(link(page, 'Services')).toHaveAttribute('aria-current', 'page');
   });
 
   test('marks Projects active on a project-specific route', async ({ page }) => {
     await open(page, { roles: ['user'] }, '/projects/00000000-0000-4000-8000-000000000001');
-    await expect(byId(page, 'nav-projects')).toHaveJSProperty('active', true);
-    expect(
-      await byId(page, 'nav-workspace').evaluate(
-        (category) =>
-          (
-            category.shadowRoot?.querySelector('ix-menu-item') as
-              (HTMLElement & { active: boolean }) | null
-          )?.active ?? false,
-      ),
-    ).toBe(true);
+    await expect(link(page, 'Projects')).toHaveAttribute('aria-current', 'page');
   });
 
-  test('selected category icon remains visible against its background', async ({ page }) => {
-    await open(page, { roles: ['user'] }, '/projects');
-    await expect(byId(page, 'nav-projects')).toHaveJSProperty('active', true);
-
-    await expect
-      .poll(() =>
-        byId(page, 'nav-workspace').evaluate((category) => {
-          const trigger = category.shadowRoot?.querySelector('ix-menu-item');
-          const tab = trigger?.shadowRoot?.querySelector('.tab');
-          const icon = trigger?.shadowRoot?.querySelector('.tab-icon');
-          if (!trigger?.classList.contains('active') || !tab || !icon) return 0;
-
-          const luminance = (color: string) => {
-            const channels = color.match(/\d+/g)?.slice(0, 3).map(Number);
-            if (!channels || channels.length !== 3) throw new Error(`Invalid color: ${color}`);
-            const [r, g, b] = channels.map((channel) => {
-              const normalized = channel / 255;
-              return normalized <= 0.04045
-                ? normalized / 12.92
-                : ((normalized + 0.055) / 1.055) ** 2.4;
-            });
-            return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-          };
-          const foreground = luminance(getComputedStyle(icon).color);
-          const background = luminance(getComputedStyle(tab).backgroundColor);
-          return (
-            (Math.max(foreground, background) + 0.05) / (Math.min(foreground, background) + 0.05)
-          );
-        }),
-      )
-      .toBeGreaterThanOrEqual(3);
+  test('shows breadcrumbs for the page', async ({ page }) => {
+    await open(page, { roles: ['user'] }, '/services');
+    const crumbs = page.getByRole('navigation', { name: 'Breadcrumbs' });
+    await expect(crumbs).toContainText('Tracersaurus');
+    await expect(crumbs).toContainText('Workspace');
+    await expect(crumbs).toContainText('Services');
   });
 
   test('navigates to Calendar from Release Management', async ({ page }) => {
     await open(page, { roles: ['user'] });
-    await byId(page, 'nav-release-management').click();
-    await byId(page, 'nav-calendar').click();
+    await link(page, 'Calendar').click();
     await expect(page).toHaveURL(/\/calendar$/);
-    await expect(byId(page, 'nav-calendar')).toHaveJSProperty('active', true);
+    await expect(link(page, 'Calendar')).toHaveAttribute('aria-current', 'page');
   });
 
-  test('opens a collapsed category with the keyboard and restores focus on Escape', async ({
-    page,
-  }) => {
+  test('the profile menu opens the settings page and logs out', async ({ page }) => {
     await open(page, { roles: ['user'] });
-    const category = byId(page, 'nav-workspace');
-
-    await category.evaluate((host) => {
-      const trigger = host.shadowRoot?.querySelector('ix-menu-item');
-      if (!trigger) throw new Error('Workspace category trigger was not rendered');
-      trigger.focus();
-    });
-    await page.keyboard.press('Enter');
-    await expect(byId(page, 'nav-projects')).toBeFocused();
-    await page.keyboard.press('Escape');
-    await expect
-      .poll(() =>
-        category.evaluate(
-          (host) => host.shadowRoot?.querySelector('ix-menu-item')?.matches(':focus') ?? false,
-        ),
-      )
-      .toBe(true);
+    await topNav(page).getByRole('button', { name: 'Release Manager' }).click();
+    await page.getByRole('menuitem', { name: 'Settings' }).click();
+    await expect(page).toHaveURL(/\/settings$/);
   });
 
-  test('grouped navigation passes axe when expanded and at compact width', async ({ page }) => {
+  test('grouped navigation passes axe', async ({ page }) => {
     await open(page, { roles: ['user'] });
-    await byId(page, 'nav-workspace').click();
-    await byId(page, 'nav-release-management').click();
-    expect(await axe(page)).toEqual([]);
-
-    await page.setViewportSize({ width: 390, height: 844 });
-    await page.getByRole('button', { name: 'More Menu' }).click();
     expect(await axe(page)).toEqual([]);
   });
 });
@@ -201,8 +132,8 @@ test.describe('accessibility (axe, WCAG 2.2 AA)', () => {
   for (const [name, scenario] of cases) {
     test(`the shell passes for ${name}`, async ({ page }) => {
       await open(page, scenario);
-      await expect(page.locator('ix-content h1')).toBeVisible();
-      await expect(page.locator('ix-application')).toBeVisible();
+      await expect(page.locator('h1').first()).toBeVisible();
+      await expect(topNav(page)).toBeVisible();
       expect(await axe(page)).toEqual([]);
     });
   }

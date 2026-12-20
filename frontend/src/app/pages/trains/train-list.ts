@@ -95,7 +95,7 @@ interface Modal {
       }
     }
 
-    <ix-modal data-testid="train-dialog">
+    <ix-modal size="720" data-testid="train-dialog">
       <ix-modal-header>New release train</ix-modal-header>
       <ix-modal-content>
         @if (errors()['form']; as message) {
@@ -132,6 +132,8 @@ interface Modal {
           <p role="alert" data-testid="error-end">{{ message }}</p>
         }
         <ix-textarea
+          [textareaRows]="5"
+          [textareaWidth]="'100%'"
           data-testid="train-description"
           label="Description"
           [value]="description"

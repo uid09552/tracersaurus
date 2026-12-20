@@ -118,7 +118,7 @@ interface Modal extends HTMLElement {
       }
     </app-form-card>
 
-    <ix-modal #dialog data-testid="component-dialog">
+    <ix-modal size="720" #dialog data-testid="component-dialog">
       <ix-modal-header>Add component</ix-modal-header>
       <ix-modal-content>
         @if (addError(); as message) {

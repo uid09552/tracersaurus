@@ -147,7 +147,7 @@ import { Icon } from '../dashboard/icon';
       }
     }
 
-    <ix-modal #dialog data-testid="new-version-dialog">
+    <ix-modal size="720" #dialog data-testid="new-version-dialog">
       <ix-modal-header>New version</ix-modal-header>
       <ix-modal-content>
         @if (createError(); as message) {

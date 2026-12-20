@@ -90,6 +90,8 @@ const DIALOGS = ['milestoneDialog', 'deleteDialog', 'conflictDialog'] as const;
           ></ix-input>
         </div>
         <ix-textarea
+          [textareaRows]="5"
+          [textareaWidth]="'100%'"
           data-testid="detail-description"
           label="Description"
           [disabled]="!editable()"
@@ -280,7 +282,7 @@ const DIALOGS = ['milestoneDialog', 'deleteDialog', 'conflictDialog'] as const;
       </app-form-card>
     }
 
-    <ix-modal data-testid="milestone-dialog">
+    <ix-modal size="720" data-testid="milestone-dialog">
       <ix-modal-header>{{ editingMilestone ? 'Edit milestone' : 'New milestone' }}</ix-modal-header>
       <ix-modal-content>
         @if (messages()['milestoneForm']; as message) {
@@ -324,7 +326,7 @@ const DIALOGS = ['milestoneDialog', 'deleteDialog', 'conflictDialog'] as const;
       </ix-modal-footer>
     </ix-modal>
 
-    <ix-modal data-testid="delete-dialog">
+    <ix-modal size="720" data-testid="delete-dialog">
       <ix-modal-header>Delete milestone</ix-modal-header>
       <ix-modal-content>
         <p>Delete the milestone {{ deleting?.name }}? This cannot be undone.</p>
@@ -337,7 +339,7 @@ const DIALOGS = ['milestoneDialog', 'deleteDialog', 'conflictDialog'] as const;
       </ix-modal-footer>
     </ix-modal>
 
-    <ix-modal data-testid="conflict-dialog">
+    <ix-modal size="720" data-testid="conflict-dialog">
       <ix-modal-header>Changed by someone else</ix-modal-header>
       <ix-modal-content>
         <p>

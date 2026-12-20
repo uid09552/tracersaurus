@@ -37,7 +37,7 @@ import {
   liveEvent,
   stateLabel,
 } from './versions.logic';
-import { FormCard } from '../../shared/form-card';
+import { BoardEntry, BoardPanel } from '../../shared/board';
 
 interface Modal {
   showModal(): Promise<void>;
@@ -64,7 +64,15 @@ function cameFrom(router: Router): { url: string; label: string } | null {
   selector: 'app-version-detail',
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   providers: [provideVersionsApi()],
-  imports: [ComponentsPanel, Icon, FormCard, DependentsPanel, ErrorState, MarkdownView, SbomPanel],
+  imports: [
+    ComponentsPanel,
+    Icon,
+    BoardPanel,
+    DependentsPanel,
+    ErrorState,
+    MarkdownView,
+    SbomPanel,
+  ],
   template: `
     <div class="way">
       <a class="back-link" data-testid="back" [href]="backHref()" (click)="goBack($event)"
@@ -150,227 +158,202 @@ function cameFrom(router: Router): { url: string; label: string } | null {
         <p role="alert" data-testid="error-form">{{ message }}</p>
       }
 
-      <nav class="tabs" aria-label="Sections of this version">
-        @for (t of tabs; track t.id) {
-          <button
-            type="button"
-            [attr.data-testid]="'section-tab-' + t.id"
-            [attr.aria-current]="activeTab() === t.id || null"
-            (click)="jump(t.id)"
-          >
-            <app-icon [name]="t.icon" />{{ t.label }}
-          </button>
-        }
-      </nav>
-
-      <app-form-card
-        id="section-notes"
-        heading="Release notes"
-        headingId="notes-heading"
-        icon="doc"
-        [compact]="true"
-      >
-        @if (session.canWrite() && !editing()) {
-          <ix-button
-            cardActions
-            variant="secondary"
-            data-testid="edit-notes"
-            (click)="editNotes()"
-            >{{ v.releaseNotes ? 'Edit notes' : 'Add release notes' }}</ix-button
-          >
-        }
-        <div class="notes-body">
-          @if (editing()) {
-            <ix-textarea
-              data-testid="notes-input"
-              label="Release notes (Markdown)"
-              rows="10"
-              [value]="notes"
-              (valueChange)="notes = $event.detail"
-            ></ix-textarea>
-            @if (messages()['notes']; as message) {
-              <p role="alert" data-testid="error-notes">{{ message }}</p>
-            }
-            @if (preview()) {
-              <app-markdown data-testid="notes-preview" [source]="draftNotes()" />
-            }
-            <div class="toolbar">
-              <ix-button
-                variant="secondary"
-                data-testid="toggle-preview"
-                (click)="togglePreview()"
-                >{{ preview() ? 'Hide preview' : 'Preview' }}</ix-button
-              >
-              <ix-button data-testid="save-notes" (click)="saveNotes()"
-                ><app-icon class="btn-icon" name="save" />Save notes</ix-button
-              >
-              <ix-button variant="secondary" data-testid="cancel-notes" (click)="cancelNotes()"
-                >Cancel</ix-button
-              >
-            </div>
-          } @else if (v.releaseNotes) {
-            <app-markdown data-testid="notes" [source]="v.releaseNotes ?? ''" />
-          } @else {
-            <p class="soft" data-testid="no-notes">No release notes.</p>
+      <app-board [entries]="boardEntries" storageKey="tracersaurus.board.version">
+        <div data-board-actions="notes">
+          @if (session.canWrite() && !editing()) {
+            <ix-button variant="secondary" data-testid="edit-notes" (click)="editNotes()">{{
+              v.releaseNotes ? 'Edit notes' : 'Add release notes'
+            }}</ix-button>
           }
         </div>
-      </app-form-card>
-
-      <app-form-card
-        id="section-tags"
-        heading="Tags"
-        headingId="tags-heading"
-        icon="tag"
-        [compact]="true"
-      >
-        @if (session.canWrite()) {
-          <ix-button
-            cardActions
-            variant="secondary"
-            data-testid="show-tag-form"
-            [attr.aria-expanded]="addingTag()"
-            (click)="toggleTagForm()"
-          >
-            @if (addingTag()) {
-              Close
-            } @else {
-              <app-icon class="btn-icon" name="plus" />Add tag
-            }
-          </ix-button>
-        }
-        <div class="card-body">
-          <p class="soft">
-            {{ tagEntries().length }} {{ tagEntries().length === 1 ? 'tag' : 'tags' }}
-          </p>
-          <ul class="tags" data-testid="tag-list">
-            @for (t of tagEntries(); track t[0]) {
-              <li data-testid="tag-row">
-                <span class="tag"
-                  ><strong data-testid="tag-key-text">{{ t[0] }}</strong> =
-                  <span data-testid="tag-value-text">{{ t[1] }}</span></span
-                >
-                @if (session.canWrite()) {
-                  <ix-button
-                    variant="secondary"
-                    data-testid="edit-tag"
-                    (click)="editTag(t[0], t[1])"
-                    >Edit</ix-button
-                  >
-                  <ix-button variant="secondary" data-testid="remove-tag" (click)="removeTag(t[0])"
-                    >Remove</ix-button
-                  >
-                }
-              </li>
-            }
-          </ul>
-          @if (session.canWrite()) {
-            @if (addingTag()) {
+        <div data-board-item="notes" id="section-notes">
+          <div class="notes-body">
+            @if (editing()) {
+              <ix-textarea
+                [textareaRows]="5"
+                [textareaWidth]="'100%'"
+                data-testid="notes-input"
+                label="Release notes (Markdown)"
+                rows="10"
+                [value]="notes"
+                (valueChange)="notes = $event.detail"
+              ></ix-textarea>
+              @if (messages()['notes']; as message) {
+                <p role="alert" data-testid="error-notes">{{ message }}</p>
+              }
+              @if (preview()) {
+                <app-markdown data-testid="notes-preview" [source]="draftNotes()" />
+              }
               <div class="toolbar">
-                <ix-input
-                  data-testid="tag-key-input"
-                  label="Key"
-                  [value]="tagKey"
-                  (valueChange)="tagKey = $event.detail"
-                ></ix-input>
-                <ix-input
-                  data-testid="tag-value-input"
-                  label="Value"
-                  [value]="tagValue"
-                  (valueChange)="tagValue = $event.detail"
-                ></ix-input>
-                <ix-button data-testid="add-tag" (click)="addTag()">{{
-                  editedTag ? 'Apply' : 'Add'
-                }}</ix-button>
-              </div>
-            }
-            @if (messages()['tag']; as message) {
-              <p role="alert" data-testid="error-tag">{{ message }}</p>
-            }
-            <ix-button data-testid="save-tags" [disabled]="!tagsChanged()" (click)="saveTags()"
-              ><app-icon class="btn-icon" name="save" />Save tags</ix-button
-            >
-            @if (messages()['tags']; as message) {
-              <p role="alert" data-testid="error-tags">{{ message }}</p>
-            }
-          }
-        </div>
-      </app-form-card>
-
-      <app-form-card
-        id="section-stages"
-        heading="Stages"
-        headingId="timeline-heading"
-        icon="history"
-        [compact]="true"
-      >
-        <div class="pipeline">
-          @for (h of history(); track h.stageId; let last = $last) {
-            <article
-              class="stage"
-              data-testid="stage-card"
-              [attr.data-state]="stateOf(h.stageId)"
-              [attr.aria-label]="stageName(h.stageId)"
-            >
-              <h3 data-testid="stage-name">{{ stageName(h.stageId) }}</h3>
-              <span data-testid="stage-state">{{ stateText(h.stageId) }}</span>
-              <span class="stage-date">{{ stageDate(h.stageId) }}</span>
-              @if (session.canWrite() && !v.archived) {
                 <ix-button
                   variant="secondary"
-                  data-testid="record-event"
-                  (click)="openRecord(h.stageId)"
-                  >Record event</ix-button
+                  data-testid="toggle-preview"
+                  (click)="togglePreview()"
+                  >{{ preview() ? 'Hide preview' : 'Preview' }}</ix-button
                 >
-              }
-              @if (h.events.length === 0) {
-                <span class="soft" data-testid="no-history">No events yet.</span>
-              } @else {
-                <details>
-                  <summary data-testid="history-toggle">History ({{ h.events.length }})</summary>
-                  <ol class="events" data-testid="stage-history">
-                    @for (e of h.events; track e.id) {
-                      <li data-testid="event-row" [class.superseded]="e.superseded">
-                        <span data-testid="event-text">{{ eventText(e) }}</span>
-                        @if (e.reason) {
-                          <span class="soft" data-testid="event-reason"
-                            >Reason: {{ e.reason }}</span
-                          >
-                        }
-                        <span class="soft"
-                          >{{ formatDateTime(e.recordedAt) }}
-                          {{ e.recordedBy?.displayName ?? '' }}</span
-                        >
-                        @if (e.superseded) {
-                          <span data-testid="event-superseded">Replaced</span>
-                        } @else if (session.canWrite() && !v.archived) {
-                          <ix-button
-                            variant="secondary"
-                            data-testid="amend-event"
-                            (click)="openAmend(e)"
-                            >Amend</ix-button
-                          >
-                        }
-                      </li>
-                    }
-                  </ol>
-                </details>
-              }
-            </article>
-            @if (!last) {
-              <app-icon class="chevron" name="right" [size]="22" />
+                <ix-button data-testid="save-notes" (click)="saveNotes()"
+                  ><app-icon class="btn-icon" name="save" />Save notes</ix-button
+                >
+                <ix-button variant="secondary" data-testid="cancel-notes" (click)="cancelNotes()"
+                  >Cancel</ix-button
+                >
+              </div>
+            } @else if (v.releaseNotes) {
+              <app-markdown data-testid="notes" [source]="v.releaseNotes ?? ''" />
+            } @else {
+              <p class="soft" data-testid="no-notes">No release notes.</p>
             }
+          </div>
+        </div>
+
+        <div data-board-actions="tags">
+          @if (session.canWrite()) {
+            <ix-button
+              variant="secondary"
+              data-testid="show-tag-form"
+              [attr.aria-expanded]="addingTag()"
+              (click)="toggleTagForm()"
+            >
+              @if (addingTag()) {
+                Close
+              } @else {
+                <app-icon class="btn-icon" name="plus" />Add tag
+              }
+            </ix-button>
           }
         </div>
-      </app-form-card>
+        <div data-board-item="tags" id="section-tags">
+          <div class="card-body">
+            <p class="soft">
+              {{ tagEntries().length }} {{ tagEntries().length === 1 ? 'tag' : 'tags' }}
+            </p>
+            <ul class="tags" data-testid="tag-list">
+              @for (t of tagEntries(); track t[0]) {
+                <li data-testid="tag-row">
+                  <span class="tag"
+                    ><strong data-testid="tag-key-text">{{ t[0] }}</strong> =
+                    <span data-testid="tag-value-text">{{ t[1] }}</span></span
+                  >
+                  @if (session.canWrite()) {
+                    <ix-button
+                      variant="secondary"
+                      data-testid="edit-tag"
+                      (click)="editTag(t[0], t[1])"
+                      >Edit</ix-button
+                    >
+                    <ix-button
+                      variant="secondary"
+                      data-testid="remove-tag"
+                      (click)="removeTag(t[0])"
+                      >Remove</ix-button
+                    >
+                  }
+                </li>
+              }
+            </ul>
+            @if (session.canWrite()) {
+              @if (addingTag()) {
+                <div class="toolbar">
+                  <ix-input
+                    data-testid="tag-key-input"
+                    label="Key"
+                    [value]="tagKey"
+                    (valueChange)="tagKey = $event.detail"
+                  ></ix-input>
+                  <ix-input
+                    data-testid="tag-value-input"
+                    label="Value"
+                    [value]="tagValue"
+                    (valueChange)="tagValue = $event.detail"
+                  ></ix-input>
+                  <ix-button data-testid="add-tag" (click)="addTag()">{{
+                    editedTag ? 'Apply' : 'Add'
+                  }}</ix-button>
+                </div>
+              }
+              @if (messages()['tag']; as message) {
+                <p role="alert" data-testid="error-tag">{{ message }}</p>
+              }
+              <ix-button data-testid="save-tags" [disabled]="!tagsChanged()" (click)="saveTags()"
+                ><app-icon class="btn-icon" name="save" />Save tags</ix-button
+              >
+              @if (messages()['tags']; as message) {
+                <p role="alert" data-testid="error-tags">{{ message }}</p>
+              }
+            }
+          </div>
+        </div>
 
-      <div id="section-dependencies">
-        <app-components-panel [versionId]="v.id" />
-        <app-sbom-panel [versionId]="v.id" />
-        <app-dependents-panel [versionId]="v.id" />
-      </div>
+        <div data-board-item="stages" id="section-stages">
+          <div class="pipeline">
+            @for (h of history(); track h.stageId; let last = $last) {
+              <article
+                class="stage"
+                data-testid="stage-card"
+                [attr.data-state]="stateOf(h.stageId)"
+                [attr.aria-label]="stageName(h.stageId)"
+              >
+                <h3 data-testid="stage-name">{{ stageName(h.stageId) }}</h3>
+                <span data-testid="stage-state">{{ stateText(h.stageId) }}</span>
+                <span class="stage-date">{{ stageDate(h.stageId) }}</span>
+                @if (session.canWrite() && !v.archived) {
+                  <ix-button
+                    variant="secondary"
+                    data-testid="record-event"
+                    (click)="openRecord(h.stageId)"
+                    >Record event</ix-button
+                  >
+                }
+                @if (h.events.length === 0) {
+                  <span class="soft" data-testid="no-history">No events yet.</span>
+                } @else {
+                  <details>
+                    <summary data-testid="history-toggle">History ({{ h.events.length }})</summary>
+                    <ol class="events" data-testid="stage-history">
+                      @for (e of h.events; track e.id) {
+                        <li data-testid="event-row" [class.superseded]="e.superseded">
+                          <span data-testid="event-text">{{ eventText(e) }}</span>
+                          @if (e.reason) {
+                            <span class="soft" data-testid="event-reason"
+                              >Reason: {{ e.reason }}</span
+                            >
+                          }
+                          <span class="soft"
+                            >{{ formatDateTime(e.recordedAt) }}
+                            {{ e.recordedBy?.displayName ?? '' }}</span
+                          >
+                          @if (e.superseded) {
+                            <span data-testid="event-superseded">Replaced</span>
+                          } @else if (session.canWrite() && !v.archived) {
+                            <ix-button
+                              variant="secondary"
+                              data-testid="amend-event"
+                              (click)="openAmend(e)"
+                              >Amend</ix-button
+                            >
+                          }
+                        </li>
+                      }
+                    </ol>
+                  </details>
+                }
+              </article>
+              @if (!last) {
+                <app-icon class="chevron" name="right" [size]="22" />
+              }
+            }
+          </div>
+        </div>
+
+        <div data-board-item="components" id="section-dependencies">
+          <app-components-panel [versionId]="v.id" />
+        </div>
+        <div data-board-item="sboms"><app-sbom-panel [versionId]="v.id" /></div>
+        <div data-board-item="dependents"><app-dependents-panel [versionId]="v.id" /></div>
+      </app-board>
     }
 
-    <ix-modal data-testid="event-dialog">
+    <ix-modal size="720" data-testid="event-dialog">
       <ix-modal-header>{{ amending() ? 'Amend event' : 'Record event' }}</ix-modal-header>
       <ix-modal-content>
         <p data-testid="event-stage">{{ stageName(draftStage) }}</p>
@@ -410,6 +393,8 @@ function cameFrom(router: Router): { url: string; label: string } | null {
           ></ix-input>
         }
         <ix-textarea
+          [textareaRows]="5"
+          [textareaWidth]="'100%'"
           data-testid="event-reason-input"
           [label]="amending() ? 'Reason for the correction' : 'Reason'"
           [value]="reason"
@@ -428,7 +413,7 @@ function cameFrom(router: Router): { url: string; label: string } | null {
       </ix-modal-footer>
     </ix-modal>
 
-    <ix-modal data-testid="withdraw-dialog">
+    <ix-modal size="720" data-testid="withdraw-dialog">
       <ix-modal-header>Withdraw version</ix-modal-header>
       <ix-modal-content>
         <p>
@@ -444,7 +429,7 @@ function cameFrom(router: Router): { url: string; label: string } | null {
       </ix-modal-footer>
     </ix-modal>
 
-    <ix-modal data-testid="conflict-dialog">
+    <ix-modal size="720" data-testid="conflict-dialog">
       <ix-modal-header>Changed by someone else</ix-modal-header>
       <ix-modal-content>
         <p>
@@ -586,34 +571,6 @@ function cameFrom(router: Router): { url: string; label: string } | null {
       border: 1px solid var(--si-sys-color-border-3);
       margin-block-end: var(--theme-space-4, 1rem);
     }
-    .tabs {
-      display: flex;
-      flex-wrap: wrap;
-      gap: var(--theme-space-2, 0.5rem);
-      margin-block: var(--theme-space-2, 0.5rem);
-    }
-    .tabs button {
-      display: inline-flex;
-      align-items: center;
-      gap: var(--theme-space-2, 0.5rem);
-      padding: var(--theme-space-2, 0.5rem) var(--theme-space-3, 0.75rem);
-      border: 1px solid var(--si-sys-color-border-3);
-      border-radius: var(--theme-space-2, 0.5rem);
-      background: var(--si-sys-color-background-1);
-      color: var(--si-sys-color-text-primary);
-      font: inherit;
-      cursor: pointer;
-    }
-    .tabs button[aria-current] {
-      border-color: var(--si-sys-color-border-accent);
-      background: var(--si-sys-color-background-accent);
-      color: var(--si-sys-color-text-on-accent);
-    }
-    .tabs button:focus-visible,
-    summary:focus-visible {
-      outline: 2px solid var(--si-sys-color-border-accent);
-      outline-offset: 2px;
-    }
     .notes-body {
       overflow-wrap: anywhere;
     }
@@ -752,12 +709,13 @@ export class VersionDetail implements OnInit {
   );
 
   protected readonly addingTag = signal(false);
-  protected readonly activeTab = signal('notes');
-  protected readonly tabs = [
-    { id: 'notes', label: 'Release notes', icon: 'doc' },
-    { id: 'tags', label: 'Tags', icon: 'tag' },
-    { id: 'stages', label: 'Stages', icon: 'history' },
-    { id: 'dependencies', label: 'Dependencies', icon: 'graph' },
+  protected readonly boardEntries: readonly BoardEntry[] = [
+    { id: 'notes', title: 'Release notes', columnSpan: 2, rowSpan: 3 },
+    { id: 'tags', title: 'Tags', columnSpan: 2, rowSpan: 3 },
+    { id: 'stages', title: 'Stages', columnSpan: 4, rowSpan: 3 },
+    { id: 'components', title: 'Components', columnSpan: 4, rowSpan: 4 },
+    { id: 'sboms', title: 'SBOMs', columnSpan: 2, rowSpan: 4 },
+    { id: 'dependents', title: 'Used by', columnSpan: 2, rowSpan: 4 },
   ];
 
   protected readonly status = computed(() => {
@@ -786,13 +744,6 @@ export class VersionDetail implements OnInit {
   protected stageDate(stageId: string): string {
     const status = this.version()?.stages.find((s) => s.stageId === stageId);
     return status?.actualAt ? formatDateTime(status.actualAt) : formatDate(status?.plannedDate);
-  }
-
-  protected jump(id: string): void {
-    this.activeTab.set(id);
-    this.host.nativeElement
-      .querySelector(`#section-${id}`)
-      ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
   protected dashboardHref(): string {

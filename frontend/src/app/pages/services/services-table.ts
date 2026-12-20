@@ -192,19 +192,23 @@ const RENDER_STEP = 100;
             }
           </tbody>
         </table>
+        <!-- Inside the scroll box: the next rows load when the user reaches the end of the table,
+             not whenever the page has room below it. -->
+        @if (rows().length > shown()) {
+          <div class="more-row">
+            <ix-button
+              variant="secondary"
+              data-testid="more"
+              [appAutoMore]="'' + shown()"
+              (click)="showMore()"
+              >Show more</ix-button
+            >
+          </div>
+        }
       </div>
-      @if (rows().length > shown()) {
-        <ix-button
-          variant="secondary"
-          data-testid="more"
-          [appAutoMore]="'' + shown()"
-          (click)="showMore()"
-          >Show more</ix-button
-        >
-      }
     }
 
-    <ix-modal #dialog data-testid="new-service-dialog">
+    <ix-modal size="720" #dialog data-testid="new-service-dialog">
       <ix-modal-header>New service</ix-modal-header>
       <ix-modal-content>
         @if (createError(); as message) {
@@ -227,6 +231,8 @@ const RENDER_STEP = 100;
             (valueChange)="newName = $event.detail"
           ></ix-input>
           <ix-textarea
+            [textareaRows]="5"
+            [textareaWidth]="'100%'"
             label="Description"
             [value]="newDescription"
             (valueChange)="newDescription = $event.detail"
@@ -258,6 +264,11 @@ const RENDER_STEP = 100;
       display: flex;
       align-items: center;
       gap: var(--theme-space-3, 0.75rem);
+    }
+    .more-row {
+      display: flex;
+      justify-content: center;
+      padding: var(--theme-space-3, 0.75rem);
     }
     .fields {
       display: flex;

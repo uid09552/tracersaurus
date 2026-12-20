@@ -184,6 +184,7 @@ interface Modal {
     }
 
     <ix-modal
+      size="720"
       #dialog
       data-testid="project-dialog"
       (dialogClose)="closed()"
@@ -207,6 +208,8 @@ interface Modal {
             <p data-testid="error-name">{{ message }}</p>
           }
           <ix-textarea
+            [textareaRows]="5"
+            [textareaWidth]="'100%'"
             data-testid="project-description"
             label="Description"
             textarea-width="100%"

@@ -11,6 +11,7 @@ interface Modal extends HTMLElement {
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   template: `
     <ix-modal
+      size="720"
       #modal
       data-testid="confirm-dialog"
       (dialogClose)="settle(false)"

@@ -42,8 +42,8 @@ export interface MenuItem {
       margin: 0;
       padding: 0.25rem 0;
       list-style: none;
-      background: #fff;
-      border: 1px solid #dfe3e8;
+      background: var(--cs-container);
+      border: 1px solid var(--cs-border);
       border-radius: 0.5rem;
       box-shadow: 0 8px 24px rgb(15 30 60 / 18%);
     }
@@ -54,12 +54,12 @@ export interface MenuItem {
       width: 100%;
       padding: 0.55rem 1rem;
       cursor: pointer;
-      color: #1b2a41;
+      color: var(--cs-heading);
       font-size: 0.875rem;
     }
     button:hover,
     button:focus-visible {
-      background: #e8f1fd;
+      background: var(--cs-selected);
       outline: none;
     }
   `,
@@ -71,6 +71,8 @@ export class ContextMenu {
   protected readonly y = signal(0);
   private picked: ((id: string) => void) | undefined;
   private opener: HTMLElement | undefined;
+  /** Where the page was scrolled when the menu opened. */
+  private scrolledAt = { x: 0, y: 0 };
 
   /** Shows the menu at the screen position; `onPick` gets the chosen item's ID. */
   open(x: number, y: number, items: MenuItem[], onPick: (id: string) => void): void {
@@ -79,6 +81,7 @@ export class ContextMenu {
     this.x.set(Math.max(0, Math.min(x, window.innerWidth - 240)));
     this.y.set(Math.max(0, Math.min(y, window.innerHeight - items.length * 40 - 16)));
     this.picked = onPick;
+    this.scrolledAt = { x: window.scrollX, y: window.scrollY };
     this.items.set(items);
     setTimeout(() => this.buttons()[0]?.focus());
   }
@@ -128,9 +131,19 @@ export class ContextMenu {
     if (!this.host.nativeElement.contains(event.target as Node)) this.close(false);
   }
 
-  @HostListener('window:scroll')
   @HostListener('window:resize')
   protected away(): void {
     this.close(false);
+  }
+
+  /**
+   * Scrolling closes the menu. A scroll event that only reports a scroll done before the menu
+   * opened (the browser scrolls a focused row into view on the mouse press) does not.
+   */
+  @HostListener('window:scroll')
+  protected scrolled(): void {
+    if (window.scrollX !== this.scrolledAt.x || window.scrollY !== this.scrolledAt.y) {
+      this.close(false);
+    }
   }
 }

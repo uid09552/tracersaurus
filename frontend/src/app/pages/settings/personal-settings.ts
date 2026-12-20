@@ -131,6 +131,7 @@ interface Modal {
     </app-form-card>
 
     <ix-modal
+      size="720"
       #createDialog
       data-testid="key-dialog"
       (dialogClose)="forgetSecret()"
@@ -206,7 +207,7 @@ interface Modal {
       }
     </ix-modal>
 
-    <ix-modal #revokeDialog data-testid="revoke-dialog">
+    <ix-modal size="720" #revokeDialog data-testid="revoke-dialog">
       <ix-modal-header>Revoke API key</ix-modal-header>
       <ix-modal-content>
         <p>

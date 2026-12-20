@@ -89,13 +89,13 @@ import type { TreeRoot } from './dependency-tree';
   `,
   styles: `
     .graph {
-      background: #fff;
+      background: var(--cs-container);
       border-radius: 0.9rem;
       box-shadow:
         0 2px 10px rgb(20 40 80 / 8%),
         0 0 1px rgb(20 40 80 / 12%);
       padding: 1.25rem;
-      color: #1b2a41;
+      color: var(--cs-heading);
       margin-bottom: 1.25rem;
     }
     h2 {
@@ -107,7 +107,7 @@ import type { TreeRoot } from './dependency-tree';
       font-weight: 700;
     }
     .accent {
-      color: #1f6fe0;
+      color: var(--cs-accent);
     }
     .head {
       display: flex;
@@ -123,7 +123,7 @@ import type { TreeRoot } from './dependency-tree';
     }
     .views {
       display: flex;
-      border: 1px solid #d3dbe8;
+      border: 1px solid var(--cs-border);
       border-radius: 0.5rem;
       overflow: hidden;
       margin-inline-end: 0.75rem;
@@ -133,16 +133,16 @@ import type { TreeRoot } from './dependency-tree';
       cursor: pointer;
       padding: 0.4rem 0.9rem;
       font-size: 0.85rem;
-      color: #1b2a41;
+      color: var(--cs-heading);
     }
     button.icon {
       padding: 0.35rem;
       border-radius: 0.4rem;
       display: inline-flex;
-      color: #4b5b73;
+      color: var(--cs-secondary);
     }
     button.icon:hover {
-      background: #eef2f8;
+      background: var(--cs-raised);
     }
     .views button[aria-pressed='true'] {
       background: #1f6fe0;

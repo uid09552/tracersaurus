@@ -81,40 +81,42 @@ const POLL_MAX = 120;
       } @else if (items().length === 0 && !loading()) {
         <p class="soft" data-testid="sbom-empty">No SBOM has been uploaded for this version.</p>
       } @else {
-        <table class="table" data-testid="sbom-table">
-          <caption class="visually-hidden">
-            SBOM revisions, newest first
-          </caption>
-          <thead>
-            <tr>
-              <th scope="col">Uploaded</th>
-              <th scope="col">Format</th>
-              <th scope="col">Status</th>
-              <th scope="col">Components</th>
-              <th scope="col">Licenses</th>
-              <th scope="col"><span class="visually-hidden">Download</span></th>
-            </tr>
-          </thead>
-          <tbody>
-            @for (s of items(); track s.id) {
-              <tr data-testid="sbom-row">
-                <td>{{ formatDateTime(s.uploadedAt) }}{{ s.current ? ' (current)' : '' }}</td>
-                <td>{{ s.format }} {{ s.specVersion ?? '' }}</td>
-                <td data-testid="sbom-status">{{ s.status }}</td>
-                <td data-testid="sbom-components">{{ s.componentCount ?? '' }}</td>
-                <td>{{ s.licenses.join(', ') }}</td>
-                <td>
-                  <a
-                    data-testid="sbom-download"
-                    [href]="'#download-' + s.id"
-                    (click)="download($event, s)"
-                    >Download</a
-                  >
-                </td>
+        <div class="table-scroll" tabindex="0" role="region" aria-label="SBOM uploads">
+          <table class="table" data-testid="sbom-table">
+            <caption class="visually-hidden">
+              SBOM revisions, newest first
+            </caption>
+            <thead>
+              <tr>
+                <th scope="col">Uploaded</th>
+                <th scope="col">Format</th>
+                <th scope="col">Status</th>
+                <th scope="col">Components</th>
+                <th scope="col">Licenses</th>
+                <th scope="col"><span class="visually-hidden">Download</span></th>
               </tr>
-            }
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              @for (s of items(); track s.id) {
+                <tr data-testid="sbom-row">
+                  <td>{{ formatDateTime(s.uploadedAt) }}{{ s.current ? ' (current)' : '' }}</td>
+                  <td>{{ s.format }} {{ s.specVersion ?? '' }}</td>
+                  <td data-testid="sbom-status">{{ s.status }}</td>
+                  <td data-testid="sbom-components">{{ s.componentCount ?? '' }}</td>
+                  <td>{{ s.licenses.join(', ') }}</td>
+                  <td>
+                    <a
+                      data-testid="sbom-download"
+                      [href]="'#download-' + s.id"
+                      (click)="download($event, s)"
+                      >Download</a
+                    >
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
       }
     </app-form-card>
   `,

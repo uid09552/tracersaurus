@@ -230,6 +230,7 @@ interface Modal {
     <app-confirm-dialog />
 
     <ix-modal
+      size="720"
       #stageDialog
       data-testid="stage-dialog"
       (dialogClose)="clear()"
@@ -260,6 +261,7 @@ interface Modal {
     </ix-modal>
 
     <ix-modal
+      size="720"
       #serviceDialog
       data-testid="service-dialog"
       (dialogClose)="clear()"
@@ -292,6 +294,8 @@ interface Modal {
           <p data-testid="error-purl">{{ message }}</p>
         }
         <ix-textarea
+          [textareaRows]="5"
+          [textareaWidth]="'100%'"
           data-testid="service-description"
           label="Description"
           [value]="serviceDescription"

@@ -31,6 +31,8 @@
             ],
             "styles": [
               "node_modules/@siemens/ix/dist/siemens-ix/siemens-ix.css",
+              "node_modules/@cloudscape-design/global-styles/index-base.css",
+              "src/cloudscape.generated.scss",
               "src/styles.scss"
             ]
           },
