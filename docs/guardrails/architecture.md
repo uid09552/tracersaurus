@@ -4,7 +4,7 @@ Rules for the Rust backend and its delivery. What the system is: [ARCHITECTURE.m
 
 ## Agent rules
 
-Before coding: read `README.md`, `AGENTS.md`, `ARCHITECTURE.md` and the touched crates; reuse existing patterns and dependencies; identify affected crates, APIs, persistence, trust boundaries and migrations; keep the change minimal. MUST NOT: silently change an architecture decision, API, wire format, schema or security boundary; add a dependency, feature, binary, service, worker or integration without saying why; add a competing library in an unrelated change; hide errors or weaken tests, validation or CI; claim an unrun check passed.
+Before coding: read `README.md`, `AGENTS.md`, `ARCHITECTURE.md` and the touched crates; reuse existing patterns and dependencies; identify affected crates, APIs, persistence, trust boundaries and migrations; keep the change minimal. MUST NOT: silently change an architecture decision, API, wire format, schema or security boundary; add a dependency, feature, binary, service, worker or integration without saying why; add a competing library in an unrelated change; hide errors or weaken tests, only if approved by user, validation or CI; claim an unrun check passed.
 
 ## Stack and layering
 

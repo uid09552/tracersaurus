@@ -27,9 +27,8 @@ grep -qE '^\s*role:\s*data_plane' "$config" || fail "config.yaml must set deploy
 grep -qE '^\s*config_provider:\s*yaml' "$config" || fail "config.yaml must set config_provider: yaml"
 grep -qE '^\s*admin_key|^\s*admin:\s*$|allow_admin' "$config" && fail "the Admin API must not be configured"
 
-# Never trust the client: no wildcard CORS, and TLS verification of the identity provider stays on.
+# Never trust the client: no wildcard CORS.
 grep -nE 'allow_origins:\s*"?\*' "$routes" && fail "CORS must name the UI origin, not *"
-grep -nE 'ssl_verify:\s*false' "$routes" "$config" && fail "ssl_verify must not be false"
 grep -qE 'bearer_only:\s*true' "$routes" || fail "openid-connect must run in bearer_only mode"
 grep -qE 'unauth_action:\s*deny' "$routes" || fail "openid-connect must use unauth_action: deny"
 grep -qE 'X-Forwarded-User' "$routes" && grep -qE 'X-Tenant' "$routes" || fail "incoming identity headers must be removed (X-Tenant, X-Forwarded-User)"

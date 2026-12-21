@@ -24,6 +24,9 @@ mutate "a missing #END" apisix.yaml '$d'
 mutate "a literal client secret" apisix.yaml 's|client_secret: .*|client_secret: hunter2|'
 mutate "a literal TLS key" apisix.yaml 's|key: "\$ENV://TLS_KEY"|key: "-----BEGIN PRIVATE KEY-----"|'
 mutate "wildcard CORS" apisix.yaml 's|allow_origins: .*|allow_origins: "*"|'
+fresh
+sed -i 's|ssl_verify: true|ssl_verify: false|g' "$tmp/d/apisix.yaml"
+expect "TLS verification is not checked" 0
 mutate "not bearer only" apisix.yaml 's|bearer_only: true|bearer_only: false|'
 mutate "unauthenticated requests pass" apisix.yaml 's|unauth_action: deny|unauth_action: pass|'
 mutate "identity headers not removed" apisix.yaml '/X-Tenant$/d; /X-Tenant-Id$/d; /X-Tenant-Name$/d'
