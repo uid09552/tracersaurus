@@ -1,79 +1,71 @@
-import { Injectable, inject } from '@angular/core';
-import type { User, UserManager } from 'oidc-client-ts';
-import { RUNTIME_CONFIG } from '../runtime-config';
-import { CALLBACK_PATH, safeReturnUrl } from './return-url';
+import { Injectable, InjectionToken, inject } from '@angular/core';
+
+/** Where the gateway ends the session; `logout_path` of the gateway's openid-connect plugin. */
+export const LOGOUT_PATH = '/logout';
+
+/** A 401 reloads the page at most this often, so a gateway that keeps refusing cannot loop. */
+export const REAUTH_COOLDOWN_MS = 60_000;
+
+/** The navigation calls the service makes; a token so tests can replace them. */
+export interface Navigation {
+  assign(url: string): void;
+  reload(): void;
+}
+export const NAVIGATION = new InjectionToken<Navigation>('NAVIGATION', {
+  providedIn: 'root',
+  factory: () => ({
+    assign: (url) => window.location.assign(url),
+    reload: () => window.location.reload(),
+  }),
+});
 
 /**
- * OIDC login. With no `oidcAuthority` configured (a server in dev mode, which
- * has no authentication) the UI sends no token and never redirects. A
- * production deployment without an authority fails closed: `GET /me` answers
- * 401 and the UI shows the error state.
+ * The browser's side of authentication (ADR 0020). The gateway runs the OIDC
+ * login, keeps the session in an HttpOnly cookie and adds the access token to
+ * every API request, so the UI holds no token. That leaves two things to do:
+ * end the session, and start a new sign-in when it has ended.
  */
 @Injectable({ providedIn: 'root' })
 export class AuthService {
-  private readonly config = inject(RUNTIME_CONFIG);
-  private manager: UserManager | null = null;
-  private user: User | null = null;
+  private readonly navigation = inject(NAVIGATION);
+  /** Kept in memory as well, for browsers that block session storage. */
+  private lastReload = 0;
 
-  /** Valid bearer token, or `undefined` when there is none. */
-  accessToken(): string | undefined {
-    return this.user && !this.user.expired ? this.user.access_token : undefined;
+  /** A full navigation: the session is a gateway cookie that nothing in the page can clear. */
+  signOut(): void {
+    this.navigation.assign(LOGOUT_PATH);
   }
 
   /**
-   * Called once before the first API call. Returns the path to show next.
-   * On the callback route it completes the sign-in; otherwise it signs in
-   * (redirects) when there is no session. Without a session it never resolves,
-   * because the page is leaving.
+   * After a 401, reloads the page so the gateway sends the browser to the
+   * identity provider. Returns false, and does nothing, if it already did so
+   * within the last minute; the caller then shows the error.
    */
-  async start(path: string): Promise<string> {
-    if (!this.enabled) return path;
-    // Loaded on demand: the OIDC library stays out of the first bundle's size budget.
-    const [{ UserManager }, { userManagerSettings }] = await Promise.all([
-      import('oidc-client-ts'),
-      import('./auth.settings'),
-    ]);
-    const manager = new UserManager(userManagerSettings(this.config, window.location.origin));
-    this.manager = manager;
-
-    manager.events.addUserLoaded((user) => {
-      this.user = user;
-    });
-    manager.events.addUserUnloaded(() => {
-      this.user = null;
-    });
-    manager.events.addAccessTokenExpired(() => void this.login(this.currentPath()));
-    manager.events.addSilentRenewError(() => void this.login(this.currentPath()));
-
-    if (path.startsWith(CALLBACK_PATH)) {
-      const user = await manager.signinRedirectCallback();
-      this.user = user;
-      return safeReturnUrl((user.state as { returnUrl?: string } | undefined)?.returnUrl);
-    }
-    this.user = await manager.getUser();
-    if (!this.user || this.user.expired) {
-      await this.login(path);
-      return new Promise<string>(() => undefined);
-    }
-    return path;
+  reauthenticate(): boolean {
+    const now = Date.now();
+    const last = Math.max(Number(read(RELOAD_KEY) ?? 0), this.lastReload);
+    if (now - last < REAUTH_COOLDOWN_MS) return false;
+    this.lastReload = now;
+    write(RELOAD_KEY, String(now));
+    this.navigation.reload();
+    return true;
   }
+}
 
-  login(returnUrl: string): Promise<void> {
-    return this.manager?.signinRedirect({ state: { returnUrl } }) ?? Promise.resolve();
+const RELOAD_KEY = 'tracersaurus:auth-reload-at';
+
+function read(key: string): string | null {
+  try {
+    return sessionStorage.getItem(key);
+  } catch {
+    return null;
   }
+}
 
-  /** Ends the session at the identity provider, which returns to the Signed-out page. */
-  async logout(): Promise<void> {
-    if (!this.manager) return;
-    this.user = null;
-    await this.manager.signoutRedirect();
-  }
-
-  get enabled(): boolean {
-    return this.config.oidcAuthority !== '';
-  }
-
-  private currentPath(): string {
-    return window.location.pathname + window.location.search;
+function write(key: string, value: string): void {
+  try {
+    sessionStorage.setItem(key, value);
+  } catch {
+    /* the in-memory value still throttles until the page reloads */
   }
 }

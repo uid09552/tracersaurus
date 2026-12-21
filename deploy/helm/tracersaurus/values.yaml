@@ -22,12 +22,20 @@ images:
 oidc:
   issuer: ""           # https://idp.example.org/realms/acme
   discoveryUrl: ""     # default: <issuer without a trailing slash>/.well-known/openid-configuration
-  audience: ""         # also the gateway's client id
-  uiClientId: ""       # public client of the UI (authorization code with PKCE)
-  # Secret holding the gateway pre-check's client secret.
+  audience: ""         # the backend's audience; also the client id of the gateway's bearer pre-check
+  # The gateway runs the browser login as a confidential client (ADR 0020).
+  clientId: ""         # default: oidc.audience (Keycloak); Auth0: the Regular Web Application's client id
+  scope: openid profile  # Auth0: add offline_access, so the gateway can renew tokens
+  # Secret holding the client secret: the bearer pre-check and the code exchange.
   clientSecret:
     existingSecret: ""
     key: OIDC_CLIENT_SECRET
+  # Required. Secret holding the key of the session cookie: at least 32 random
+  # characters (`openssl rand -hex 32`), shared by every gateway replica.
+  # Changing it signs everyone out.
+  sessionSecret:
+    existingSecret: ""
+    key: OIDC_SESSION_SECRET
 
 # Required. A Secret with the PostgreSQL connection URL.
 database:

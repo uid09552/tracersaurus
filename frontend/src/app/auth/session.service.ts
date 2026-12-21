@@ -5,7 +5,7 @@ import { API, ApiError, MeInfo } from '../api/api';
 @Injectable({ providedIn: 'root' })
 export class SessionService {
   private readonly api = inject(API);
-  readonly state = signal<'loading' | 'ready' | 'error'>('loading');
+  readonly state = signal<'loading' | 'ready' | 'error' | 'signed-out'>('loading');
   readonly me = signal<MeInfo | null>(null);
   readonly error = signal<ApiError | null>(null);
 
@@ -14,6 +14,13 @@ export class SessionService {
   readonly canWrite = computed(() => this.me()?.roles.includes('user') === true);
   readonly displayName = computed(() => this.me()?.displayName ?? '');
   readonly tenantName = computed(() => this.me()?.tenant.name ?? '');
+
+  /** On the Signed-out page there is no session to load. */
+  signedOut(): void {
+    this.me.set(null);
+    this.error.set(null);
+    this.state.set('signed-out');
+  }
 
   async load(): Promise<void> {
     this.state.set('loading');

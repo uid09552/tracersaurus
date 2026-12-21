@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Integration test for the gateway (task T1.18, ADR 0013): starts APISIX in
-# standalone mode with deploy/apisix/*.yaml in front of a stub backend, a stub
-# frontend and a stub identity provider, and checks what the gateway does.
+# Integration test for the gateway (task T1.18, ADR 0013, ADR 0020): starts APISIX
+# in standalone mode with deploy/apisix/*.yaml in front of a stub backend, a stub
+# frontend and a stub identity provider (stub-idp.py, a real authorization code
+# flow), and checks what the gateway does, including the browser login.
 # Needs docker, openssl, curl and python3. Containers use the host network
 # (ports 9080, 9443, 9091, 18080 to 18082).
 #   deploy/apisix/test/run.sh        # runs the checks, then removes everything
@@ -18,11 +19,18 @@ GW="https://localhost:9443"
 UI_ORIGIN="https://tracersaurus.test"
 ISSUER="http://127.0.0.1:18081/realm"
 AUDIENCE="tracersaurus"
+# The browser login's confidential client; another id than the audience, as with Auth0.
+CLIENT_ID="tracersaurus-gateway"
+CLIENT_SECRET="test-secret"
+SESSION_SECRET="test-session-secret-0123456789abcdef"
+ACCESS_TTL=45 # seconds; the gateway renews 30 seconds before expiry
 containers=()
+idp_pid=""
 fails=0
 
 cleanup() {
   for c in "${containers[@]}"; do docker rm -f "$c" >/dev/null 2>&1; done
+  [ -n "$idp_pid" ] && kill "$idp_pid" 2>/dev/null
   [ -n "$work" ] && rm -rf "$work"
 }
 trap cleanup EXIT
@@ -71,26 +79,15 @@ openssl req -x509 -newkey rsa:2048 -nodes -keyout "$work/tls.key" -out "$work/tl
   -subj "/CN=localhost" -addext "subjectAltName=DNS:localhost" 2>/dev/null
 modulus="$(openssl rsa -in "$work/idp.pem" -noout -modulus 2>/dev/null | sed 's/Modulus=//')"
 n="$(python3 -c "import base64,sys;print(base64.urlsafe_b64encode(bytes.fromhex(sys.argv[1])).decode().rstrip('='))" "$modulus")"
-mkdir -p "$work/idp/realm/.well-known"
-cat >"$work/idp/realm/.well-known/openid-configuration" <<JSON
-{"issuer":"$ISSUER","jwks_uri":"$ISSUER/jwks","authorization_endpoint":"$ISSUER/auth","token_endpoint":"$ISSUER/token","id_token_signing_alg_values_supported":["RS256"],"subject_types_supported":["public"],"response_types_supported":["code"]}
-JSON
-cat >"$work/idp/realm/jwks" <<JSON
+cat >"$work/jwks.json" <<JSON
 {"keys":[{"kty":"RSA","kid":"test-key","use":"sig","alg":"RS256","n":"$n","e":"AQAB"}]}
 JSON
-cat >"$work/idp.conf" <<'NGINX'
-worker_processes 1;
-pid /tmp/nginx.pid;
-error_log /dev/stderr warn;
-events { worker_connections 64; }
-http {
-  access_log off;
-  default_type application/json;
-  client_body_temp_path /tmp/c; proxy_temp_path /tmp/p; fastcgi_temp_path /tmp/f; uwsgi_temp_path /tmp/u; scgi_temp_path /tmp/s;
-  server { listen 18081; root /srv/idp; location / { try_files $uri =404; } }
-}
-NGINX
-chmod -R a+rX "$work/idp" "$work/idp.conf"
+# The identity provider runs on the host; the containers share its network.
+python3 -I "$here/stub-idp.py" 18081 "$ISSUER" "$work/idp.pem" "$work/jwks.json" \
+  "$CLIENT_ID" "$CLIENT_SECRET" "$AUDIENCE" "$ACCESS_TTL" &
+idp_pid=$!
+idp_stats() { curl -s --max-time 5 "$ISSUER/stats"; }
+stat() { idp_stats | python3 -c "import json,sys;print(json.load(sys.stdin)['$1'])"; }
 
 start() { # start NAME DOCKER_ARGS...
   local name="tracersaurus-gw-test-$suffix-$1"
@@ -103,7 +100,6 @@ start() { # start NAME DOCKER_ARGS...
 }
 
 start stub -v "$here/stub-backend.conf:/etc/nginx/nginx.conf:ro" "$STUB_IMAGE"
-start idp -v "$work/idp.conf:/etc/nginx/nginx.conf:ro" -v "$work/idp:/srv/idp:ro" "$STUB_IMAGE"
 # The gateway runs as it does in Kubernetes (deploy/helm): unprivileged, no
 # capabilities, read-only root file system. Its conf/ and logs/ are writable
 # directories; conf/ starts as a copy of the image's plus the two files.
@@ -117,16 +113,22 @@ start gateway --user 636:636 --read-only --cap-drop ALL --security-opt no-new-pr
   -v "$work/conf:/usr/local/apisix/conf" -v "$work/logs:/usr/local/apisix/logs" -v "$work/tmp:/tmp" \
   $(for d in client_body proxy fastcgi uwsgi scgi; do printf -- "--tmpfs /usr/local/apisix/%s_temp:uid=636,gid=636,mode=700 " "$d"; done) \
   -e BACKEND_ADDR=127.0.0.1:18080 -e FRONTEND_ADDR=127.0.0.1:18082 -e UI_ORIGIN="$UI_ORIGIN" \
-  -e OIDC_ISSUER="$ISSUER" -e OIDC_DISCOVERY_URL="$ISSUER/.well-known/openid-configuration" -e OIDC_AUDIENCE="$AUDIENCE" -e OIDC_CLIENT_SECRET=test-secret \
+  -e OIDC_ISSUER="$ISSUER" -e OIDC_DISCOVERY_URL="$ISSUER/.well-known/openid-configuration" -e OIDC_AUDIENCE="$AUDIENCE" \
+  -e OIDC_CLIENT_ID="$CLIENT_ID" -e OIDC_CLIENT_SECRET="$CLIENT_SECRET" -e OIDC_SCOPE="openid profile" \
+  -e OIDC_REDIRECT_URI="$GW/auth/callback" -e OIDC_POST_LOGOUT_REDIRECT_URI="$GW/signed-out" \
+  -e OIDC_SESSION_SECRET="$SESSION_SECRET" \
   -e TLS_SNI=localhost -e TLS_CERT="$(cat "$work/tls.crt")" -e TLS_KEY="$(cat "$work/tls.key")" \
   "$APISIX_IMAGE"
 
 gateway="tracersaurus-gw-test-$suffix-gateway"
-for _ in $(seq 1 60); do
-  [ "$(status "$GW/api/v1/me")" != 000 ] && break
-  sleep 1
-done
-sleep 2
+wait_gateway() {
+  for _ in $(seq 1 60); do
+    [ "$(status "$GW/api/v1/me")" != 000 ] && break
+    sleep 1
+  done
+  sleep 2
+}
+wait_gateway
 
 good="$(jwt "$work/idp.pem" "$ISSUER" "$AUDIENCE" 600)"
 api="$GW/api/v1/me"
@@ -164,7 +166,12 @@ check "an API key reaches /mcp" 200 "$(status -H 'X-API-Key: trsk_abc_secret' "$
 check "an empty API key does not skip the token check" 401 "$(status -H 'X-API-Key:' "$api")"
 
 # ---- routing
-check "the UI is served without a token" 200 "$(status "$GW/")"
+check "the UI asks for a login without a session" 302 "$(status "$GW/")"
+check "the Signed-out page needs no session" 200 "$(status "$GW/signed-out")"
+check "the runtime configuration needs no session" 200 "$(status "$GW/config.json")"
+check "a build file needs no session" 200 "$(status "$GW/main-ABCDEFGH.js")"
+check "a lazy chunk needs no session" 200 "$(status "$GW/chunk--LNGnW3j.js")"
+check "another file is behind the login" 302 "$(status "$GW/index.html")"
 for path in /healthz /readyz /metrics; do
   check "$path is not public" 404 "$(status "$GW$path")"
 done
@@ -175,6 +182,86 @@ check "http API-key requests are redirected" 301 "$(status -H 'X-API-Key: trsk_t
 for path in / /mcp /healthz /readyz /metrics; do
   check "http $path is redirected" 301 "$(status "http://localhost:9080$path")"
 done
+
+# ---- browser login (ADR 0020, REQ-AUTH-020 to 028)
+jar="$work/cookies"
+hdr() { tr -d '\r' | lower; }
+loc() { grep '^location:' | head -1 | cut -d' ' -f2-; }
+raw_location() { tr -d '\r' | grep -i '^location:' | head -1 | cut -d' ' -f2-; }
+curl -sk -c "$jar" -b "$jar" -D "$work/first.h" -o /dev/null --max-time 10 "$GW/projects?x=1"
+first="$(hdr <"$work/first.h")"
+check "a page without a session redirects" 1 "$(grep -c '^http/[0-9.]* 302' <<<"$first")"
+login="$(loc <<<"$first")"
+contains "the redirect goes to the identity provider" "$ISSUER/auth?" "$login"
+contains "it asks for an authorization code" "response_type=code" "$login"
+contains "with the gateway's client id" "client_id=$CLIENT_ID" "$login"
+contains "with a PKCE challenge" "code_challenge_method=s256" "$login"
+contains "with a nonce" "nonce=" "$login"
+contains "with the API audience" "audience=$AUDIENCE" "$login"
+contains "returning to the gateway's callback" "redirect_uri=https%3a%2f%2flocalhost%3a9443%2fauth%2fcallback" "$login"
+back="$(curl -s -D - -o /dev/null --max-time 10 "$(raw_location <"$work/first.h")" | raw_location)"
+contains "the identity provider returns a code to the callback" "$GW/auth/callback?code=" "$back"
+done_headers="$(curl -sk -c "$jar" -b "$jar" -D "$work/callback.h" -o "$work/callback.body" --max-time 10 "$back"; hdr <"$work/callback.h")"
+contains "the callback returns to the page first asked for" "location: /projects?x=1" "$done_headers"
+cookie_line="$(grep '^set-cookie: __host-tracersaurus' <<<"$done_headers" | head -1)"
+contains "the session cookie is HttpOnly" "httponly" "$cookie_line"
+contains "the session cookie is Secure" "secure" "$cookie_line"
+contains "the session cookie is SameSite=Lax" "samesite=lax" "$cookie_line"
+contains "the session cookie is for the whole site" "path=/" "$cookie_line"
+lacks "the session cookie names no domain" "domain=" "$cookie_line"
+check "the gateway exchanged the code" 1 "$(stat codes_exchanged)"
+check "with the right client secret" 0 "$(stat bad_client)"
+check "with the right PKCE verifier" 0 "$(stat bad_pkce)"
+first_token="$(idp_stats | python3 -c "import json,sys;print(json.load(sys.stdin)['access_tokens'][-1])")"
+lacks "the callback answer holds no token" "$first_token" "$(cat "$work/callback.h" "$work/callback.body")"
+lacks "the session cookie is not the token" "$first_token" "$(cat "$jar")"
+
+me_answer="$(curl -sk -b "$jar" --max-time 10 "$api")"
+contains "a session reaches the backend" '"stub":"backend"' "$me_answer"
+contains "the gateway forwards the session's access token" "Bearer $first_token" "$me_answer"
+contains "the session cookie is not forwarded" '"cookie":""' "$me_answer"
+page="$(curl -sk -b "$jar" -D - --max-time 10 "$GW/projects" | tr -d '\r')"
+contains "a page with a session is the UI" "stub frontend" "$page"
+lacks "the UI does not get the token" "$first_token" "$page"
+
+own="$(curl -sk -b "$jar" -H "Authorization: Bearer $good" --max-time 10 "$api")"
+contains "a request with its own token keeps it" "Bearer $good" "$own"
+lacks "and does not get the session's" "$first_token" "$own"
+own_key="$(curl -sk -b "$jar" -H 'X-API-Key: trsk_abc_secret' --max-time 10 "$api")"
+contains "a request with an API key keeps it" '"api_key":"trsk_abc_secret"' "$own_key"
+contains "and gets no session token" '"authorization":""' "$own_key"
+check "/mcp is never a session" 401 "$(status -b "$jar" "$GW/mcp")"
+
+write() { curl -sk -b "$jar" -o "$work/write.body" -w '%{http_code}' --max-time 10 -X POST \
+  -H 'Content-Type: application/json' --data '{}' "$@" "$GW/api/v1/projects"; }
+check "a write with the CSRF header reaches the backend" 200 "$(write -H 'X-Tracersaurus-CSRF: 1' -H "Origin: $UI_ORIGIN")"
+check "a same-origin write without Origin passes" 200 "$(write -H 'X-Tracersaurus-CSRF: 1')"
+check "a write without the CSRF header is 403" 403 "$(write -H "Origin: $UI_ORIGIN")"
+contains "the refusal is a problem" '"type":"https://tracersaurus.dev/problems/csrf"' "$(cat "$work/write.body")"
+lacks "the refusal never reached the backend" '"stub":"backend"' "$(cat "$work/write.body")"
+lacks "the refusal carries a trace id" '"traceId":""' "$(cat "$work/write.body")"
+check "a write from another site is 403" 403 "$(write -H 'X-Tracersaurus-CSRF: 1' -H 'Origin: https://evil.example')"
+check "a write with a wrong CSRF value is 403" 403 "$(write -H 'X-Tracersaurus-CSRF: yes' -H "Origin: $UI_ORIGIN")"
+check "a write without a session is 401" 401 "$(curl -sk -o /dev/null -w '%{http_code}' --max-time 10 -X POST -H 'X-Tracersaurus-CSRF: 1' "$GW/api/v1/projects")"
+
+# Renewal: wait until the token is inside the 30-second leeway, then ask ten times at once.
+sleep $((ACCESS_TTL - 30 + 2))
+renewed="$(seq 1 10 | xargs -P 10 -I{} curl -sk -b "$jar" -o /dev/null -w '%{http_code}\n' --max-time 20 "$api" | sort | uniq -c | tr -s ' ')"
+check "parallel requests during renewal all succeed" " 10 200" "$renewed"
+refreshes="$(stat refreshes)"
+if [ "$refreshes" -ge 1 ]; then ok "the gateway renewed the access token ($refreshes refresh grants)"; else fail "renewal" "no refresh grant"; fi
+lacks "the backend gets the renewed token" "Bearer $first_token\"" "$(curl -sk -b "$jar" --max-time 10 "$api")"
+
+# Another gateway with the same session secret accepts the session (REQ-AUTH-027): a new
+# instance has none of the old one's memory, so the cookie alone carries the session.
+docker restart "$gateway" >/dev/null && wait_gateway
+check "a session works on another gateway instance" 200 "$(status -b "$jar" "$api")"
+
+out="$(curl -sk -c "$jar" -b "$jar" -D - -o /dev/null --max-time 10 "$GW/logout" | hdr)"
+contains "logout goes to the identity provider's end-session endpoint" "location: $ISSUER/logout" "$out"
+contains "and asks it to return to the Signed-out page" "post_logout_redirect_uri=https%3a%2f%2flocalhost%3a9443%2fsigned-out" "$out"
+check "after logout the API is 401" 401 "$(status -b "$jar" "$api")"
+check "after logout a page redirects to the login" 302 "$(status -b "$jar" "$GW/projects")"
 
 # ---- headers, CORS, limits
 headers="$(curl -sk -D - -o /dev/null --max-time 10 -H "Authorization: Bearer $good" "$api" | tr -d '\r' | lower)"
@@ -203,6 +290,7 @@ metrics="$(curl -s --max-time 10 http://localhost:9091/apisix/prometheus/metrics
 contains "Prometheus metrics are exported on their own port" "apisix_" "$metrics"
 check "the gateway has no Admin API" 000 "$(status "http://localhost:9180/apisix/admin/routes")"
 log="$(docker logs "$gateway" 2>&1)"
+lacks "the gateway log holds no access token" "$first_token" "$log"
 lacks "no configuration or schema errors in the log" "failed to check item data" "$log"
 lacks "no routes rejected" "failed to load" "$log"
 # Rejected tokens are logged as errors of their request; an error without a

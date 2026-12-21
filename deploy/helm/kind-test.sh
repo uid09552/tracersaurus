@@ -66,6 +66,7 @@ kubectl -n "$ns" create secret generic tr-postgres --from-literal=POSTGRES_PASSW
 kubectl -n "$ns" create secret generic tr-db \
   --from-literal=DATABASE_URL="postgres://postgres:${dbpass}@postgres:5432/postgres"
 kubectl -n "$ns" create secret generic tr-oidc --from-literal=OIDC_CLIENT_SECRET="$(openssl rand -hex 16)"
+kubectl -n "$ns" create secret generic tr-oidc-session --from-literal=OIDC_SESSION_SECRET="$(openssl rand -hex 32)"
 openssl req -x509 -newkey rsa:2048 -nodes -keyout "$work/tls.key" -out "$work/tls.crt" -days 2 \
   -subj "/CN=tracersaurus.test" -addext "subjectAltName=DNS:tracersaurus.test" 2>/dev/null
 kubectl -n "$ns" create secret tls tr-tls --cert="$work/tls.crt" --key="$work/tls.key"
@@ -106,6 +107,7 @@ helm_args=(
   --set images.frontend.repository=tracersaurus-ui --set images.frontend.tag=ci
   --set images.pullPolicy=IfNotPresent
   --set oidc.clientSecret.existingSecret=tr-oidc
+  --set oidc.sessionSecret.existingSecret=tr-oidc-session
   --set database.existingSecret=tr-db
   --set tls.existingSecret=tr-tls --set tls.sni=tracersaurus.test
   --set backend.replicas=2 --set frontend.replicas=1 --set gateway.replicas=1
@@ -127,30 +129,34 @@ kubectl -n "$ns" port-forward "svc/$release-gateway" 18443:443 >"$work/pf.log" 2
 pf=$!
 # Wait until the gateway answers on the forwarded port (the pod is ready before the tunnel is).
 for _ in $(seq 1 60); do
-  [ "$(curl -sk --resolve tracersaurus.test:18443:127.0.0.1 -o /dev/null -w '%{http_code}' --max-time 3 https://tracersaurus.test:18443/ 2>/dev/null)" != 000 ] && break
+  [ "$(curl -sk --resolve tracersaurus.test:18443:127.0.0.1 -o /dev/null -w '%{http_code}' --max-time 3 https://tracersaurus.test:18443/signed-out 2>/dev/null)" != 000 ] && break
   sleep 2
 done
 # The gateway answers only for the host name of its certificate (tls.sni), so connect to that name.
 gw() { curl -sk --resolve tracersaurus.test:18443:127.0.0.1 --max-time 10 "$@"; }
-check "the UI is served through the gateway" 200 "$(gw -o /dev/null -w '%{http_code}' https://tracersaurus.test:18443/)"
-check "no token is 401" 401 "$(gw -o /dev/null -w '%{http_code}' https://tracersaurus.test:18443/api/v1/me)"
+# The cluster has no identity provider, so the browser login (ADR 0020) is not run
+# here: deploy/apisix/test/run.sh and deploy/compose/test.sh cover it. The pages
+# that need no session are checked, and the routes that need no discovery.
+check "the UI's Signed-out page is served through the gateway" 200 "$(gw -o /dev/null -w '%{http_code}' https://tracersaurus.test:18443/signed-out)"
+check "no token is 401" 401 "$(gw -o /dev/null -w '%{http_code}' https://tracersaurus.test:18443/mcp)"
 # An API key passes the gateway; the backend refuses it (no keys exist yet), as a problem document.
 key_type="$(gw -D - -o /dev/null -H 'X-API-Key: trsk_x_y' https://tracersaurus.test:18443/api/v1/me | tr -d '\r' | tr 'A-Z' 'a-z' | grep '^content-type:' || true)"
 case "$key_type" in *problem+json*) ok "an API key reaches the backend" ;; *) fail "an API key reaches the backend" "content-type: $key_type" ;; esac
 check "the UI's runtime configuration is served" 200 "$(gw -o /dev/null -w '%{http_code}' https://tracersaurus.test:18443/config.json)"
-CHECK_RESOLVE=tracersaurus.test:18443:127.0.0.1 "$repo/deploy/check-ui-headers.sh" https://tracersaurus.test:18443/ >"$work/headers.out" && ok "the UI's security headers" || fail "the UI's security headers" "$(grep FAIL "$work/headers.out")"
+CHECK_RESOLVE=tracersaurus.test:18443:127.0.0.1 "$repo/deploy/check-ui-headers.sh" https://tracersaurus.test:18443/signed-out >"$work/headers.out" && ok "the UI's security headers" || fail "the UI's security headers" "$(grep FAIL "$work/headers.out")"
 for path in /healthz /readyz /metrics; do
   check "$path is not public" 404 "$(gw -o /dev/null -w '%{http_code}' "https://tracersaurus.test:18443$path")"
 done
 
 # ---- OWASP ZAP baseline through the gateway (task T9.2), only with ZAP_SCAN=1.
-# Passive scan of the UI and the API paths; the report goes to $ZAP_REPORT_DIR.
+# Passive scan of the UI pages that need no session and the API paths (every other
+# page is a redirect to the identity provider, ADR 0020); the report goes to $ZAP_REPORT_DIR.
 # Warnings are reported; a failing rule (FAIL) fails the test.
 if [ "${ZAP_SCAN:-0}" = 1 ]; then
   rep="${ZAP_REPORT_DIR:-$repo/zap-report}"
   mkdir -p "$rep" && chmod 777 "$rep"
   if docker run --rm --network host --add-host tracersaurus.test:127.0.0.1 -v "$rep:/zap/wrk:rw" -v "$here/zap.conf:/zap/wrk/zap.conf:ro" \
-    "${ZAP_IMAGE:-ghcr.io/zaproxy/zaproxy:2.16.1}" zap-baseline.py -t https://tracersaurus.test:18443/ \
+    "${ZAP_IMAGE:-ghcr.io/zaproxy/zaproxy:2.16.1}" zap-baseline.py -t https://tracersaurus.test:18443/signed-out \
     -c zap.conf -r report.html -J report.json -I >"$work/zap.out" 2>&1; then :; fi
   tail -25 "$work/zap.out"
   zap_fail="$(sed -n 's/^FAIL-NEW: \([0-9]*\).*/\1/p' "$work/zap.out" || true)"

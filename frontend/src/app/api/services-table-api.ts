@@ -1,7 +1,7 @@
 import { InjectionToken, Provider } from '@angular/core';
 import { RUNTIME_CONFIG, RuntimeConfig } from '../runtime-config';
 import { AuthService } from '../auth/auth.service';
-import { makeClient, toError } from './api';
+import { makeClient, toError, type OnUnauthorized } from './api';
 import { readAll } from './paging';
 import type { ProjectPage, ServicePage } from './generated/types.gen';
 
@@ -33,9 +33,9 @@ const PARALLEL = 5;
 /** Uses the generated client directly, like the other lazy pages (no `sdk.gen` in a lazy page). */
 export function createServicesTableApi(
   config: RuntimeConfig,
-  token: () => string | undefined,
+  onUnauthorized?: OnUnauthorized,
 ): ServicesTableApi {
-  const client = makeClient(config, token);
+  const client = makeClient(config, onUnauthorized);
   return {
     async create(projectId, body) {
       const { error, response } = await client.post({
@@ -106,7 +106,7 @@ export function provideServicesTableApi(): Provider {
   return {
     provide: SERVICES_TABLE_API,
     useFactory: (config: RuntimeConfig, auth: AuthService) =>
-      createServicesTableApi(config, () => auth.accessToken()),
+      createServicesTableApi(config, () => auth.reauthenticate()),
     deps: [RUNTIME_CONFIG, AuthService],
   };
 }

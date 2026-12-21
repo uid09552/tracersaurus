@@ -9,7 +9,7 @@ What Tracersaurus is made of and how the parts fit. The rules for changing it ar
 ```text
  browser (Angular)      AI assistant (MCP)        pipeline (API key)
         \                     |                     /
-         +------------- APISIX gateway ------------+     TLS, routing, rate limits, JWT pre-check
+         +------------- APISIX gateway ------------+     TLS, routing, rate limits, browser login, JWT pre-check
                               |
               backend service  (REST /api/v1, MCP /mcp)         worker (SBOM parsing, jobs)
                               \                                  /
@@ -85,7 +85,7 @@ Existing choices win unless an ADR changes them. One library per concern.
 
 ## 6. Runtime and deployment
 
-* **Gateway:** Apache APISIX terminates TLS, routes `/` to the UI and `/api` and `/mcp` to the backend, rate limits, sets security headers, and pre-validates JWTs. The backend validates again and never trusts identity headers from the gateway. Requests with an `X-API-Key` header pass through to the backend, which validates the key.
+* **Gateway:** Apache APISIX terminates TLS, routes `/` to the UI and `/api` and `/mcp` to the backend, rate limits, sets security headers, and pre-validates JWTs. It also runs the browser login as a confidential OIDC client (authorization code with PKCE, code exchanged in the back channel), keeps the session in an encrypted `HttpOnly` cookie, and forwards the session's access token to the backend; the UI holds no token ([ADR 0020](docs/decisions/0020-gateway-oidc-login.md)). The backend validates again and never trusts identity headers from the gateway. Requests with an `X-API-Key` header pass through to the backend, which validates the key.
 * **Worker:** SBOM parsing runs in the `worker` command of the same binary from a Postgres job queue (`FOR UPDATE SKIP LOCKED`), never in API pods.
 * **Containers and Helm:** minimal non-root images with pinned digests, read-only root filesystem, network policy allowing the backend only from the gateway, migrations as a pre-upgrade job, Kubernetes Secrets for credentials. `--dev-mode` is never present.
 * **Local:** `make dev` for the fast loop; `make stack-up` for the full containerized stack with Keycloak.

@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
-import { ACCESS_TOKEN, mockBackend, type Scenario } from './mock-backend';
+import { mockBackend, type Scenario } from './mock-backend';
 
 const byId = (page: Page, id: string) => page.locator(`[data-testid="${id}"]`);
 /** The Cloudscape top navigation, side navigation and breadcrumbs. */
@@ -23,13 +23,34 @@ async function axe(page: Page) {
 }
 
 test.describe('sign-in and roles', () => {
-  test('a user signs in with the code flow and sees the write controls', async ({ page }) => {
+  test('a user signed in at the gateway sees the write controls (REQ-AUTH-021, REQ-AUTH-023)', async ({
+    page,
+  }) => {
     const seen = await open(page, { roles: ['user'] });
     await expect(writeControl(page)).toBeVisible();
     await expect(topNav(page).getByRole('button', { name: 'Select project' })).toBeVisible();
     await expect(topNav(page).getByRole('button', { name: 'Release Manager' })).toBeVisible();
-    expect(seen.meAuthorization.at(-1)).toBe(`Bearer ${ACCESS_TOKEN}`);
+    // The gateway adds the token; the page sends none, only the CSRF header.
+    expect(seen.meAuthorization.at(-1)).toBeUndefined();
+    expect(seen.meCsrf.at(-1)).toBe('1');
+    expect(
+      await page.evaluate(() => JSON.stringify({ ...sessionStorage, ...localStorage })),
+    ).not.toMatch(/token/i);
     await expect(page.getByText('Dev mode: authorization is disabled')).toHaveCount(0);
+  });
+
+  test('logout goes through the gateway to the Signed-out page (REQ-AUTH-025)', async ({
+    page,
+  }) => {
+    const seen = await open(page, { roles: ['user'] });
+    await topNav(page).getByRole('button', { name: 'Release Manager' }).click();
+    await page.getByRole('menuitem', { name: 'Logout' }).click();
+    await expect(page).toHaveURL(/\/signed-out$/);
+    expect(seen.logouts).toBe(1);
+    await expect(byId(page, 'page-title')).toHaveText('Signed out');
+    const meCalls = seen.meCsrf.length;
+    await page.waitForTimeout(300);
+    expect(seen.meCsrf.length).toBe(meCalls);
   });
 
   test('a viewer signs in and sees no write controls', async ({ page }) => {
@@ -38,7 +59,7 @@ test.describe('sign-in and roles', () => {
     await expect(writeControl(page)).toHaveCount(0);
   });
 
-  test('returns to the page the user asked for after sign-in', async ({ page }) => {
+  test('opens the page the user asked for', async ({ page }) => {
     await open(page, { roles: ['user'] }, '/releases');
     await expect(page).toHaveURL(/\/releases$/);
     await expect(byId(page, 'page-title')).toHaveText('Releases');

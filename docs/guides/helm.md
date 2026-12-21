@@ -28,6 +28,8 @@ The chart holds no secrets. Create three Secrets first:
 ```sh
 kubectl create secret generic tracersaurus-db --from-literal=DATABASE_URL='postgres://user:password@host:5432/tracersaurus'
 kubectl create secret generic tracersaurus-oidc --from-literal=OIDC_CLIENT_SECRET='...'
+# The key of the gateway's session cookie (ADR 0020); the same for every gateway replica.
+kubectl create secret generic tracersaurus-oidc-session --from-literal=OIDC_SESSION_SECRET="$(openssl rand -hex 32)"
 kubectl create secret tls tracersaurus-tls --cert=tls.crt --key=tls.key
 ```
 
@@ -36,13 +38,16 @@ helm install tracersaurus deploy/helm/tracersaurus \
   --set images.backend.repository=REGISTRY/tracersaurus-backend --set images.backend.tag=TAG \
   --set images.frontend.repository=REGISTRY/tracersaurus-ui --set images.frontend.tag=TAG \
   --set oidc.issuer=https://idp.example.org/realms/acme --set oidc.audience=tracersaurus \
-  --set oidc.uiClientId=tracersaurus-ui --set oidc.clientSecret.existingSecret=tracersaurus-oidc \
+  --set oidc.clientSecret.existingSecret=tracersaurus-oidc \
+  --set oidc.sessionSecret.existingSecret=tracersaurus-oidc-session \
   --set database.existingSecret=tracersaurus-db \
   --set ui.origin=https://tracersaurus.example.org \
   --set tls.existingSecret=tracersaurus-tls --set tls.sni=tracersaurus.example.org
 ```
 
-Required values are checked when rendering; a missing one fails with its name. The database must be reachable from the migration job and the backend; the identity provider from the backend and the gateway.
+Required values are checked when rendering; a missing one fails with its name. The gateway runs the browser login as a confidential client ([ADR 0020](../decisions/0020-gateway-oidc-login.md)): `oidc.clientId` defaults to `oidc.audience` (Keycloak); for Auth0 set the Regular Web Application's client id and `oidc.scope="openid profile offline_access"`. The redirect addresses are `<ui.origin>/auth/callback` and `<ui.origin>/signed-out`; register them at the identity provider.
+
+**Upgrading from a chart with `oidc.uiClientId`** (breaking): create the session Secret above and set `oidc.sessionSecret.existingSecret`; change the identity provider's client from a public single-page client to the confidential gateway client with the two redirect addresses ([Keycloak](oidc-keycloak.md), [Auth0](oidc-auth0.md)); remove `oidc.uiClientId`; then `helm upgrade`. Users sign in again once. The database must be reachable from the migration job and the backend; the identity provider from the backend and the gateway.
 
 ## The gateway files
 
@@ -53,7 +58,7 @@ The gateway container's root file system is read-only. Its `conf/` directory sta
 ## Checks
 
 * `make helm-test` (`deploy/helm/test.sh`; needs `helm` or Docker, and curl): files in sync, `helm lint --strict`, rendering, the values schema (`values.schema.json` refuses zero replicas and an unknown service type), **no dev-mode flag in any template or value**, every required value refused when empty, only secret references for credentials, the security rules above counted over the rendered workloads, and `kubeconform --strict` against the Kubernetes 1.34 schemas.
-* `make kind-test-helm` (`deploy/helm/kind-test.sh`; needs Docker, kind, kubectl, helm): builds the images, installs PostgreSQL and the chart in a kind cluster, checks that the migration ran, the pods are ready, the gateway answers (UI 200 with its `config.json`, no token 401, an API key reaches the backend, `/healthz` and `/metrics` 404), the UI's security headers pass `deploy/check-ui-headers.sh` (CSP without external origins and with self-hosted fonts only, nosniff, referrer policy, HSTS, no framing; its self-test runs in `make verify`), another pod cannot reach the backend or the UI directly (a control shows the pod has network access), then upgrades (three backend pods) and rolls back. CI runs both in `.github/workflows/helm.yml`.
+* `make kind-test-helm` (`deploy/helm/kind-test.sh`; needs Docker, kind, kubectl, helm): builds the images, installs PostgreSQL and the chart in a kind cluster, checks that the migration ran, the pods are ready, the gateway answers (the Signed-out page and `config.json` 200 without a session, no token on `/mcp` 401; the cluster has no identity provider, so the browser login is covered by the gateway and Compose tests, an API key reaches the backend, `/healthz` and `/metrics` 404), the UI's security headers pass `deploy/check-ui-headers.sh` (CSP without external origins and with self-hosted fonts only, nosniff, referrer policy, HSTS, no framing; its self-test runs in `make verify`), another pod cannot reach the backend or the UI directly (a control shows the pod has network access), then upgrades (three backend pods) and rolls back. CI runs both in `.github/workflows/helm.yml`.
 
 **The database** is outside the chart (managed service or your own). Restrict it on its side to the backend and the worker pods; the chart cannot write that policy for a server it does not own.
 

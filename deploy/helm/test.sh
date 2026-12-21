@@ -45,15 +45,15 @@ if grep -qE -- "$flag" <<<"$rendered" || grep -rqE -- "$flag" "$chart"; then
 else ok "no dev mode flag in any template or value"; fi
 
 # 5. required values: rendering without them must fail, not guess
-for key in oidc.issuer oidc.audience oidc.uiClientId oidc.clientSecret.existingSecret database.existingSecret ui.origin tls.existingSecret tls.sni; do
+for key in oidc.issuer oidc.audience oidc.clientSecret.existingSecret oidc.sessionSecret.existingSecret database.existingSecret ui.origin tls.existingSecret tls.sni; do
   if helm_ template release "$c" -f "$v" --set "$key=" >/dev/null 2>&1; then fail "missing $key is refused" "rendered without $key"; else ok "missing $key is refused"; fi
 done
 
 # 6. no secret values in the chart: every credential is a secretKeyRef
-if grep -nE '^\s*(DATABASE_URL|OIDC_CLIENT_SECRET|TLS_KEY)\s*:|value:\s*"?postgres(ql)?://' <<<"$rendered" | grep -v secretKeyRef >/dev/null 2>&1; then
+if grep -nE '^\s*(DATABASE_URL|OIDC_CLIENT_SECRET|OIDC_SESSION_SECRET|TLS_KEY)\s*:|value:\s*"?postgres(ql)?://' <<<"$rendered" | grep -v secretKeyRef >/dev/null 2>&1; then
   fail "a credential has a literal value"
 else ok "no literal credentials"; fi
-[ "$(grep -c 'secretKeyRef:' <<<"$rendered")" -eq 6 ] && ok "six secret references (database three times, client secret, TLS certificate and key)" || fail "unexpected number of secret references" "$(grep -c 'secretKeyRef:' <<<"$rendered")"
+[ "$(grep -c 'secretKeyRef:' <<<"$rendered")" -eq 7 ] && ok "seven secret references (database three times, client secret, session secret, TLS certificate and key)" || fail "unexpected number of secret references" "$(grep -c 'secretKeyRef:' <<<"$rendered")"
 
 # 7. every workload keeps the security context (counts: 6 containers, 5 pods)
 count() { grep -c -- "$1" <<<"$rendered"; }

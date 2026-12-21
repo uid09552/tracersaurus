@@ -1,7 +1,7 @@
 import { InjectionToken, Provider } from '@angular/core';
 import { RUNTIME_CONFIG, RuntimeConfig } from '../runtime-config';
 import { AuthService } from '../auth/auth.service';
-import { ApiError, makeClient, toError } from './api';
+import { ApiError, CSRF_HEADER, makeClient, toError, type OnUnauthorized } from './api';
 import type { Problem, Sbom, SbomPage } from './generated/types.gen';
 
 export type SbomItem = Sbom;
@@ -45,8 +45,8 @@ function problemOf(status: number, body: string): ApiError {
 }
 
 /** Uses the generated client for reads; the upload needs `XMLHttpRequest` for progress. */
-export function createSbomsApi(config: RuntimeConfig, token: () => string | undefined): SbomsApi {
-  const client = makeClient(config, token);
+export function createSbomsApi(config: RuntimeConfig, onUnauthorized?: OnUnauthorized): SbomsApi {
+  const client = makeClient(config, onUnauthorized);
   const base = `${config.apiBasePath}/v1`;
   return {
     async list(versionId) {
@@ -73,8 +73,7 @@ export function createSbomsApi(config: RuntimeConfig, token: () => string | unde
         const request = new XMLHttpRequest();
         request.open('POST', `${base}/service-versions/${encodeURIComponent(versionId)}/sboms`);
         request.setRequestHeader('Content-Type', type);
-        const value = token();
-        if (value) request.setRequestHeader('Authorization', `Bearer ${value}`);
+        request.setRequestHeader(CSRF_HEADER.name, CSRF_HEADER.value);
         request.upload.onprogress = (event) => {
           if (event.lengthComputable) progress(event.loaded / event.total);
         };
@@ -83,6 +82,7 @@ export function createSbomsApi(config: RuntimeConfig, token: () => string | unde
             progress(1);
             resolve(JSON.parse(request.responseText) as SbomItem);
           } else {
+            if (request.status === 401) onUnauthorized?.();
             reject(problemOf(request.status, request.responseText));
           }
         };
@@ -91,12 +91,11 @@ export function createSbomsApi(config: RuntimeConfig, token: () => string | unde
       });
     },
     async download(sbomId) {
-      const headers: Record<string, string> = {};
-      const value = token();
-      if (value) headers['Authorization'] = `Bearer ${value}`;
       const response = await fetch(`${base}/sboms/${encodeURIComponent(sbomId)}/content`, {
-        headers,
+        headers: { [CSRF_HEADER.name]: CSRF_HEADER.value },
+        credentials: 'same-origin',
       });
+      if (response.status === 401) onUnauthorized?.();
       if (!response.ok) throw problemOf(response.status, await response.text());
       return response.blob();
     },
@@ -107,7 +106,7 @@ export function provideSbomsApi(): Provider {
   return {
     provide: SBOMS_API,
     useFactory: (config: RuntimeConfig, auth: AuthService) =>
-      createSbomsApi(config, () => auth.accessToken()),
+      createSbomsApi(config, () => auth.reauthenticate()),
     deps: [RUNTIME_CONFIG, AuthService],
   };
 }

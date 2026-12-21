@@ -35,5 +35,18 @@ grep -qE 'unauth_action:\s*deny' "$routes" || fail "openid-connect must use unau
 grep -qE 'http_to_https:\s*true' "$routes" || fail "http must be redirected to https"
 grep -qE 'X-Forwarded-User' "$routes" && grep -qE 'X-Tenant' "$routes" || fail "incoming identity headers must be removed (X-Tenant, X-Forwarded-User)"
 
+# The browser login (ADR 0020): a hardened session cookie, PKCE, signed ID tokens,
+# and a CSRF check on session writes.
+grep -qE 'cookie_secure:\s*true' "$routes" || fail "the session cookie must be Secure (cookie_secure: true)"
+grep -qE 'cookie_http_only:\s*true' "$routes" || fail "the session cookie must be HttpOnly"
+grep -qE 'cookie_same_site:\s*(Lax|Strict)' "$routes" || fail "the session cookie must be SameSite=Lax or Strict"
+grep -qE 'cookie_name:\s*__Host-' "$routes" || fail "the session cookie name must start with __Host-"
+grep -qE 'use_pkce:\s*true' "$routes" || fail "the browser login must use PKCE"
+grep -nE 'accept_unsupported_alg:\s*true|accept_none_alg:\s*true' "$routes" && fail "unsigned or unsupported ID token algorithms must not be accepted"
+grep -qE 'accept_unsupported_alg:\s*false' "$routes" || fail "accept_unsupported_alg must be false (the plugin default is true)"
+grep -qE 'http_x_tracersaurus_csrf' "$routes" || fail "session writes must require the CSRF header"
+grep -qE '^\s*- Cookie$' "$routes" || fail "the session cookie must not be forwarded to the backend"
+grep -nE 'set_(id_token|userinfo|refresh_token)_header:\s*true' "$routes" && fail "the gateway must not forward ID token, userinfo or refresh token headers"
+
 [ "$bad" -eq 0 ] && echo "ok: gateway configuration"
 exit "$bad"

@@ -45,30 +45,18 @@ for _ in $(seq 1 90); do
 done
 [ "$(status "$GW/api/v1/me")" = 401 ] || { echo "the gateway does not answer"; docker compose -f "$here/compose.yaml" logs --tail 30 >&2; exit 2; }
 
-# ---- the login the UI does: authorization code with PKCE
-verifier="$(openssl rand -base64 48 | tr -d '=+/\n' | cut -c1-64)"
-challenge="$(printf %s "$verifier" | openssl dgst -sha256 -binary | openssl base64 -A | tr '+/' '-_' | tr -d '=')"
-redirect="$GW/"
-login() { # login USER -> access token
-  local jar="$work/jar-$1" page action location code
-  page="$(curl -s -c "$jar" --max-time 20 -G "$ISSUER/protocol/openid-connect/auth" \
-    --data-urlencode client_id=tracersaurus-ui --data-urlencode "redirect_uri=$redirect" --data-urlencode response_type=code \
-    --data-urlencode scope=openid --data-urlencode "code_challenge=$challenge" --data-urlencode code_challenge_method=S256)"
-  action="$(sed -n 's/.*action="\([^"]*\)".*/\1/p' <<<"$page" | head -1 | sed 's/&amp;/\&/g')"
-  [ -n "$action" ] || return 1
-  location="$(curl -s -b "$jar" -c "$jar" --max-time 20 -o /dev/null -D - --data-urlencode "username=$1" --data-urlencode "password=$PASSWORD" "$action" |
-    tr -d '\r' | sed -n 's/^[Ll]ocation: //p')"
-  code="$(sed -n 's/.*[?&]code=\([^&]*\).*/\1/p' <<<"$location")"
-  [ -n "$code" ] || return 1
-  curl -s --max-time 20 -d grant_type=authorization_code -d client_id=tracersaurus-ui --data-urlencode "redirect_uri=$redirect" \
-    -d "code=$code" -d "code_verifier=$verifier" "$ISSUER/protocol/openid-connect/token" | jq -r '.access_token // empty'
-}
-t="$(login acme-user)"
-[ -n "$t" ] && ok "login with the UI client (code flow, PKCE) gives an access token" || fail "login with the UI client gives an access token"
-check "the login's token works at the gateway: acme user" 'acme user' "$(curl -sk -H "Authorization: Bearer $t" "$GW/api/v1/me" | jq -r '[.tenant.name, .roles[0]] | join(" ")')"
-check "the UI is served at the gateway" 200 "$(status "$GW/")"
-check "the UI's runtime configuration names the issuer" true "$(curl -sk "$GW/config.json" | grep -c 'localhost:8180/realms/tracersaurus' | jq '. > 0')"
-"$here/../check-ui-headers.sh" "$GW/" >"$work/headers.out" && ok "the UI's security headers (CSP, nosniff, referrer policy, HSTS, no framing)" || fail "the UI's security headers" "$(grep FAIL "$work/headers.out")"
+# ---- the browser login at the gateway (ADR 0020): Keycloak's form, the code
+# exchange by the gateway, the session's token at the backend.
+# shellcheck source=deploy/keycloak/test/gateway-login.sh
+. "$here/../keycloak/test/gateway-login.sh"
+jar="$work/jar-user"
+if gateway_login "$GW" acme-user "$PASSWORD" "$jar"; then ok "a browser signs in through the gateway (code flow, confidential client)"; else fail "a browser signs in through the gateway"; fi
+check "the session's token works at the backend: acme user" 'acme user' "$(curl -sk -b "$jar" "$GW/api/v1/me" | jq -r '[.tenant.name, .roles[0]] | join(" ")')"
+check "the UI asks for a login without a session" 302 "$(status "$GW/")"
+check "the UI is served with a session" 200 "$(status -b "$jar" "$GW/")"
+check "the Signed-out page needs no session" 200 "$(status "$GW/signed-out")"
+check "the UI's runtime configuration names no identity provider" 0 "$(curl -sk "$GW/config.json" | grep -c 'realms')"
+"$here/../check-ui-headers.sh" "$GW/signed-out" >"$work/headers.out" && ok "the UI's security headers (CSP, nosniff, referrer policy, HSTS, no framing)" || fail "the UI's security headers" "$(grep FAIL "$work/headers.out")"
 check "plain http redirects" 301 "$(status http://localhost:9080/)"
 check "/healthz is not reachable through the gateway" 404 "$(status "$GW/healthz")"
 check "/metrics is not reachable through the gateway" 404 "$(status "$GW/metrics")"
@@ -84,7 +72,7 @@ check "a valid token of a tenant that does not exist is 403" 403 "$(status -H "A
 no_scope="$(status -H "Authorization: Bearer $(token acme-user tracersaurus-test-noscope)" "$GW/api/v1/me")"
 case "$no_scope" in 401 | 403) ok "a token without the audience is rejected ($no_scope)" ;; *) fail "a token without the audience is rejected" "got $no_scope" ;; esac
 check "no token is 401" 401 "$(status "$GW/api/v1/me")"
-check "a forged tenant header changes nothing" 'acme' "$(me "$t" -H 'X-Tenant: globex' -H 'X-Forwarded-User: root' | jq -r .tenant.name)"
+check "a forged tenant header changes nothing" 'acme' "$(me "$(token acme-user)" -H 'X-Tenant: globex' -H 'X-Forwarded-User: root' | jq -r .tenant.name)"
 
 echo
 if [ "$fails" -ne 0 ]; then

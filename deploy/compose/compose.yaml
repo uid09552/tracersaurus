@@ -104,10 +104,7 @@ services:
       context: ../../frontend
       additional_contexts:
         api: ../../api
-    environment:
-      TRACERSAURUS_OIDC_AUTHORITY: http://localhost:8180/realms/tracersaurus
-      TRACERSAURUS_OIDC_CLIENT_ID: tracersaurus-ui
-      TRACERSAURUS_OIDC_AUDIENCE: tracersaurus
+    # No OIDC settings: the gateway runs the browser login (ADR 0020).
     tmpfs:
       - /tmp
       - /var/cache/nginx
@@ -144,6 +141,13 @@ services:
       OIDC_DISCOVERY_URL: http://keycloak:8180/realms/tracersaurus/.well-known/openid-configuration
       OIDC_AUDIENCE: tracersaurus
       OIDC_CLIENT_SECRET: change-me-gateway-client-secret
+      # The browser login (ADR 0020): the gateway is the confidential client
+      # `tracersaurus` of the realm and keeps the session in an encrypted cookie.
+      OIDC_CLIENT_ID: tracersaurus
+      OIDC_SCOPE: openid profile
+      OIDC_REDIRECT_URI: https://localhost:9443/auth/callback
+      OIDC_POST_LOGOUT_REDIRECT_URI: https://localhost:9443/signed-out
+      OIDC_SESSION_SECRET: ${OIDC_SESSION_SECRET:-change-me-local-only-session-secret-0123}
       TLS_SNI: localhost
       TLS_CERT: ${TLS_CERT:?run make stack-up, it makes the certificate}
       TLS_KEY: ${TLS_KEY:?run make stack-up, it makes the certificate}

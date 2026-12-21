@@ -15,7 +15,15 @@ In the Auth0 dashboard, **Applications, APIs, Create API**:
 
 ## 2. The application
 
-**Applications, Create Application, Single Page Application.** Allowed callback, logout and web origin addresses: `https://tracersaurus.example.org`. The UI uses the authorization code flow with PKCE; the application must request the API's audience.
+**Applications, Create Application, Regular Web Application.** The gateway is a confidential client that runs the login for the UI ([ADR 0020](../decisions/0020-gateway-oidc-login.md)); a *Single Page Application* from an earlier version must be replaced.
+
+* **Allowed Callback URLs**: `https://tracersaurus.example.org/auth/callback`.
+* **Allowed Logout URLs**: `https://tracersaurus.example.org/signed-out`.
+* **Credentials**: client secret (`client_secret_basic` or `client_secret_post`); the secret goes into `OIDC_CLIENT_SECRET`.
+* **Refresh Token Rotation**: off for this application, or a **reuse interval** of at least 60 seconds. Parallel requests of one session may renew with the same refresh token; with rotation and no reuse interval Auth0 revokes the whole token family and signs the user out.
+* **Tenant settings, Advanced, RP-Initiated Logout End Session Endpoint Discovery**: on, so the gateway's logout also ends the Auth0 session. Without it, *Sign in again* signs the user in without asking.
+
+The gateway asks for the API's audience (`authorization_params.audience`) and for `offline_access`, so it gets a refresh token.
 
 ## 3. Roles and tenants
 
@@ -52,14 +60,21 @@ Claim names with dots are looked up by their full name first, so the namespace w
 OIDC_ISSUER=https://example.eu.auth0.com/
 OIDC_DISCOVERY_URL=https://example.eu.auth0.com/.well-known/openid-configuration
 OIDC_AUDIENCE=https://api.tracersaurus.example.org
-OIDC_CLIENT_SECRET=...   # any value from a Secret: the pre-check verifies tokens with the key set and does not use it
+OIDC_CLIENT_ID=<the Regular Web Application's client id>
+OIDC_CLIENT_SECRET=...   # a Secret: the application's client secret, for the code exchange
+OIDC_SCOPE="openid profile offline_access"
+OIDC_REDIRECT_URI=https://tracersaurus.example.org/auth/callback
+OIDC_POST_LOGOUT_REDIRECT_URI=https://tracersaurus.example.org/signed-out
+OIDC_SESSION_SECRET=...  # a Secret; `openssl rand -hex 32`
 ```
+
+The bearer pre-check keeps `OIDC_AUDIENCE` as its client id (Auth0's application id is not the audience).
 
 `OIDC_ISSUER` must be exactly the token's `iss`, so with the trailing slash; the discovery address is separate for this reason.
 
 ## 7. UI settings
 
-`TRACERSAURUS_OIDC_AUTHORITY=https://example.eu.auth0.com`, `TRACERSAURUS_OIDC_CLIENT_ID=<the application's client id>`, `TRACERSAURUS_OIDC_AUDIENCE=https://api.tracersaurus.example.org`.
+None: the gateway runs the login.
 
 ## Check your setup
 

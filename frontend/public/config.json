@@ -1,6 +1,3 @@
 {
-  "oidcAuthority": "",
-  "oidcClientId": "",
-  "oidcAudience": "",
   "apiBasePath": "/api"
 }

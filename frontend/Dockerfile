@@ -1,8 +1,8 @@
 # Tracersaurus UI image (T1.17). Build context: frontend/.
 #   docker build --build-context api=api -t tracersaurus-ui frontend
-# One image for every environment: OIDC and API settings come from environment
-# variables at container start (docker/entrypoint.sh). Base images are pinned by
-# digest; update the tag and the digest together.
+# One image for every environment: the API base path comes from an environment
+# variable at container start (docker/entrypoint.sh); the gateway runs the login
+# (ADR 0020). Base images are pinned by digest; update the tag and the digest together.
 
 FROM node:26.15.1-trixie-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS build
 ENV NG_CLI_ANALYTICS=false

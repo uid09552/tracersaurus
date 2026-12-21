@@ -1,7 +1,7 @@
 import { InjectionToken, Provider } from '@angular/core';
 import { RUNTIME_CONFIG, RuntimeConfig } from '../runtime-config';
 import { AuthService } from '../auth/auth.service';
-import { makeClient, toError } from './api';
+import { makeClient, toError, type OnUnauthorized } from './api';
 import type { Dependency, DependencyPage, Sbom, ServiceVersion } from './generated/types.gen';
 
 export type DependencyInfo = Dependency;
@@ -29,9 +29,9 @@ const MAX_PAGES = 10;
 /** Uses the generated client directly, like the other lazy pages (no `sdk.gen` in a lazy page). */
 export function createDependenciesApi(
   config: RuntimeConfig,
-  token: () => string | undefined,
+  onUnauthorized?: OnUnauthorized,
 ): DependenciesApi {
-  const client = makeClient(config, token);
+  const client = makeClient(config, onUnauthorized);
   return {
     async add(versionId, purl) {
       const { error, response } = await client.post({
@@ -88,7 +88,7 @@ export function provideDependenciesApi(): Provider {
   return {
     provide: DEPENDENCIES_API,
     useFactory: (config: RuntimeConfig, auth: AuthService) =>
-      createDependenciesApi(config, () => auth.accessToken()),
+      createDependenciesApi(config, () => auth.reauthenticate()),
     deps: [RUNTIME_CONFIG, AuthService],
   };
 }

@@ -4,7 +4,9 @@ import {
   CUSTOM_ELEMENTS_SCHEMA,
   Component,
   ElementRef,
+  Injector,
   OnInit,
+  afterNextRender,
   inject,
   signal,
   viewChild,
@@ -390,6 +392,7 @@ export class ProjectSettings implements OnInit {
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly injector = inject(Injector);
   private readonly confirm = viewChild.required(ConfirmDialog);
   protected readonly serviceError = signal('');
   protected readonly deletedService = signal<ServiceInfo | null>(null);
@@ -419,6 +422,33 @@ export class ProjectSettings implements OnInit {
 
   private modal(testId: string): Modal {
     return this.host.nativeElement.querySelector(`[data-modal-id="${testId}"]`) as unknown as Modal;
+  }
+
+  /**
+   * Save disables its button while the request runs, which drops the focus to the page, where
+   * Escape and the focus trap no longer reach the dialog. After a rejected save, put the focus on
+   * the first field the server rejected (else the first field), unless the user is already in a
+   * field of the dialog. `fields` maps a problem key to the field's test id, in form order.
+   */
+  private focusProblem(dialog: string, fields: Record<string, string>): void {
+    const problems = this.errors();
+    const target = Object.keys(fields).find((key) => problems[key]) ?? Object.keys(fields)[0];
+    afterNextRender(
+      () => {
+        // The browser moves the focus off a control that turned disabled at its next frame.
+        requestAnimationFrame(() => {
+          // The modal moves its content out of this component, into the dialog.
+          const content = document.querySelector<HTMLElement>(
+            `ix-modal-content[data-testid="${dialog}"]`,
+          );
+          const active = document.activeElement;
+          const typing = active?.matches('input, textarea') && content?.contains(active);
+          if (!content || typing) return;
+          content.querySelector<HTMLElement>(`[data-testid="${fields[target]}"] input`)?.focus();
+        });
+      },
+      { injector: this.injector },
+    );
   }
 
   async ngOnInit(): Promise<void> {
@@ -555,6 +585,7 @@ export class ProjectSettings implements OnInit {
       await this.reloadStages();
     } catch (e) {
       this.errors.set(this.problems(e));
+      this.focusProblem('stage-dialog', { name: 'stage-name-input' });
     } finally {
       this.saving.set(false);
     }
@@ -582,6 +613,7 @@ export class ProjectSettings implements OnInit {
       this.services.set(await this.api.services(this.projectId));
     } catch (e) {
       this.errors.set(this.problems(e));
+      this.focusProblem('service-dialog', { name: 'service-name', purl: 'service-purl' });
     } finally {
       this.saving.set(false);
     }

@@ -117,47 +117,30 @@
   ],
   "clients": [
     {
-      "clientId": "tracersaurus-ui",
-      "name": "Tracersaurus UI",
-      "enabled": true,
-      "publicClient": true,
-      "protocol": "openid-connect",
-      "standardFlowEnabled": true,
-      "implicitFlowEnabled": false,
-      "directAccessGrantsEnabled": false,
-      "serviceAccountsEnabled": false,
-      "redirectUris": [
-        "https://tracersaurus.example.org/*",
-        "http://localhost:4200/*",
-        "https://localhost:9443/*"
-      ],
-      "webOrigins": [
-        "https://tracersaurus.example.org",
-        "http://localhost:4200",
-        "https://localhost:9443"
-      ],
-      "attributes": {
-        "pkce.code.challenge.method": "S256",
-        "post.logout.redirect.uris": "https://tracersaurus.example.org/*##http://localhost:4200/*##https://localhost:9443/*"
-      },
-      "defaultClientScopes": [
-        "tracersaurus"
-      ],
-      "optionalClientScopes": []
-    },
-    {
       "clientId": "tracersaurus",
-      "name": "Tracersaurus API and gateway",
+      "name": "Tracersaurus API and gateway (confidential client of the browser login, ADR 0020)",
       "enabled": true,
       "publicClient": false,
       "protocol": "openid-connect",
       "secret": "change-me-gateway-client-secret",
-      "standardFlowEnabled": false,
+      "standardFlowEnabled": true,
       "directAccessGrantsEnabled": false,
       "serviceAccountsEnabled": false,
       "bearerOnly": false,
-      "defaultClientScopes": [],
-      "optionalClientScopes": []
+      "defaultClientScopes": [
+        "tracersaurus"
+      ],
+      "optionalClientScopes": [],
+      "implicitFlowEnabled": false,
+      "redirectUris": [
+        "https://tracersaurus.example.org/auth/callback",
+        "https://localhost:9443/auth/callback"
+      ],
+      "webOrigins": [],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "https://tracersaurus.example.org/signed-out##https://localhost:9443/signed-out"
+      }
     }
   ],
   "users": [
@@ -311,5 +294,6 @@
         }
       }
     ]
-  }
+  },
+  "revokeRefreshToken": false
 }

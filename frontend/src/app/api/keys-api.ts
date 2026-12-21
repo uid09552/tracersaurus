@@ -1,7 +1,7 @@
 import { InjectionToken, Provider } from '@angular/core';
 import { RUNTIME_CONFIG, RuntimeConfig } from '../runtime-config';
 import { AuthService } from '../auth/auth.service';
-import { makeClient, toError } from './api';
+import { makeClient, toError, type OnUnauthorized } from './api';
 import type { ApiKey, ApiKeyCreate, ApiKeyCreated, ApiKeyPage } from './generated/types.gen';
 
 export type KeyInfo = ApiKey;
@@ -20,8 +20,8 @@ export const KEYS_API = new InjectionToken<KeysApi>('KEYS_API');
  * Uses the generated client directly, not a function of `sdk.gen`: that module
  * is shared and would pull the whole SDK into the first bundle (see settings-api).
  */
-export function createKeysApi(config: RuntimeConfig, token: () => string | undefined): KeysApi {
-  const client = makeClient(config, token);
+export function createKeysApi(config: RuntimeConfig, onUnauthorized?: OnUnauthorized): KeysApi {
+  const client = makeClient(config, onUnauthorized);
   const json = { 'Content-Type': 'application/json' };
   return {
     async list(cursor) {
@@ -55,7 +55,7 @@ export function provideKeysApi(): Provider {
   return {
     provide: KEYS_API,
     useFactory: (config: RuntimeConfig, auth: AuthService) =>
-      createKeysApi(config, () => auth.accessToken()),
+      createKeysApi(config, () => auth.reauthenticate()),
     deps: [RUNTIME_CONFIG, AuthService],
   };
 }

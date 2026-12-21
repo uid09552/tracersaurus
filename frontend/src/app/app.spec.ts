@@ -59,12 +59,12 @@ describe('Cockpit shell', () => {
 
   let me: MeInfo | ApiError;
   let projects: ProjectInfo[];
-  const logout = vi.fn(() => Promise.resolve());
+  const signOut = vi.fn();
 
   beforeEach(async () => {
     me = caller(['user']);
     projects = [project('p1', 'Payments'), project('p2', 'Checkout')];
-    logout.mockClear();
+    signOut.mockClear();
     const api: Api = {
       me: () => (me instanceof ApiError ? Promise.reject(me) : Promise.resolve(me)),
       projects: () => Promise.resolve(projects),
@@ -86,7 +86,7 @@ describe('Cockpit shell', () => {
         { provide: PROJECTS_API, useValue: projectsApi },
         {
           provide: AuthService,
-          useValue: { enabled: false, logout, accessToken: () => undefined },
+          useValue: { signOut, reauthenticate: () => false },
         },
         { provide: RUNTIME_CONFIG, useValue: {} },
       ],
@@ -158,7 +158,8 @@ describe('Cockpit shell', () => {
     expect(TestBed.inject(Router).url).toBe('/settings');
   });
 
-  it('logout leads to the signed-out page', async () => {
+  it('logout against a dev-mode server leads to the signed-out page', async () => {
+    me = caller(['user'], true);
     const { harness } = await render();
     props().onProfile('menu-logout');
     await harness.fixture.whenStable();
@@ -281,12 +282,29 @@ describe('Cockpit shell', () => {
     expect(q(el, 'page-title')).toBeNull();
   });
 
-  it('logs out at the identity provider when login is configured', async () => {
-    TestBed.overrideProvider(AuthService, {
-      useValue: { enabled: true, logout, accessToken: () => undefined },
-    });
+  it('logs out at the gateway, which ends the session (REQ-AUTH-025)', async () => {
     await render();
     props().onProfile('menu-logout');
-    expect(logout).toHaveBeenCalledOnce();
+    expect(signOut).toHaveBeenCalledOnce();
+  });
+
+  it('does not call the API on the signed-out page, which has no session', async () => {
+    const meCall = vi.spyOn(TestBed.inject(API), 'me');
+    window.history.replaceState(null, '', '/signed-out');
+    try {
+      const harness = await RouterTestingHarness.create();
+      const fixture = TestBed.createComponent(App);
+      await harness.navigateByUrl('/signed-out');
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+      expect(meCall).not.toHaveBeenCalled();
+      expect(TestBed.inject(SessionService).state()).toBe('signed-out');
+      expect(harness.routeNativeElement?.querySelector('h1')?.textContent?.trim()).toBe(
+        'Signed out',
+      );
+    } finally {
+      window.history.replaceState(null, '', '/');
+    }
   });
 });

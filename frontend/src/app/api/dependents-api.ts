@@ -1,7 +1,7 @@
 import { InjectionToken, Provider } from '@angular/core';
 import { RUNTIME_CONFIG, RuntimeConfig } from '../runtime-config';
 import { AuthService } from '../auth/auth.service';
-import { makeClient, toError } from './api';
+import { makeClient, toError, type OnUnauthorized } from './api';
 import type { DependentPage } from './generated/types.gen';
 
 export type VersionDependentPage = DependentPage;
@@ -16,9 +16,9 @@ export const DEPENDENTS_API = new InjectionToken<DependentsApi>('DEPENDENTS_API'
 /** Uses the generated client directly, like the other lazy pages (no `sdk.gen` in a lazy page). */
 export function createDependentsApi(
   config: RuntimeConfig,
-  token: () => string | undefined,
+  onUnauthorized?: OnUnauthorized,
 ): DependentsApi {
-  const client = makeClient(config, token);
+  const client = makeClient(config, onUnauthorized);
   return {
     async of(versionId, transitive, cursor) {
       const result = await client.get<{ 200: VersionDependentPage }>({
@@ -36,7 +36,7 @@ export function provideDependentsApi(): Provider {
   return {
     provide: DEPENDENTS_API,
     useFactory: (config: RuntimeConfig, auth: AuthService) =>
-      createDependentsApi(config, () => auth.accessToken()),
+      createDependentsApi(config, () => auth.reauthenticate()),
     deps: [RUNTIME_CONFIG, AuthService],
   };
 }

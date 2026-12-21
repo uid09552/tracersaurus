@@ -8,6 +8,10 @@ Every route under `/api/v1` needs a caller. `/healthz`, `/readyz` and the metric
 
 `oidc_issuer`, `oidc_audience`, `oidc_mcp_audience` (an optional second audience for `/mcp`; the gateway pre-validates tokens against `OIDC_AUDIENCE` for both routes, so with a separate MCP audience the gateway's `/mcp` check must be changed by hand, see [gateway.md](gateway.md)), `tenant_claim`, `role_claim`, `token_max_lifetime_secs`, `jwks_url` (see [configuration.md](configuration.md)). Without `oidc_issuer` and outside dev mode every request to `/api/v1` is 401. The key set is fetched over HTTPS and the certificate is always verified against the system trust store ([ADR 0017](../decisions/0017-https-for-identity-provider-keys.md)); plain `http://` works only for loopback. The image needs CA certificates.
 
+## The browser login
+
+People sign in at the gateway, not in the UI ([ADR 0020](../decisions/0020-gateway-oidc-login.md), [gateway.md](gateway.md#browser-login-adr-0020)): the gateway runs the authorization code flow as a confidential client, keeps the session in an `HttpOnly` cookie and forwards the session's access token to the backend as `Authorization: Bearer`. For the backend it is a token like any other and everything below applies.
+
 ## What a token must be
 
 * Sent as `Authorization: Bearer <token>`. `X-API-Key` together with `Authorization` is 400; API keys go in `X-API-Key` only, a key in `Authorization: Bearer` is 401.

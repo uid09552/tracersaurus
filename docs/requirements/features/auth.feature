@@ -190,3 +190,90 @@ Feature: Authentication and roles
     Then the response status is 503
     And no data is returned
 
+
+  # ---- Browser login at the gateway (approved 2026-12-21, ADR 0020).
+  # Checked by deploy/apisix/test/run.sh against a stub identity provider and by
+  # the frontend specs; the backend scenarios above are unchanged.
+
+  @REQ-AUTH-020 @REQ-AUTH-021
+  Scenario: A browser signs in through the gateway
+    Given a browser without a session
+    When it opens "/"
+    Then it is redirected to the identity provider with response_type "code", the gateway's client id, a nonce and an S256 code challenge
+    When the user signs in at the identity provider
+    Then the gateway exchanges the code with its client secret and the PKCE verifier
+    And the browser is redirected back to "/"
+    And it holds a session cookie that is HttpOnly, Secure and SameSite=Lax
+    And no response to the browser contains a token
+
+  @REQ-AUTH-022
+  Scenario: The session's token reaches the backend, the cookie does not
+    Given a browser with a session
+    When the page requests GET /api/v1/me
+    Then the backend receives "Authorization: Bearer" with the session's access token
+    And the backend receives no Cookie header
+
+  @REQ-AUTH-022 @REQ-AUTH-028
+  Scenario: The access token is renewed
+    Given a browser with a session whose access token expires within 30 seconds
+    When the page sends 10 requests to GET /api/v1/me at the same time
+    Then every response status is 200
+    And the backend receives a new access token
+
+  @REQ-AUTH-023
+  Scenario Outline: A write needs the CSRF header and the UI's origin
+    Given a browser with a session
+    When the page sends POST /api/v1/projects <with>
+    Then the response status is <status>
+
+    Examples:
+      | with                                                      | status |
+      | with "X-Tracersaurus-CSRF: 1"                             | 200    |
+      | without "X-Tracersaurus-CSRF"                             | 403    |
+      | with "X-Tracersaurus-CSRF: 1" and Origin of another site  | 403    |
+
+  @REQ-AUTH-023
+  Scenario: The UI sends the CSRF header
+    When the UI calls the API
+    Then every request carries "X-Tracersaurus-CSRF: 1" and no Authorization header
+
+  @REQ-AUTH-024
+  Scenario: Without a session
+    Given a browser without a session
+    When the page requests GET /api/v1/me
+    Then the response status is 401
+    When it opens "/projects"
+    Then it is redirected to the identity provider
+
+  @REQ-AUTH-024
+  Scenario: The UI recovers from an ended session once
+    Given the UI got 401 from the API
+    Then it reloads the page
+    When it gets 401 again within a minute
+    Then it shows the error state instead of reloading
+
+  @REQ-AUTH-025
+  Scenario: Sign out
+    Given a browser with a session
+    When it opens "/logout"
+    Then the session cookie is cleared
+    And it is redirected to the identity provider's end-session endpoint and then to "/signed-out"
+    And "/signed-out" is served without a session
+    And GET /api/v1/me answers 401
+
+  @REQ-AUTH-026
+  Scenario Outline: Own credentials are never a session
+    Given a browser with a session
+    When a request to GET /api/v1/me carries the cookie and <credential>
+    Then the backend receives <credential> and not the session's token
+
+    Examples:
+      | credential                  |
+      | its own bearer token        |
+      | an X-API-Key header         |
+
+  @REQ-AUTH-027
+  Scenario: A session works on another replica
+    Given a session made on gateway replica A
+    When the browser requests GET /api/v1/me at replica B with the same session secret
+    Then the response status is 200

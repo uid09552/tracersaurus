@@ -28,6 +28,12 @@ export const MOUNT_SHELL = new InjectionToken<(host: HTMLElement) => Promise<She
   },
 );
 
+export const SIGNED_OUT_PATH = '/signed-out';
+
+function isSignedOutPage(path: string): boolean {
+  return path === SIGNED_OUT_PATH || path === `${SIGNED_OUT_PATH}/`;
+}
+
 /**
  * The cockpit: the Cloudscape app layout (top navigation, side navigation, breadcrumbs) is a
  * React tree in the `shell` element, loaded on demand. The routed page stays Angular and is
@@ -91,6 +97,8 @@ export class App implements OnInit, OnDestroy {
   async ngOnInit(): Promise<void> {
     this.handle.set(await this.mountShell(this.shellHost().nativeElement));
     this.url.set(this.router.url);
+    // The gateway serves the signed-out page without a session (ADR 0020), so it must not call the API.
+    if (isSignedOutPage(window.location.pathname)) this.session.signedOut();
     if (this.session.state() === 'loading') await this.session.load();
     if (this.session.state() !== 'ready') return;
     await this.projectList.load();
@@ -115,12 +123,15 @@ export class App implements OnInit, OnDestroy {
     else this.logout();
   }
 
-  /** With login configured the identity provider ends the session and returns to the Signed-out page. */
+  /**
+   * The gateway ends its session and the identity provider's, then returns to
+   * the Signed-out page. A dev-mode server has no session to end.
+   */
   private logout(): void {
-    if (this.auth.enabled) {
-      void this.auth.logout();
+    if (this.session.devMode()) {
+      void this.router.navigateByUrl(SIGNED_OUT_PATH);
     } else {
-      void this.router.navigateByUrl('/signed-out');
+      this.auth.signOut();
     }
   }
 }

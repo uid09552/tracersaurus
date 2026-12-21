@@ -4,7 +4,7 @@ For people who use Tracersaurus in the browser. Operators: see [operations.md](o
 
 ## Getting started
 
-Open the address your operator gave you and sign in with your organization's login. Your tenant and role come from claims in your login token ([authentication.md](authentication.md)); ask your operator if you see 403. Operators start here: [compose.md](compose.md) (local stack), [helm.md](helm.md) (Kubernetes), [configuration.md](configuration.md), [gateway.md](gateway.md), [tenants.md](tenants.md), [dev-mode.md](dev-mode.md) (local use only).
+Open the address your operator gave you and sign in with your organization's login; the gateway keeps you signed in for up to 8 hours (30 minutes without use), and *Logout* in the profile menu ends the session. Your tenant and role come from claims in your login token ([authentication.md](authentication.md)); ask your operator if you see 403. Operators start here: [compose.md](compose.md) (local stack), [helm.md](helm.md) (Kubernetes), [configuration.md](configuration.md), [gateway.md](gateway.md), [tenants.md](tenants.md), [dev-mode.md](dev-mode.md) (local use only).
 
 ## Ideas in one minute
 

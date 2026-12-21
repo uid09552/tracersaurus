@@ -1,7 +1,7 @@
 import { InjectionToken, Provider } from '@angular/core';
 import { RUNTIME_CONFIG, RuntimeConfig } from '../runtime-config';
 import { AuthService } from '../auth/auth.service';
-import { makeClient, toError } from './api';
+import { makeClient, toError, type OnUnauthorized } from './api';
 import { PICKER_MAX, PageOf, readAll } from './paging';
 import type {
   Milestone,
@@ -46,8 +46,8 @@ export interface TrainsApi {
 export const TRAINS_API = new InjectionToken<TrainsApi>('TRAINS_API');
 
 /** Names go into the path as they are: the generated client percent-encodes them. Uses the generated client directly, like the other lazy pages (no `sdk.gen` in a lazy page). */
-export function createTrainsApi(config: RuntimeConfig, token: () => string | undefined): TrainsApi {
-  const client = makeClient(config, token);
+export function createTrainsApi(config: RuntimeConfig, onUnauthorized?: OnUnauthorized): TrainsApi {
+  const client = makeClient(config, onUnauthorized);
   const json = { 'Content-Type': 'application/json' };
   const need = <T>(result: { data?: T; error?: unknown; response?: Response }): T => {
     if (result.data === undefined) throw toError(result.error, result.response);
@@ -194,7 +194,7 @@ export function provideTrainsApi(): Provider {
   return {
     provide: TRAINS_API,
     useFactory: (config: RuntimeConfig, auth: AuthService) =>
-      createTrainsApi(config, () => auth.accessToken()),
+      createTrainsApi(config, () => auth.reauthenticate()),
     deps: [RUNTIME_CONFIG, AuthService],
   };
 }

@@ -103,21 +103,41 @@ export function toError(error: unknown, response: Response | undefined): ApiErro
   );
 }
 
-export function makeClient(config: RuntimeConfig, token: () => string | undefined) {
-  const client = createClient(createConfig({ baseUrl: `${config.apiBasePath}/v1` }));
+/**
+ * Sent on every API request. The gateway lets a write of a browser session
+ * through only with it (REQ-AUTH-023): another site cannot add a header
+ * without a CORS preflight, which the gateway answers only for the UI origin.
+ */
+export const CSRF_HEADER = { name: 'X-Tracersaurus-CSRF', value: '1' } as const;
+
+/** Called on a 401: the gateway session has ended (REQ-AUTH-024). */
+export type OnUnauthorized = () => void;
+const ignore: OnUnauthorized = () => undefined;
+
+/**
+ * The UI holds no token (ADR 0020): the gateway adds the session's access
+ * token. The client sends the session cookie (same origin) and the CSRF header.
+ */
+export function makeClient(config: RuntimeConfig, onUnauthorized: OnUnauthorized = ignore) {
+  const client = createClient(
+    createConfig({ baseUrl: `${config.apiBasePath}/v1`, credentials: 'same-origin' }),
+  );
   client.interceptors.request.use((request) => {
-    const value = token();
-    if (value) request.headers.set('Authorization', `Bearer ${value}`);
+    request.headers.set(CSRF_HEADER.name, CSRF_HEADER.value);
     return request;
+  });
+  client.interceptors.response.use((response) => {
+    if (response.status === 401) onUnauthorized();
+    return response;
   });
   return client;
 }
 
 export function createProjectsApi(
   config: RuntimeConfig,
-  token: () => string | undefined,
+  onUnauthorized?: OnUnauthorized,
 ): ProjectsApi {
-  const client = makeClient(config, token);
+  const client = makeClient(config, onUnauthorized);
   return {
     async search({ q, labels, sort, cursor }) {
       const { data, error, response } = await listProjects({
@@ -162,8 +182,8 @@ export function createProjectsApi(
   };
 }
 
-export function createApi(config: RuntimeConfig, token: () => string | undefined): Api {
-  const client = makeClient(config, token);
+export function createApi(config: RuntimeConfig, onUnauthorized?: OnUnauthorized): Api {
+  const client = makeClient(config, onUnauthorized);
   return {
     async me() {
       const { data, error, response } = await getMe({ client });
@@ -190,13 +210,13 @@ export function provideApi(): Provider[] {
     {
       provide: PROJECTS_API,
       useFactory: (config: RuntimeConfig, auth: AuthService) =>
-        createProjectsApi(config, () => auth.accessToken()),
+        createProjectsApi(config, () => auth.reauthenticate()),
       deps: [RUNTIME_CONFIG, AuthService],
     },
     {
       provide: API,
       useFactory: (config: RuntimeConfig, auth: AuthService) =>
-        createApi(config, () => auth.accessToken()),
+        createApi(config, () => auth.reauthenticate()),
       deps: [RUNTIME_CONFIG, AuthService],
     },
   ];
