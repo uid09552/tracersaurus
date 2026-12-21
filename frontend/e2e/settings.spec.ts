@@ -92,6 +92,8 @@ test.describe('project settings: stages', () => {
     await input(page, 'stage-name-input').fill('QA');
     await byId(page, 'save-stage').click();
     await expect(byId(page, 'error-name')).toContainText('already exists');
+    // The rejected field gets the focus back, so Escape still reaches the dialog.
+    await expect(input(page, 'stage-name-input')).toBeFocused();
     await page.keyboard.press('Escape');
     await closed(page, 'stage-dialog');
 
@@ -100,6 +102,8 @@ test.describe('project settings: stages', () => {
       .nth(3)
       .locator('[data-testid="rename-stage"]')
       .click();
+    // The dialog shows the current name before it is replaced.
+    await expect(input(page, 'stage-name-input')).toHaveValue('canary');
     await input(page, 'stage-name-input').fill('preview');
     await byId(page, 'save-stage').click();
     await closed(page, 'stage-dialog');
@@ -160,6 +164,8 @@ test.describe('project settings: services', () => {
 
     await create(page, 'orders');
     await expect(byId(page, 'error-name')).toContainText('already exists');
+    // The rejected field gets the focus back, so Escape still reaches the dialog.
+    await expect(input(page, 'service-name')).toBeFocused();
     await page.keyboard.press('Escape');
     await closed(page, 'service-dialog');
 
