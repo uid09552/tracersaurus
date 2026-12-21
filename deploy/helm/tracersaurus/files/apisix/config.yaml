@@ -6,11 +6,11 @@ deployment:
     config_provider: yaml
 
 apisix:
-  node_listen: 9080        # only redirects to HTTPS (global rule in apisix.yaml)
+  node_listen: 9080        # only redirects to HTTPS (route in apisix.yaml)
   ssl:
     enable: true
     listen:
-      - port: 9443         # TLS terminates here; keys come from the environment
+      - port: 443         # TLS terminates here; keys come from the environment
   enable_ipv6: false
   # Run as the unprivileged user of the image; no real-ip trust by default:
   # behind a load balancer, set `nginx_config.http.real_ip_from` for it.
@@ -22,6 +22,8 @@ nginx_config:
     enable_access_log: true
 
 plugin_attr:
+  redirect:
+    https_port: 443
   prometheus:
     export_addr:
       ip: 0.0.0.0

@@ -46,6 +46,12 @@ lacks() { # lacks NAME NEEDLE HAYSTACK
 status() { curl -sk -o /dev/null -w '%{http_code}' --max-time 10 "$@"; }
 lower() { tr 'A-Z' 'a-z'; }
 
+if grep -q '^global_rules:' "$conf/apisix.yaml"; then
+  fail "gateway configuration has no global rules"
+else
+  ok "gateway configuration has no global rules"
+fi
+
 b64url() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
 # jwt KEYFILE ISSUER AUDIENCE EXPIRY_OFFSET_SECONDS [ALG]
 jwt() {
@@ -163,6 +169,10 @@ for path in /healthz /readyz /metrics; do
   check "$path is not public" 404 "$(status "$GW$path")"
 done
 check "http is redirected to https" 301 "$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 http://localhost:9080/api/v1/me)"
+check "http API-key requests are redirected" 301 "$(status -H 'X-API-Key: trsk_test' http://localhost:9080/api/v1/me)"
+for path in / /mcp /healthz /readyz /metrics; do
+  check "http $path is redirected" 301 "$(status "http://localhost:9080$path")"
+done
 
 # ---- headers, CORS, limits
 headers="$(curl -sk -D - -o /dev/null --max-time 10 -H "Authorization: Bearer $good" "$api" | tr -d '\r' | lower)"

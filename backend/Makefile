@@ -3,21 +3,23 @@
 
 .PHONY: verify fmt check clippy test deny layers
 
+CARGO ?= cargo
+
 verify: fmt layers check clippy test deny
 
 fmt:
-	cargo fmt --all -- --check
+	$(CARGO) fmt --all -- --check
 
 check:
-	cargo check --workspace --all-targets
+	$(CARGO) check --workspace --all-targets
 
 clippy:
-	cargo clippy --workspace --all-targets -- -D warnings
+	$(CARGO) clippy --workspace --all-targets -- -D warnings
 
 # Database tests need a Postgres server they may create databases on (ADR 0014, C1).
 # with-postgres.sh starts a throwaway cluster, or uses TRACERSAURUS_TEST_DATABASE_URL.
 test:
-	scripts/with-postgres.sh cargo test --workspace
+	scripts/with-postgres.sh $(CARGO) test --workspace
 
 deny:
 	cargo deny check

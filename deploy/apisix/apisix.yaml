@@ -37,6 +37,7 @@ plugin_configs:
   # Applied to every route that reaches the backend.
   - id: backend-common
     plugins:
+      prometheus: { prefer_name: true }
       request-id: { header_name: X-Request-Id, include_in_response: true }
       client-control: { max_body_size: 1048576 }   # same as the backend's max_body_bytes
       cors:
@@ -76,12 +77,23 @@ plugin_configs:
             Cache-Control: "no-store"
 
 routes:
+  # Match HTTP before authentication or any other route.
+  - id: https-only
+    name: https-only
+    priority: 1000
+    uri: /*
+    vars: [["scheme", "==", "http"]]
+    upstream_id: frontend
+    plugins:
+      redirect: { http_to_https: true }
+      prometheus: { prefer_name: true }
+
   # ---- backend: requests with an API key pass through; the backend validates it
   - id: api-key
     name: api-with-key
     priority: 20
     uris: ["/api/*", "/mcp", "/mcp/*"]
-    vars: [["http_x_api_key", "~~", ".+"]]
+    vars: [["scheme", "==", "https"], ["http_x_api_key", "~~", ".+"]]
     upstream_id: backend
     plugin_config_id: backend-common
     plugins:
@@ -97,6 +109,7 @@ routes:
     name: api-with-token
     priority: 10
     uris: ["/api/*", "/mcp", "/mcp/*"]
+    vars: [["scheme", "==", "https"]]
     upstream_id: backend
     plugin_config_id: backend-common
     plugins:
@@ -133,7 +146,9 @@ routes:
     name: operational-endpoints
     priority: 30
     uris: ["/healthz", "/readyz", "/metrics"]
+    vars: [["scheme", "==", "https"]]
     plugins:
+      prometheus: { prefer_name: true }
       response-rewrite:
         status_code: 404
         body: ""
@@ -144,8 +159,10 @@ routes:
     name: frontend
     priority: 0
     uri: /*
+    vars: [["scheme", "==", "https"]]
     upstream_id: frontend
     plugins:
+      prometheus: { prefer_name: true }
       request-id: { header_name: X-Request-Id, include_in_response: true }
       limit-req:
         rate: 50
@@ -155,14 +172,6 @@ routes:
         rejected_code: 429
       # The UI's own security headers (CSP with the OIDC origin) come from its
       # nginx; the gateway adds nothing that could conflict with them.
-
-global_rules:
-  - id: https-only
-    plugins:
-      redirect:
-        http_to_https: true
-      prometheus:
-        prefer_name: true
 
 ssls:
   - id: server

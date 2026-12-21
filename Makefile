@@ -3,6 +3,9 @@
 
 BACKEND  := backend
 FRONTEND := frontend
+RUST_TOOLCHAIN := $(shell awk -F '"' '/^channel =/ {print $$2; exit}' $(BACKEND)/rust-toolchain.toml)
+RUST_PATH = $$(dirname "$$(rustup which --toolchain $(RUST_TOOLCHAIN) rustc)")
+RUST_CARGO = env PATH="$(RUST_PATH):$$PATH" rustup run $(RUST_TOOLCHAIN) cargo
 BIND     ?= 127.0.0.1:8080
 # Local Postgres for `make dev` (dev mode needs a database). Fixed example password, loopback only.
 DEV_DB_NAME  ?= tracersaurus-dev-db
@@ -36,8 +39,10 @@ help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-18s %s\n", $$1, $$2}'
 
 check-backend-tools:
-	$(call need,cargo,Install Rust with rustup: https://rustup.rs)
-	$(call need,rustc,Install Rust with rustup: https://rustup.rs)
+	$(call need,rustup,Install Rust with rustup: https://rustup.rs)
+	@test -n "$(RUST_TOOLCHAIN)" || { echo "error: could not read Rust toolchain from $(BACKEND)/rust-toolchain.toml"; exit 1; }
+	@rustup run $(RUST_TOOLCHAIN) cargo --version >/dev/null 2>&1 || { echo "error: Rust toolchain $(RUST_TOOLCHAIN) is not installed. Run 'cd $(BACKEND) && rustup toolchain install'."; exit 1; }
+	@rustup run $(RUST_TOOLCHAIN) rustc --version >/dev/null
 
 check-frontend-tools:
 	$(call need,node,Install Node.js 20.19+ / 22.12+ / 24+ / 26: https://nodejs.org)
@@ -49,8 +54,8 @@ check-verify-tools:
 	$(call need,jq,Install jq: https://jqlang.org/download/)
 
 check-tools: check-backend-tools check-frontend-tools check-verify-tools ## Check that required tools are installed
-	@echo "cargo:      $$(cargo --version)"
-	@echo "rustc:      $$(rustc --version)"
+	@echo "cargo:      $$(rustup run $(RUST_TOOLCHAIN) cargo --version)"
+	@echo "rustc:      $$(rustup run $(RUST_TOOLCHAIN) rustc --version)"
 	@echo "cargo-deny: $$(cargo-deny --version)"
 	@echo "jq:         $$(jq --version)"
 	@echo "node:       $$(node --version)"
@@ -66,7 +71,7 @@ install: ## Install frontend dependencies (npm ci)
 build: build-backend build-frontend ## Build backend and frontend (development)
 
 build-backend: check-backend-tools ## Build the backend (debug profile)
-	cd $(BACKEND) && cargo build
+	cd $(BACKEND) && $(RUST_CARGO) build
 
 build-frontend: check-frontend-tools ## Build the frontend (development configuration)
 	cd $(FRONTEND) && npm run build -- --configuration development
@@ -76,7 +81,7 @@ build-frontend: check-frontend-tools ## Build the frontend (development configur
 release: release-backend release-frontend ## Optimized builds: backend/target/release, frontend/dist
 
 release-backend: check-backend-tools ## Build the optimized backend binary
-	cd $(BACKEND) && cargo build --release --locked
+	cd $(BACKEND) && $(RUST_CARGO) build --release --locked
 
 release-frontend: check-frontend-tools ## Build the optimized frontend bundle
 	cd $(FRONTEND) && npm run build -- --configuration production
@@ -87,7 +92,7 @@ run: ## Run backend and frontend dev servers together (alias for dev)
 	@$(MAKE) dev
 
 run-backend: check-backend-tools ## Run the backend once (serve on $(BIND))
-	cd $(BACKEND) && cargo run -- serve --bind $(BIND)
+	cd $(BACKEND) && $(RUST_CARGO) run -- serve --bind $(BIND)
 
 run-frontend: check-frontend-tools ## Run the frontend dev server (proxies /api to the backend)
 	cd $(FRONTEND) && npm start
@@ -116,13 +121,13 @@ nuke: dev-db ## Delete all data in the local dev database (asks first; YES=1 to 
 	@DEV_DB_NAME=$(DEV_DB_NAME) node $(BACKEND)/scripts/dev-data.mjs nuke $(if $(YES),--yes)
 
 dev-migrate: check-backend-tools dev-db
-	cd $(BACKEND) && export TRACERSAURUS_DATABASE_URL="$${TRACERSAURUS_DATABASE_URL:-$(DEV_DB_URL)}" && cargo run -q -- migrate
+	cd $(BACKEND) && export TRACERSAURUS_DATABASE_URL="$${TRACERSAURUS_DATABASE_URL:-$(DEV_DB_URL)}" && $(RUST_CARGO) run -q -- migrate
 
 dev-backend: dev-migrate
-	cd $(BACKEND) && export TRACERSAURUS_DATABASE_URL="$${TRACERSAURUS_DATABASE_URL:-$(DEV_DB_URL)}" && RUST_LOG=info cargo run -- serve --dev-mode --bind $(BIND)
+	cd $(BACKEND) && export TRACERSAURUS_DATABASE_URL="$${TRACERSAURUS_DATABASE_URL:-$(DEV_DB_URL)}" && RUST_LOG=info $(RUST_CARGO) run -- serve --dev-mode --bind $(BIND)
 
 dev-worker: dev-migrate
-	cd $(BACKEND) && export TRACERSAURUS_DATABASE_URL="$${TRACERSAURUS_DATABASE_URL:-$(DEV_DB_URL)}" && RUST_LOG=info cargo run -q -- worker
+	cd $(BACKEND) && export TRACERSAURUS_DATABASE_URL="$${TRACERSAURUS_DATABASE_URL:-$(DEV_DB_URL)}" && RUST_LOG=info $(RUST_CARGO) run -q -- worker
 
 dev-frontend:
 	$(call need,docker,Install Docker: https://docs.docker.com/get-docker/)
@@ -134,7 +139,7 @@ debug: ## Like dev, with debug logging and Rust backtraces
 	@$(MAKE) -j3 --output-sync=line debug-backend dev-worker debug-frontend
 
 debug-backend: dev-migrate ## Backend with RUST_LOG=debug and full backtraces
-	cd $(BACKEND) && export TRACERSAURUS_DATABASE_URL="$${TRACERSAURUS_DATABASE_URL:-$(DEV_DB_URL)}" && RUST_LOG=debug RUST_BACKTRACE=full cargo run -- serve --dev-mode --bind $(BIND)
+	cd $(BACKEND) && export TRACERSAURUS_DATABASE_URL="$${TRACERSAURUS_DATABASE_URL:-$(DEV_DB_URL)}" && RUST_LOG=debug RUST_BACKTRACE=full $(RUST_CARGO) run -- serve --dev-mode --bind $(BIND)
 
 debug-frontend: ## Frontend dev server with source maps (open browser dev tools)
 	$(call need,docker,Install Docker: https://docs.docker.com/get-docker/)
@@ -159,7 +164,7 @@ verify-ci: ## Test and run the CI gates (approval labels, no --dev-mode in deplo
 	.github/scripts/traceability-check.sh docs/requirements docs/requirements/features
 
 verify-backend: check-backend-tools check-verify-tools
-	$(MAKE) -C $(BACKEND) verify
+	env PATH="$(RUST_PATH):$$PATH" $(MAKE) -C $(BACKEND) verify CARGO="rustup run $(RUST_TOOLCHAIN) cargo"
 
 verify-frontend: check-frontend-tools
 	cd $(FRONTEND) && npm run format:check && npm run lint && node --test tests/eslint-ban.test.mjs && npm run test:ci && npm run build -- --configuration production
@@ -206,7 +211,7 @@ helm-test: ## Lint, render and validate the Helm chart (helm or docker, curl)
 	deploy/helm/test.sh
 
 security: ## Dependency audits (cargo audit, npm audit); scans of images, secrets and the cluster run in CI
-	cd $(BACKEND) && cargo audit --deny warnings --ignore RUSTSEC-2026-0542
+	cd $(BACKEND) && $(RUST_CARGO) audit --deny warnings --ignore RUSTSEC-2026-0542
 	cd $(FRONTEND) && npm audit --audit-level=high
 
 kind-test-helm: ## Install, upgrade and roll back the chart in a kind cluster (docker, kind, kubectl, helm)
@@ -220,7 +225,7 @@ keycloak-test: ## Run the Keycloak example against the real backend and gateway 
 	$(call need,docker,Install Docker: https://docs.docker.com/get-docker/)
 	$(call need,java,Install Java 21)
 	$(call need,jq,Install jq)
-	cd $(BACKEND) && cargo build -p tracersaurus
+	cd $(BACKEND) && $(RUST_CARGO) build -p tracersaurus
 	$(BACKEND)/scripts/with-postgres.sh deploy/keycloak/test/run.sh
 
 # ---- local stack (Docker Compose, docs/guides/compose.md)
