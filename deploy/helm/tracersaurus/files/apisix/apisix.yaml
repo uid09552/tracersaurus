@@ -324,7 +324,7 @@ routes:
     name: ui-public
     priority: 25
     uri: /*
-    vars: ["AND", ["uri", "~~", "^/(signed-out|config\\.json|favicon\\.ico|licenses/[A-Za-z0-9_-]+\\.txt|[A-Za-z0-9_-]+\\.(js|css)|media/[A-Za-z0-9_-]+\\.(woff2|woff|ttf|svg))$"]]
+    vars: [["uri", "~~", "^/(signed-out|config\\.json|favicon\\.ico|licenses/[A-Za-z0-9_-]+\\.txt|[A-Za-z0-9_-]+\\.(js|css)|media/[A-Za-z0-9_-]+\\.(woff2|woff|ttf|svg))$"]]
     upstream_id: frontend
     plugins:
       prometheus: { prefer_name: true }
