@@ -12,6 +12,8 @@ Every request writes one JSON log line (`tracing`, level from `RUST_LOG`, defaul
 * `route` is the router's template, never the raw path. `tenant_id` and `user` appear once authentication has run (T1.5); until then they are left out.
 * **Redaction by whitelist.** Only the fields above are logged: no headers (`Authorization`, `X-API-Key`, cookies), no query strings, no raw paths, no bodies. A test sends a token, an API key, a cookie and secrets in the query string and checks that none of them appears. New log fields need a reason; handlers must not log request data.
 
+Authentication failures also emit `authentication rejected` with a `trace_id` and a fixed `reason` such as `missing_credentials`, `invalid_authorization_header`, or `invalid_token`. For a rejected JWT, a `JWT rejected` event in the authentication span provides a more specific fixed reason, such as `invalid_audience`, `invalid_issuer`, `expired_token`, or `token_lifetime_exceeded`. These diagnostics contain no token, claims, API key, or header values; client responses remain generic.
+
 ## Metrics
 
 Set `metrics_bind` (for example `127.0.0.1:9090`) to start a separate listener that serves `GET /metrics` in Prometheus text format. It is off by default, never on the public port, and not authenticated: bind it to loopback or a cluster-internal address and scrape it from inside the cluster (a NetworkPolicy should allow only the monitoring namespace).

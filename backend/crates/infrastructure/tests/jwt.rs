@@ -4,9 +4,10 @@
 
 use std::{
     future::Future,
+    io,
     pin::Pin,
     sync::{
-        Arc, Mutex,
+        Arc, Mutex, OnceLock,
         atomic::{AtomicBool, AtomicUsize, Ordering},
     },
     time::{Duration, SystemTime},
@@ -16,6 +17,8 @@ use jsonwebtoken::{Algorithm, EncodingKey, Header, jwk::JwkSet};
 use serde_json::{Value, json};
 use tracersaurus_application::{auth::AuthError, ports::Clock, ports::TokenVerifier};
 use tracersaurus_infrastructure::jwt::{JwtSettings, JwtVerifier, KeyFetchError, KeySource};
+use tracing::Instrument;
+use tracing_subscriber::fmt::MakeWriter;
 
 const NOW: u64 = 1_800_000_000;
 const ISS: &str = "https://idp.example.test";
@@ -152,6 +155,129 @@ fn rig_with(keys: Vec<Value>, max_lifetime: Duration) -> Rig {
 
 async fn verify(rig: &Rig, token: &str) -> Result<Value, AuthError> {
     rig.verifier.verify(token).await
+}
+
+#[derive(Clone, Default)]
+struct Captured(Arc<Mutex<Vec<u8>>>);
+
+struct Writer(Captured);
+
+impl io::Write for Writer {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.0
+            .0
+            .lock()
+            .map_err(|_| io::ErrorKind::Other)?
+            .extend_from_slice(buf);
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+impl<'a> MakeWriter<'a> for Captured {
+    type Writer = Writer;
+
+    fn make_writer(&'a self) -> Writer {
+        Writer(self.clone())
+    }
+}
+
+fn captured() -> &'static Captured {
+    static CAPTURED: OnceLock<Captured> = OnceLock::new();
+    CAPTURED.get_or_init(|| {
+        let captured = Captured::default();
+        let subscriber = tracing_subscriber::fmt()
+            .json()
+            .with_writer(captured.clone())
+            .finish();
+        assert!(
+            tracing::subscriber::set_global_default(subscriber).is_ok(),
+            "install test subscriber"
+        );
+        captured
+    })
+}
+
+#[tokio::test]
+async fn jwt_rejections_report_safe_reasons() -> Result<(), Box<dyn std::error::Error>> {
+    let captured = captured();
+    let rig = rig();
+    let cases = [
+        (
+            "invalid_audience",
+            sign(KEY_A, Some("a"), &claims(|c| c["aud"] = json!("other"))),
+        ),
+        (
+            "invalid_issuer",
+            sign(
+                KEY_A,
+                Some("a"),
+                &claims(|c| c["iss"] = json!("https://other")),
+            ),
+        ),
+        (
+            "expired_token",
+            sign(KEY_A, Some("a"), &claims(|c| c["exp"] = json!(NOW - 120))),
+        ),
+        (
+            "token_lifetime_exceeded",
+            sign(KEY_A, Some("a"), &claims(|c| c["exp"] = json!(NOW + 3601))),
+        ),
+        ("invalid_signature", sign(KEY_B, Some("a"), &claims(|_| {}))),
+        (
+            "missing_required_claim",
+            sign(
+                KEY_A,
+                Some("a"),
+                &claims(|c| {
+                    c.as_object_mut().map(|o| o.remove("aud"));
+                }),
+            ),
+        ),
+        (
+            "missing_or_invalid_token_time",
+            sign(
+                KEY_A,
+                Some("a"),
+                &claims(|c| {
+                    c.as_object_mut().map(|o| o.remove("iat"));
+                }),
+            ),
+        ),
+        (
+            "token_not_yet_valid",
+            sign(KEY_A, Some("a"), &claims(|c| c["nbf"] = json!(NOW + 120))),
+        ),
+        (
+            "unknown_key_id",
+            sign(KEY_A, Some("unknown"), &claims(|_| {})),
+        ),
+        ("missing_key_id", sign(KEY_A, None, &claims(|_| {}))),
+        ("invalid_jwt_header", "private-not-a-jwt".to_owned()),
+    ];
+    for (reason, token) in cases {
+        let span = tracing::info_span!("jwt_diagnostic_test", reason_case = reason);
+        assert_eq!(
+            verify(&rig, &token).instrument(span).await,
+            Err(AuthError::Unauthorized)
+        );
+        let logs = String::from_utf8(captured.0.lock().map_err(|_| "log lock poisoned")?.clone())?;
+        assert!(
+            logs.lines().any(|line| {
+                line.contains(&format!("\"reason\":\"{reason}\""))
+                    && line.contains("jwt_diagnostic_test")
+            }),
+            "missing {reason}: {logs}"
+        );
+        assert!(!logs.contains(&token), "token leaked into logs");
+        if let Some(payload) = token.split('.').nth(1) {
+            assert!(!logs.contains(payload), "claims leaked into logs");
+        }
+    }
+    Ok(())
 }
 
 #[tokio::test]

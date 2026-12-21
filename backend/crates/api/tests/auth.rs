@@ -1,7 +1,12 @@
 //! Authentication and the central role check at the HTTP edge (task T1.5,
 //! REQ-AUTH-001 to 005): which status each kind of caller gets.
 
-use std::{future::Future, pin::Pin, sync::Arc};
+use std::{
+    future::Future,
+    io,
+    pin::Pin,
+    sync::{Arc, Mutex, OnceLock},
+};
 
 use axum::{
     Router,
@@ -20,6 +25,7 @@ use tracersaurus_application::{
     ports::{Readiness, TokenVerifier},
 };
 use tracersaurus_domain::{Role, TenantId, TenantName};
+use tracing_subscriber::fmt::MakeWriter;
 
 type Fut<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
@@ -45,6 +51,10 @@ impl TokenVerifier for Verifier {
                 "norole" => ("acme", json!(["admin"])),
                 "unknown-tenant" => ("unknown-co", json!(["user"])),
                 "outage" => return Err(AuthError::Unavailable),
+                "diagnostic-verifier-secret" => {
+                    tracing::info!(reason = "test_verifier_rejection", "JWT rejected");
+                    return Err(AuthError::Unauthorized);
+                }
                 _ => return Err(AuthError::Unauthorized),
             };
             Ok(json!({
@@ -161,6 +171,99 @@ async fn as_token(
 }
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+#[derive(Clone, Default)]
+struct Captured(Arc<Mutex<Vec<u8>>>);
+
+struct Writer(Captured);
+
+impl io::Write for Writer {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.0
+            .0
+            .lock()
+            .map_err(|_| io::ErrorKind::Other)?
+            .extend_from_slice(buf);
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+impl<'a> MakeWriter<'a> for Captured {
+    type Writer = Writer;
+
+    fn make_writer(&'a self) -> Writer {
+        Writer(self.clone())
+    }
+}
+
+fn captured() -> &'static Captured {
+    static CAPTURED: OnceLock<Captured> = OnceLock::new();
+    CAPTURED.get_or_init(|| {
+        let captured = Captured::default();
+        let subscriber = tracing_subscriber::fmt()
+            .json()
+            .with_writer(captured.clone())
+            .finish();
+        assert!(
+            tracing::subscriber::set_global_default(subscriber).is_ok(),
+            "install test subscriber"
+        );
+        captured
+    })
+}
+
+#[tokio::test]
+async fn rejected_credentials_are_diagnosed_without_logging_secrets() -> TestResult {
+    let captured = captured();
+    let secret = "private-token-that-must-not-be-logged";
+    let cases = [
+        ("auth-reason-missing", &[][..], "missing_credentials"),
+        (
+            "auth-reason-format",
+            &[("authorization", "Basic private-basic-secret")],
+            "invalid_authorization_header",
+        ),
+        (
+            "auth-reason-token",
+            &[(
+                "authorization",
+                "Bearer private-token-that-must-not-be-logged",
+            )],
+            "invalid_token",
+        ),
+        (
+            "auth-reason-verifier",
+            &[("authorization", "Bearer diagnostic-verifier-secret")],
+            "test_verifier_rejection",
+        ),
+        (
+            "auth-reason-api-key",
+            &[("x-api-key", "private-api-key-secret")],
+            "api_key_not_supported",
+        ),
+    ];
+    for (id, headers, reason) in cases {
+        let mut all_headers = headers.to_vec();
+        all_headers.push(("x-request-id", id));
+        let (status, _, _) = call("GET", "/api/v1/me", &all_headers).await?;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+        let logs = String::from_utf8(captured.0.lock().map_err(|_| "log lock poisoned")?.clone())?;
+        assert!(
+            logs.lines()
+                .any(|line| line.contains(id) && line.contains(reason)),
+            "missing diagnostic for {id}: {logs}"
+        );
+        assert!(!logs.contains(secret));
+        assert!(!logs.contains("private-basic-secret"));
+        assert!(!logs.contains("diagnostic-verifier-secret"));
+        assert!(!logs.contains("private-api-key-secret"));
+    }
+    Ok(())
+}
 
 #[tokio::test]
 async fn me_describes_the_caller() -> TestResult {

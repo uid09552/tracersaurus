@@ -26,9 +26,10 @@ use tracersaurus_application::{
     auth::{AuthContext, AuthError, AuthMethod, Authenticator},
 };
 use tracersaurus_domain::{Role, parse_api_key};
+use tracing::Instrument;
 use utoipa::ToSchema;
 
-use crate::{ApiError, Identity, failed_keys::FailedKeys};
+use crate::{ApiError, Identity, failed_keys::FailedKeys, stack::TraceId};
 
 /// Routes that need a caller. Add them with [`Secured::route`].
 #[derive(Default)]
@@ -143,6 +144,15 @@ enum Credential {
     Key(String),
 }
 
+fn reject_credential(request: &Request, reason: &'static str) -> ApiError {
+    let trace_id = request
+        .extensions()
+        .get::<TraceId>()
+        .map_or("", |id| id.0.as_str());
+    tracing::info!(trace_id, reason, "authentication rejected");
+    ApiError::unauthorized()
+}
+
 /// The credential of a request, or the problem to answer with.
 fn credential(request: &Request) -> Result<Credential, ApiError> {
     let headers = request.headers();
@@ -154,15 +164,20 @@ fn credential(request: &Request) -> Result<Credential, ApiError> {
         ));
     }
     if let Some(key) = key {
-        let key = key.to_str().map_err(|_| ApiError::unauthorized())?;
+        let key = key
+            .to_str()
+            .map_err(|_| reject_credential(request, "invalid_api_key_header"))?;
         return Ok(Credential::Key(key.to_owned()));
     }
     let value = authorization
-        .and_then(|v| v.to_str().ok())
-        .ok_or_else(ApiError::unauthorized)?;
-    let (scheme, token) = value.split_once(' ').ok_or_else(ApiError::unauthorized)?;
+        .ok_or_else(|| reject_credential(request, "missing_credentials"))?
+        .to_str()
+        .map_err(|_| reject_credential(request, "invalid_authorization_header"))?;
+    let (scheme, token) = value
+        .split_once(' ')
+        .ok_or_else(|| reject_credential(request, "invalid_authorization_header"))?;
     if !scheme.eq_ignore_ascii_case("bearer") || token.is_empty() || token.contains(' ') {
-        return Err(ApiError::unauthorized());
+        return Err(reject_credential(request, "invalid_authorization_header"));
     }
     Ok(Credential::Bearer(token.to_owned()))
 }
@@ -219,6 +234,7 @@ async fn key_context(
     failed: &FailedKeys,
     source: IpAddr,
     text: &str,
+    trace_id: &str,
 ) -> Result<AuthContext, Response> {
     let id = parse_api_key(text).map(|(id, _)| id);
     if let Some(seconds) = failed.retry_after(source, id, Instant::now()) {
@@ -227,6 +243,11 @@ async fn key_context(
     keys.authenticate(text).await.map_err(|error| {
         if error == AuthError::Unauthorized {
             failed.record(source, id, Instant::now());
+            tracing::info!(
+                trace_id,
+                reason = "invalid_api_key",
+                "authentication rejected"
+            );
         }
         auth_problem(error)
     })
@@ -237,17 +258,31 @@ async fn authenticate(
     mut request: Request,
     next: Next,
 ) -> Response {
+    let trace_id = request
+        .extensions()
+        .get::<TraceId>()
+        .map_or("", |id| id.0.as_str())
+        .to_owned();
     let context = match authentication {
         Authentication::Dev(context) => *context,
         Authentication::Tokens(tokens) => {
             // Taken out first: a request is not `Sync`, so it cannot be held
             // across an await.
             match credential(&request) {
-                Ok(Credential::Bearer(token)) => match token_context(&tokens, &token).await {
-                    Ok(context) => context,
-                    Err(response) => return response,
-                },
-                Ok(Credential::Key(_)) => return ApiError::unauthorized().into_response(),
+                Ok(Credential::Bearer(token)) => {
+                    match token_context(&tokens, &token, &trace_id).await {
+                        Ok(context) => context,
+                        Err(response) => return response,
+                    }
+                }
+                Ok(Credential::Key(_)) => {
+                    tracing::info!(
+                        trace_id,
+                        reason = "api_key_not_supported",
+                        "authentication rejected"
+                    );
+                    return ApiError::unauthorized().into_response();
+                }
                 Err(error) => return error.into_response(),
             }
         }
@@ -258,12 +293,14 @@ async fn authenticate(
         } => {
             let source = source_of(&request);
             match credential(&request) {
-                Ok(Credential::Bearer(token)) => match token_context(&tokens, &token).await {
-                    Ok(context) => context,
-                    Err(response) => return response,
-                },
+                Ok(Credential::Bearer(token)) => {
+                    match token_context(&tokens, &token, &trace_id).await {
+                        Ok(context) => context,
+                        Err(response) => return response,
+                    }
+                }
                 Ok(Credential::Key(text)) => {
-                    match key_context(&keys, &failed, source, &text).await {
+                    match key_context(&keys, &failed, source, &text, &trace_id).await {
                         Ok(context) => context,
                         Err(response) => return response,
                     }
@@ -287,11 +324,22 @@ async fn authenticate(
 async fn token_context(
     authenticator: &Authenticator,
     token: &str,
+    trace_id: &str,
 ) -> Result<AuthContext, Response> {
     authenticator
         .authenticate(token)
+        .instrument(tracing::info_span!("authentication", trace_id))
         .await
-        .map_err(auth_problem)
+        .map_err(|error| {
+            if error == AuthError::Unauthorized {
+                tracing::info!(
+                    trace_id,
+                    reason = "invalid_token",
+                    "authentication rejected"
+                );
+            }
+            auth_problem(error)
+        })
 }
 
 #[derive(Serialize, ToSchema)]

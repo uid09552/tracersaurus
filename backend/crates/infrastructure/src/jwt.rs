@@ -12,6 +12,7 @@ use std::{
 pub use jsonwebtoken::jwk::JwkSet;
 use jsonwebtoken::{
     Algorithm, DecodingKey, Validation, decode, decode_header,
+    errors::ErrorKind,
     jwk::{AlgorithmParameters, Jwk, KeyAlgorithm},
 };
 use serde_json::Value;
@@ -27,6 +28,24 @@ const LEEWAY: Duration = Duration::from_secs(60);
 const REFRESH_INTERVAL: Duration = Duration::from_secs(60);
 /// Cached keys are used for at most this long after the last good fetch.
 const MAX_KEY_AGE: Duration = Duration::from_secs(3600);
+
+fn rejected(reason: &'static str) -> AuthError {
+    tracing::info!(reason, "JWT rejected");
+    AuthError::Unauthorized
+}
+
+fn jwt_error(error: &jsonwebtoken::errors::Error) -> AuthError {
+    let reason = match error.kind() {
+        ErrorKind::InvalidAudience => "invalid_audience",
+        ErrorKind::InvalidIssuer => "invalid_issuer",
+        ErrorKind::InvalidSignature => "invalid_signature",
+        ErrorKind::MissingRequiredClaim(_) => "missing_required_claim",
+        ErrorKind::InvalidClaimFormat(_) => "invalid_claim_format",
+        ErrorKind::InvalidAlgorithm | ErrorKind::UnsupportedAlgorithm => "invalid_algorithm",
+        _ => "invalid_jwt",
+    };
+    rejected(reason)
+}
 
 /// What the verifier checks a token against.
 #[derive(Debug, Clone)]
@@ -148,11 +167,11 @@ impl JwtVerifier {
             .as_ref()
             .and_then(|set| set.find(kid))
             .cloned()
-            .ok_or(AuthError::Unauthorized)
+            .ok_or_else(|| rejected("unknown_key_id"))
     }
 
     fn check(&self, token: &str, key: &Jwk, alg: Algorithm) -> Result<Value, AuthError> {
-        let decoding = DecodingKey::from_jwk(key).map_err(|_| AuthError::Unauthorized)?;
+        let decoding = DecodingKey::from_jwk(key).map_err(|_| rejected("invalid_key"))?;
         let mut validation = Validation::new(alg);
         // Times are checked below against the injected clock, not the system's.
         validation.validate_exp = false;
@@ -161,16 +180,16 @@ impl JwtVerifier {
         validation.set_issuer(&[self.settings.issuer.as_str()]);
         validation.set_required_spec_claims(&["exp", "aud", "iss"]);
         let claims = decode::<Value>(token, &decoding, &validation)
-            .map_err(|_| AuthError::Unauthorized)?
+            .map_err(|error| jwt_error(&error))?
             .claims;
 
         // `exp` and `iat` are required, so the lifetime can be bounded.
         let seconds = |name: &str| claims.get(name).and_then(Value::as_u64);
         let (iat, exp) = seconds("iat")
             .zip(seconds("exp"))
-            .ok_or(AuthError::Unauthorized)?;
+            .ok_or_else(|| rejected("missing_or_invalid_token_time"))?;
         if exp.saturating_sub(iat) > self.settings.max_lifetime.as_secs() {
-            return Err(AuthError::Unauthorized);
+            return Err(rejected("token_lifetime_exceeded"));
         }
         let now = self
             .clock
@@ -180,13 +199,13 @@ impl JwtVerifier {
             .as_secs();
         let leeway = LEEWAY.as_secs();
         if exp.saturating_add(leeway) <= now {
-            return Err(AuthError::Unauthorized);
+            return Err(rejected("expired_token"));
         }
         if let Some(nbf) = claims.get("nbf") {
             // A present `nbf` that is not a number is not a valid token.
-            let nbf = nbf.as_u64().ok_or(AuthError::Unauthorized)?;
+            let nbf = nbf.as_u64().ok_or_else(|| rejected("invalid_not_before"))?;
             if nbf > now.saturating_add(leeway) {
-                return Err(AuthError::Unauthorized);
+                return Err(rejected("token_not_yet_valid"));
             }
         }
         Ok(claims)
@@ -199,11 +218,14 @@ impl TokenVerifier for JwtVerifier {
         token: &'a str,
     ) -> Pin<Box<dyn Future<Output = Result<Value, AuthError>> + Send + 'a>> {
         Box::pin(async move {
-            let header = decode_header(token).map_err(|_| AuthError::Unauthorized)?;
-            let kid = header.kid.as_deref().ok_or(AuthError::Unauthorized)?;
+            let header = decode_header(token).map_err(|_| rejected("invalid_jwt_header"))?;
+            let kid = header
+                .kid
+                .as_deref()
+                .ok_or_else(|| rejected("missing_key_id"))?;
             let key = self.key(kid).await?;
             if !allowed(&key).contains(&header.alg) {
-                return Err(AuthError::Unauthorized);
+                return Err(rejected("invalid_algorithm"));
             }
             self.check(token, &key, header.alg)
         })
