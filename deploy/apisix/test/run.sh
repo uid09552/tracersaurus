@@ -169,6 +169,8 @@ for path in /healthz /readyz /metrics; do
   check "$path is not public" 404 "$(status "$GW$path")"
 done
 check "http is redirected to https" 301 "$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 http://localhost:9080/api/v1/me)"
+redirect_headers="$(curl -s -D - -o /dev/null --max-time 10 http://localhost:9080/api/v1/me | tr -d '\r' | lower)"
+contains "http redirects to public HTTPS port 443" "location: https://localhost/api/v1/me" "$redirect_headers"
 check "http API-key requests are redirected" 301 "$(status -H 'X-API-Key: trsk_test' http://localhost:9080/api/v1/me)"
 for path in / /mcp /healthz /readyz /metrics; do
   check "http $path is redirected" 301 "$(status "http://localhost:9080$path")"
