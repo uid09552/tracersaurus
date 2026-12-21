@@ -125,7 +125,8 @@ async fn rollback_refuses_new_names_and_preserves_old_tenants() -> TestResult {
     diesel::sql_query("INSERT INTO tenants (name) VALUES ('acme'), ('org_AbC123')")
         .execute(&mut conn)
         .await?;
-    let down = include_str!("../../../migrations/2026-12-29-000000_tenant_name_characters/down.sql");
+    let down =
+        include_str!("../../../migrations/2026-12-29-000000_tenant_name_characters/down.sql");
     assert!(conn.batch_execute(down).await.is_err());
     diesel::sql_query("DELETE FROM tenants WHERE name = 'org_AbC123'")
         .execute(&mut conn)
@@ -139,9 +140,10 @@ async fn rollback_refuses_new_names_and_preserves_old_tenants() -> TestResult {
     );
     let up = include_str!("../../../migrations/2026-12-29-000000_tenant_name_characters/up.sql");
     conn.batch_execute(up).await?;
-    let rows: Vec<Count> = diesel::sql_query("SELECT count(*) AS n FROM tenants WHERE name = 'acme'")
-        .load(&mut conn)
-        .await?;
+    let rows: Vec<Count> =
+        diesel::sql_query("SELECT count(*) AS n FROM tenants WHERE name = 'acme'")
+            .load(&mut conn)
+            .await?;
     assert_eq!(rows.first().map(|row| row.n), Some(1));
     drop(conn);
     db.drop().await
