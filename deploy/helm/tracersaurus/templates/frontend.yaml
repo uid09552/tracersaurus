@@ -29,12 +29,7 @@ spec:
             - name: http
               containerPort: 8080
           env:
-            - name: TRACERSAURUS_OIDC_AUTHORITY
-              value: {{ required "oidc.issuer is required" .Values.oidc.issuer | quote }}
-            - name: TRACERSAURUS_OIDC_CLIENT_ID
-              value: {{ required "oidc.uiClientId is required" .Values.oidc.uiClientId | quote }}
-            - name: TRACERSAURUS_OIDC_AUDIENCE
-              value: {{ required "oidc.audience is required" .Values.oidc.audience | quote }}
+            # No OIDC settings: the gateway runs the browser login (ADR 0020).
             - name: TRACERSAURUS_API_BASE_PATH
               value: /api
           livenessProbe:

@@ -10,9 +10,9 @@ Task T1.19 ([#35](https://github.com/uid09552/tracersaurus/issues/35)); design: 
 | --- | --- |
 | Realm `tracersaurus` | HTTPS required for outside addresses, brute-force protection, access tokens live 5 minutes. |
 | Realm roles | `viewer` (reads) and `user` (reads and writes). |
-| Client `tracersaurus-ui` | Public, authorization code flow with **PKCE (S256)**, no password grant. Redirect addresses `https://tracersaurus.example.org/*` and `http://localhost:4200/*`. |
-| Client `tracersaurus` | Confidential, no flows: its client id is the audience the backend and the gateway check; the gateway's pre-check names it. Replace the placeholder secret. |
-| Client scope `tracersaurus` | The mappers below, a default scope of the UI client. |
+| Client `tracersaurus` | Confidential: the gateway's client for the browser login ([ADR 0020](../decisions/0020-gateway-oidc-login.md)), authorization code flow with **PKCE (S256)**, no password grant. Redirect addresses `https://tracersaurus.example.org/auth/callback` and `https://localhost:9443/auth/callback`, post-logout addresses `…/signed-out`. Its client id is also the audience the backend and the gateway's pre-check check. Replace the placeholder secret. |
+| Client scope `tracersaurus` | The mappers below, the default scope of the client. |
+| Refresh tokens | "Revoke refresh token" off (`revokeRefreshToken: false`): parallel requests of one browser session may renew with the same refresh token. |
 | User attribute `tenant` | Declared in the user profile, **editable by administrators only**: a user cannot move themselves to another tenant. |
 
 The scope's mappers put these claims in the **access token**:
@@ -67,13 +67,18 @@ OIDC_ISSUER=https://keycloak.example.org/realms/tracersaurus
 OIDC_DISCOVERY_URL=https://keycloak.example.org/realms/tracersaurus/.well-known/openid-configuration
 OIDC_AUDIENCE=tracersaurus
 OIDC_CLIENT_SECRET=...   # a Secret; the secret of the client `tracersaurus`
+OIDC_CLIENT_ID=tracersaurus
+OIDC_SCOPE="openid profile"
+OIDC_REDIRECT_URI=https://tracersaurus.example.org/auth/callback
+OIDC_POST_LOGOUT_REDIRECT_URI=https://tracersaurus.example.org/signed-out
+OIDC_SESSION_SECRET=...  # a Secret; `openssl rand -hex 32`
 ```
 
-The gateway rejects bad tokens early; the backend validates every token again.
+The gateway runs the browser login and forwards the session's access token; it rejects bad tokens early; the backend validates every token again.
 
 ## UI settings
 
-`TRACERSAURUS_OIDC_AUTHORITY=https://keycloak.example.org/realms/tracersaurus`, `TRACERSAURUS_OIDC_CLIENT_ID=tracersaurus-ui`, `TRACERSAURUS_OIDC_AUDIENCE=tracersaurus`.
+None: the gateway runs the login ([ADR 0020](../decisions/0020-gateway-oidc-login.md)).
 
 ## Run Keycloak with the realm
 
@@ -87,4 +92,4 @@ docker run --rm -p 8080:8080 -e KC_BOOTSTRAP_ADMIN_USERNAME=admin -e KC_BOOTSTRA
 
 ## Test
 
-`backend/scripts/with-postgres.sh deploy/keycloak/test/run.sh` (CI: `.github/workflows/keycloak.yml`) starts Keycloak 26.4.0 from its GitHub release (pinned checksum) with the realm, the backend and the gateway, logs in as the example users and checks: the claims in the token; tenant and role at the backend (including `user` over `viewer`, no role is 403, an unknown tenant is 403, a token without the scope or audience is 401); and the same through the gateway. It needs Java 21, Docker, `jq`, `curl`, `openssl`, a built backend and a Postgres server.
+`backend/scripts/with-postgres.sh deploy/keycloak/test/run.sh` (CI: `.github/workflows/keycloak.yml`) starts Keycloak 26.4.0 from its GitHub release (pinned checksum) with the realm, the backend and the gateway, logs in as the example users and checks: the claims in the token; tenant and role at the backend (including `user` over `viewer`, no role is 403, an unknown tenant is 403, a token without the scope or audience is 401); and the same through the gateway, including a browser login with Keycloak's login form (`test/gateway-login.sh`), the session's token at the backend and logout. It needs Java 21, Docker, `jq`, `curl`, `openssl`, a built backend and a Postgres server.

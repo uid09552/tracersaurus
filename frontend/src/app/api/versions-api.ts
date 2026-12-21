@@ -1,7 +1,7 @@
 import { InjectionToken, Provider } from '@angular/core';
 import { RUNTIME_CONFIG, RuntimeConfig } from '../runtime-config';
 import { AuthService } from '../auth/auth.service';
-import { makeClient, toError } from './api';
+import { makeClient, toError, type OnUnauthorized } from './api';
 import type {
   Service,
   ServiceVersion,
@@ -39,9 +39,9 @@ export const VERSIONS_API = new InjectionToken<VersionsApi>('VERSIONS_API');
 /** Uses the generated client directly, like the settings calls: no `sdk.gen` in a lazy page. */
 export function createVersionsApi(
   config: RuntimeConfig,
-  token: () => string | undefined,
+  onUnauthorized?: OnUnauthorized,
 ): VersionsApi {
-  const client = makeClient(config, token);
+  const client = makeClient(config, onUnauthorized);
   const json = { 'Content-Type': 'application/json' };
   const need = <T>(result: { data?: T; error?: unknown; response?: Response }): T => {
     if (result.data === undefined) throw toError(result.error, result.response);
@@ -130,7 +130,7 @@ export function provideVersionsApi(): Provider {
   return {
     provide: VERSIONS_API,
     useFactory: (config: RuntimeConfig, auth: AuthService) =>
-      createVersionsApi(config, () => auth.accessToken()),
+      createVersionsApi(config, () => auth.reauthenticate()),
     deps: [RUNTIME_CONFIG, AuthService],
   };
 }

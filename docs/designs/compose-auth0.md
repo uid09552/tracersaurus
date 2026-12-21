@@ -1,6 +1,9 @@
 # Auth0 configuration for a non-production Compose stack
 
-* **Status:** Draft; not approved or implemented.
+* **Status:** Draft; not approved or implemented. Since [ADR 0020](../decisions/0020-gateway-oidc-login.md)
+  the gateway runs the browser login: read the SPA client settings below as the gateway's
+  *Regular Web Application* (`OIDC_CLIENT_ID`, client secret, `OIDC_SESSION_SECRET`), see
+  [the Auth0 guide](../guides/oidc-auth0.md).
 * **Scope:** An isolated, single-host test deployment using Auth0 and a
   containerized PostgreSQL database. This is not a production deployment.
 * **Operator choices:** Host-managed secret files; an existing HTTPS reverse

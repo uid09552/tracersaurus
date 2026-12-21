@@ -1,11 +1,6 @@
 import { loadRuntimeConfig } from './runtime-config';
 
-const valid = {
-  oidcAuthority: 'https://idp.example.test/realms/tracersaurus',
-  oidcClientId: 'tracersaurus-ui',
-  oidcAudience: 'tracersaurus-api',
-  apiBasePath: '/api',
-};
+const valid = { apiBasePath: '/api' };
 
 function respond(body: unknown, status = 200): typeof fetch {
   return vi.fn(async () => new Response(JSON.stringify(body), { status })) as typeof fetch;
@@ -23,9 +18,7 @@ describe('loadRuntimeConfig', () => {
   });
 
   it('rejects a setting that is not a string', async () => {
-    await expect(loadRuntimeConfig(respond({ ...valid, oidcClientId: 42 }))).rejects.toThrow(
-      /oidcClientId/,
-    );
+    await expect(loadRuntimeConfig(respond({ apiBasePath: 42 }))).rejects.toThrow(/apiBasePath/);
   });
 
   it('rejects an API base path that is not an absolute path', async () => {
@@ -34,7 +27,9 @@ describe('loadRuntimeConfig', () => {
     ).rejects.toThrow(/apiBasePath/);
   });
 
-  it('ignores unknown keys', async () => {
-    await expect(loadRuntimeConfig(respond({ ...valid, extra: 'x' }))).resolves.toEqual(valid);
+  it('ignores unknown keys, such as the OIDC settings of earlier versions (ADR 0020)', async () => {
+    await expect(
+      loadRuntimeConfig(respond({ ...valid, oidcAuthority: 'https://idp.test', extra: 'x' })),
+    ).resolves.toEqual(valid);
   });
 });

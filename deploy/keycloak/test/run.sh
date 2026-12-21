@@ -140,6 +140,8 @@ docker run -d --name "tracersaurus-kc-test-$suffix-gateway" --network host \
   $(for d in client_body proxy fastcgi uwsgi scgi; do printf -- "--tmpfs /usr/local/apisix/%s_temp:uid=636,gid=636,mode=700 " "$d"; done) \
   -e BACKEND_ADDR="127.0.0.1:$BACKEND_PORT" -e FRONTEND_ADDR=127.0.0.1:18082 -e UI_ORIGIN=https://tracersaurus.example.org \
   -e OIDC_ISSUER="$ISSUER" -e OIDC_DISCOVERY_URL="$ISSUER/.well-known/openid-configuration" -e OIDC_AUDIENCE="$AUDIENCE" -e OIDC_CLIENT_SECRET=change-me-gateway-client-secret \
+  -e OIDC_CLIENT_ID="$AUDIENCE" -e OIDC_SCOPE="openid profile" -e OIDC_SESSION_SECRET="$(openssl rand -hex 32)" \
+  -e OIDC_REDIRECT_URI="$GW/auth/callback" -e OIDC_POST_LOGOUT_REDIRECT_URI="$GW/signed-out" \
   -e TLS_SNI=localhost -e TLS_CERT="$(cat "$work/tls.crt")" -e TLS_KEY="$(cat "$work/tls.key")" \
   "$APISIX_IMAGE" >/dev/null
 for _ in $(seq 1 60); do
@@ -156,6 +158,16 @@ check "gateway: no token is 401" 401 "$(status "$gw")"
 no_scope="$(status -H "Authorization: Bearer $(token acme-user tracersaurus-test-noscope)" "$gw")"
 case "$no_scope" in 401 | 403) ok "gateway: a token without the audience is rejected ($no_scope)" ;; *) fail "gateway: a token without the audience is rejected" "got $no_scope" ;; esac
 check "gateway: a role-less user passes the pre-check and the backend says 403" 403 "$(status -H "Authorization: Bearer $(token acme-norole)" "$gw")"
+
+# ---- browser login at the gateway (ADR 0020): Keycloak's form, the code exchange
+# by the gateway, and the session's token at the backend.
+# shellcheck source=deploy/keycloak/test/gateway-login.sh
+. "$here/gateway-login.sh"
+if gateway_login "$GW" acme-user "$PASSWORD" "$work/jar-user"; then ok "gateway: a browser signs in with Keycloak's login form"; else fail "gateway: a browser signs in with Keycloak's login form"; fi
+check "gateway: the session's token reaches the backend as acme user" 'acme user' "$(curl -sk -b "$work/jar-user" --max-time 10 "$gw" | jq -r '[.tenant.name, .roles[0]] | join(" ")')"
+gateway_login "$GW" acme-viewer "$PASSWORD" "$work/jar-viewer"
+check "gateway: a viewer's session is a viewer" 'acme viewer' "$(curl -sk -b "$work/jar-viewer" --max-time 10 "$gw" | jq -r '[.tenant.name, .roles[0]] | join(" ")')"
+check "gateway: logout ends the session" 401 "$(curl -sk -c "$work/jar-user" -b "$work/jar-user" -o /dev/null --max-time 10 "$GW/logout"; status -b "$work/jar-user" "$gw")"
 
 echo
 if [ "$fails" -ne 0 ]; then

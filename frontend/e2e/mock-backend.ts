@@ -39,75 +39,32 @@ const view = (p: MockProject, index = 0) => ({
   },
 });
 
-const IDP = 'https://idp.test/realms/tracersaurus';
-const CLIENT_ID = 'tracersaurus-ui';
-export const ACCESS_TOKEN = 'access-token-for-e2e';
-
-const b64 = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
-
-/** What the API saw, so tests can assert on the bearer token. */
+/** What the API saw, so tests can assert that the UI sends no token, only the CSRF header. */
 export interface Seen {
   meAuthorization: (string | undefined)[];
+  meCsrf: (string | undefined)[];
+  logouts: number;
 }
 
+/**
+ * The UI behind the gateway (ADR 0020): the gateway has already signed the
+ * user in and adds the token itself, so the page sees only the API and `/logout`.
+ */
 export async function mockBackend(page: Page, scenario: Scenario): Promise<Seen> {
-  const seen: Seen = { meAuthorization: [] };
-  let nonce = '';
+  const seen: Seen = { meAuthorization: [], meCsrf: [], logouts: 0 };
 
-  await page.route('**/config.json', (route) =>
-    route.fulfill({
-      json: {
-        oidcAuthority: scenario.devMode ? '' : IDP,
-        oidcClientId: CLIENT_ID,
-        oidcAudience: 'tracersaurus',
-        apiBasePath: '/api',
-      },
-    }),
-  );
+  await page.route('**/config.json', (route) => route.fulfill({ json: { apiBasePath: '/api' } }));
 
-  await page.route(`${IDP}/.well-known/openid-configuration`, (route) =>
-    route.fulfill({
-      json: {
-        issuer: IDP,
-        authorization_endpoint: `${IDP}/protocol/openid-connect/auth`,
-        token_endpoint: `${IDP}/protocol/openid-connect/token`,
-        end_session_endpoint: `${IDP}/protocol/openid-connect/logout`,
-        jwks_uri: `${IDP}/protocol/openid-connect/certs`,
-        code_challenge_methods_supported: ['S256'],
-      },
-    }),
-  );
-
-  // The identity provider signs the user in at once and returns to the UI.
-  await page.route(`${IDP}/protocol/openid-connect/auth*`, (route) => {
-    const url = new URL(route.request().url());
-    nonce = url.searchParams.get('nonce') ?? '';
-    const back = new URL(url.searchParams.get('redirect_uri') ?? '');
-    back.searchParams.set('code', 'code-1');
-    back.searchParams.set('state', url.searchParams.get('state') ?? '');
-    return route.fulfill({ status: 302, headers: { location: back.toString() } });
-  });
-
-  await page.route(`${IDP}/protocol/openid-connect/token`, (route) => {
-    const now = Math.floor(Date.now() / 1000);
-    const idToken = [
-      b64({ alg: 'none', typ: 'JWT' }),
-      b64({ iss: IDP, sub: 'user-1', aud: CLIENT_ID, nonce, iat: now, exp: now + 300 }),
-      '',
-    ].join('.');
-    return route.fulfill({
-      json: {
-        access_token: ACCESS_TOKEN,
-        token_type: 'Bearer',
-        expires_in: 300,
-        id_token: idToken,
-      },
-    });
+  // The gateway ends the session and the identity provider returns to the Signed-out page.
+  await page.route('**/logout', (route) => {
+    seen.logouts += 1;
+    return route.fulfill({ status: 302, headers: { location: '/signed-out' } });
   });
 
   await page.route('**/api/v1/me', (route) => {
     const request: Request = route.request();
     seen.meAuthorization.push(request.headers()['authorization']);
+    seen.meCsrf.push(request.headers()['x-tracersaurus-csrf']);
     if (scenario.meError) {
       return route.fulfill({
         status: scenario.meError.status,

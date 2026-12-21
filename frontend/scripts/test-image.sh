@@ -57,38 +57,27 @@ refuses() {
   fi
 }
 
-authority_a="https://idp-a.example.test/realms/tracersaurus"
-authority_b="https://idp-b.example.test/realms/other"
-
-port_a="$(start "tracersaurus-ui-test-a-$$" \
-  "TRACERSAURUS_OIDC_AUTHORITY=$authority_a" TRACERSAURUS_OIDC_CLIENT_ID=ui-a \
-  TRACERSAURUS_OIDC_AUDIENCE=api-a)" || { echo "FAIL: container a did not start"; exit 1; }
+port_a="$(start "tracersaurus-ui-test-a-$$")" || { echo "FAIL: container a did not start"; exit 1; }
 pass "starts on a read-only root filesystem with all capabilities dropped"
 base="http://127.0.0.1:${port_a}"
 
 config="$(curl -fsS "$base/config.json")"
-expected_a='{"oidcAuthority":"'"$authority_a"'","oidcClientId":"ui-a","oidcAudience":"api-a","apiBasePath":"/api"}'
+expected_a='{"apiBasePath":"/api"}'
 if [ "$config" = "$expected_a" ]; then pass "/config.json reflects the environment"; else fail "/config.json is $config"; fi
 
-# Same image, other environment, other configuration.
+# Same image, other environment, other configuration. The OIDC settings of
+# earlier versions are ignored: the gateway runs the login (ADR 0020).
 port_b="$(start "tracersaurus-ui-test-b-$$" \
-  "TRACERSAURUS_OIDC_AUTHORITY=$authority_b" TRACERSAURUS_OIDC_CLIENT_ID=ui-b \
-  TRACERSAURUS_API_BASE_PATH=/tracersaurus/api)" || { echo "FAIL: container b did not start"; exit 1; }
+  TRACERSAURUS_OIDC_AUTHORITY=https://idp.example.test TRACERSAURUS_API_BASE_PATH=/tracersaurus/api)" ||
+  { echo "FAIL: container b did not start"; exit 1; }
 config_b="$(curl -fsS "http://127.0.0.1:${port_b}/config.json")"
-expected_b='{"oidcAuthority":"'"$authority_b"'","oidcClientId":"ui-b","oidcAudience":"","apiBasePath":"/tracersaurus/api"}'
+expected_b='{"apiBasePath":"/tracersaurus/api"}'
 if [ "$config_b" = "$expected_b" ]; then pass "a second container with other settings serves other settings"; else fail "/config.json (b) is $config_b"; fi
 
-ok_authority="TRACERSAURUS_OIDC_AUTHORITY=$authority_a"
-refuses "no OIDC authority" TRACERSAURUS_OIDC_AUTHORITY TRACERSAURUS_OIDC_CLIENT_ID=ui
-refuses "no OIDC client ID" TRACERSAURUS_OIDC_CLIENT_ID "$ok_authority"
-refuses "a plain-http authority on a public host" TRACERSAURUS_OIDC_AUTHORITY \
-  TRACERSAURUS_OIDC_AUTHORITY=http://idp.example.test TRACERSAURUS_OIDC_CLIENT_ID=ui
-refuses "a quote in the client ID" TRACERSAURUS_OIDC_CLIENT_ID "$ok_authority" 'TRACERSAURUS_OIDC_CLIENT_ID=ui","x":"y'
-refuses "a newline in the authority" TRACERSAURUS_OIDC_AUTHORITY "TRACERSAURUS_OIDC_AUTHORITY=$authority_a
-evil" TRACERSAURUS_OIDC_CLIENT_ID=ui
-refuses "a quote in the audience" TRACERSAURUS_OIDC_AUDIENCE "$ok_authority" TRACERSAURUS_OIDC_CLIENT_ID=ui 'TRACERSAURUS_OIDC_AUDIENCE=a"b'
-refuses "an API base path on another origin" TRACERSAURUS_API_BASE_PATH \
-  "$ok_authority" TRACERSAURUS_OIDC_CLIENT_ID=ui TRACERSAURUS_API_BASE_PATH=//evil.test/api
+refuses "an API base path on another origin" TRACERSAURUS_API_BASE_PATH TRACERSAURUS_API_BASE_PATH=//evil.test/api
+refuses "a quote in the API base path" TRACERSAURUS_API_BASE_PATH 'TRACERSAURUS_API_BASE_PATH=/a"b'
+refuses "a newline in the API base path" TRACERSAURUS_API_BASE_PATH "TRACERSAURUS_API_BASE_PATH=/api
+evil"
 
 headers() { curl -fsS -o /dev/null -D - "$base$1" | tr -d '\r'; }
 has() { # has <path> <header line regex> <description>
@@ -110,7 +99,7 @@ if [ "$status" = 404 ]; then pass "a missing hashed asset is 404, not index.html
 
 has / "^content-security-policy: .*default-src 'self'" "CSP default-src 'self'"
 has / "^content-security-policy: .*script-src 'self';" "CSP allows only same-origin scripts"
-has / "^content-security-policy: .*connect-src 'self' https://idp-a\.example\.test;" "CSP connect-src allows the OIDC authority origin only"
+has / "^content-security-policy: .*connect-src 'self';" "CSP connect-src allows the own origin only (the gateway runs the login)"
 has / "^content-security-policy: .*frame-ancestors 'none'" "CSP forbids framing"
 has / '^x-content-type-options: nosniff' "X-Content-Type-Options"
 has / '^referrer-policy: no-referrer' "Referrer-Policy"

@@ -1,6 +1,6 @@
 # ADR 0013: Apache APISIX gateway
 
-* Status: Accepted
+* Status: Accepted; amended by [ADR 0020](0020-gateway-oidc-login.md) (the gateway also runs the browser login and forwards the session's token; B1 stays)
 * Date: 2026-12-12
 * Approver: uid09552 (A1 and B1, T1.18 session)
 * Task: T0.7 (l), [#12](https://github.com/uid09552/tracersaurus/issues/12)

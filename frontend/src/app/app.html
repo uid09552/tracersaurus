@@ -10,6 +10,9 @@
     @case ('ready') {
       <router-outlet />
     }
+    @case ('signed-out') {
+      <router-outlet />
+    }
     @default {
       <p data-testid="loading">Loading…</p>
     }

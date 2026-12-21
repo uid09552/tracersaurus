@@ -1,7 +1,7 @@
 import { InjectionToken, Provider } from '@angular/core';
 import { RUNTIME_CONFIG, RuntimeConfig } from '../runtime-config';
 import { AuthService } from '../auth/auth.service';
-import { makeClient, toError } from './api';
+import { makeClient, toError, type OnUnauthorized } from './api';
 import type { SchedulePage, ServiceVersion, Timeline, Train } from './generated/types.gen';
 
 export type CalendarTrain = Train;
@@ -39,9 +39,9 @@ export const SCHEDULE_API = new InjectionToken<ScheduleApi>('SCHEDULE_API');
 /** Uses the generated client directly, like the other lazy pages (no `sdk.gen` in a lazy page). */
 export function createScheduleApi(
   config: RuntimeConfig,
-  token: () => string | undefined,
+  onUnauthorized?: OnUnauthorized,
 ): ScheduleApi {
-  const client = makeClient(config, token);
+  const client = makeClient(config, onUnauthorized);
   return {
     async search(query) {
       const result = await client.get<{ 200: ScheduleResult }>({
@@ -92,7 +92,7 @@ export function provideScheduleApi(): Provider {
   return {
     provide: SCHEDULE_API,
     useFactory: (config: RuntimeConfig, auth: AuthService) =>
-      createScheduleApi(config, () => auth.accessToken()),
+      createScheduleApi(config, () => auth.reauthenticate()),
     deps: [RUNTIME_CONFIG, AuthService],
   };
 }

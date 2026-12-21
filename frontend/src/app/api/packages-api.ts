@@ -1,7 +1,7 @@
 import { InjectionToken, Provider } from '@angular/core';
 import { RUNTIME_CONFIG, RuntimeConfig } from '../runtime-config';
 import { AuthService } from '../auth/auth.service';
-import { makeClient, toError } from './api';
+import { makeClient, toError, type OnUnauthorized } from './api';
 import type { DependentPage, Package, PackagePage } from './generated/types.gen';
 
 export type PackageInfo = Package;
@@ -28,9 +28,9 @@ export const PACKAGES_API = new InjectionToken<PackagesApi>('PACKAGES_API');
 /** Uses the generated client directly, like the other lazy pages (no `sdk.gen` in a lazy page). */
 export function createPackagesApi(
   config: RuntimeConfig,
-  token: () => string | undefined,
+  onUnauthorized?: OnUnauthorized,
 ): PackagesApi {
-  const client = makeClient(config, token);
+  const client = makeClient(config, onUnauthorized);
   return {
     async search(q, cursor) {
       const result = await client.get<{ 200: PackageResult }>({
@@ -74,7 +74,7 @@ export function providePackagesApi(): Provider {
   return {
     provide: PACKAGES_API,
     useFactory: (config: RuntimeConfig, auth: AuthService) =>
-      createPackagesApi(config, () => auth.accessToken()),
+      createPackagesApi(config, () => auth.reauthenticate()),
     deps: [RUNTIME_CONFIG, AuthService],
   };
 }

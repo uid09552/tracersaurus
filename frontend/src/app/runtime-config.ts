@@ -6,15 +6,13 @@ import { InjectionToken } from '@angular/core';
  * works everywhere; `ng serve` uses public/config.json.
  */
 export interface RuntimeConfig {
-  oidcAuthority: string;
-  oidcClientId: string;
-  oidcAudience: string;
   apiBasePath: string;
 }
 
 export const RUNTIME_CONFIG = new InjectionToken<RuntimeConfig>('RUNTIME_CONFIG');
 
-const KEYS = ['oidcAuthority', 'oidcClientId', 'oidcAudience', 'apiBasePath'] as const;
+/** The gateway runs the login (ADR 0020), so the UI needs no OIDC settings; old keys are ignored. */
+const KEYS = ['apiBasePath'] as const;
 
 /** Loads `/config.json`; called once before bootstrap. Rejects on any invalid setting. */
 export async function loadRuntimeConfig(fetchFn: typeof fetch = fetch): Promise<RuntimeConfig> {

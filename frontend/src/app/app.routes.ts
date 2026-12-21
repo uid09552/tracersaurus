@@ -18,7 +18,7 @@ export const routes: Routes = [
     title: 'Services',
   },
   { path: 'profile', component: Page, title: 'User Profile' },
-  { path: 'auth/callback', component: Page, title: 'Signing in' },
+  // Served by the gateway without a session (ADR 0020); the app does not call the API here.
   { path: 'signed-out', component: Page, title: 'Signed out' },
   { path: '', loadChildren: () => import('./pages/pages.routes').then((m) => m.routes) },
 ];

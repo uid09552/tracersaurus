@@ -16,6 +16,11 @@ All notable changes. Format: [Keep a Changelog](https://keepachangelog.com/en/1.
 * Operations: restore test, alert rules, performance test.
 * Guides in [docs/guides/](docs/guides/): user guide, pipelines, operations, configuration, authentication.
 
+### Changed (breaking)
+
+* The gateway runs the browser login ([ADR 0020](docs/decisions/0020-gateway-oidc-login.md)): a confidential OIDC client with the authorization code grant and PKCE, the code exchanged by the gateway, the session in an encrypted `HttpOnly` cookie, the access token forwarded to the backend. The UI holds no token and no longer uses `oidc-client-ts`; session writes need the header `X-Tracersaurus-CSRF: 1`.
+* Upgrade: create a session Secret (`oidc.sessionSecret.existingSecret`, Compose `OIDC_SESSION_SECRET`); turn the identity provider's public UI client into the confidential gateway client with the redirect addresses `<origin>/auth/callback` and `<origin>/signed-out` (Keycloak realm: client `tracersaurus`, `tracersaurus-ui` removed; Auth0: Regular Web Application); set `oidc.clientId` where it differs from the audience; remove `oidc.uiClientId` and the frontend's `TRACERSAURUS_OIDC_*` variables (now ignored).
+
 ### Known limitations
 
 * Security scans (ZAP, image scan) have not run; see [SECURITY.md](SECURITY.md).

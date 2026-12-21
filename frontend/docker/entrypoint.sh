@@ -1,14 +1,12 @@
 #!/bin/sh
-# Container start (T1.17): validate the environment, write /tmp/runtime/config.json
-# and the CSP connect-src origin, then run nginx in the foreground.
+# Container start (T1.17): validate the environment, write /tmp/runtime/config.json,
+# then run nginx in the foreground.
 #
-#   TRACERSAURUS_OIDC_AUTHORITY  required, https:// (http:// only for localhost)
-#   TRACERSAURUS_OIDC_CLIENT_ID  required
-#   TRACERSAURUS_OIDC_AUDIENCE   optional
 #   TRACERSAURUS_API_BASE_PATH   optional, default /api, a path on this origin
 #
+# The gateway runs the OIDC login (ADR 0020), so the UI needs no OIDC settings.
 # Values are checked against strict patterns instead of escaped: nothing that
-# could break out of JSON or the nginx configuration is accepted.
+# could break out of JSON is accepted.
 set -eu
 
 fail() {
@@ -23,28 +21,18 @@ check() {
   fi
 }
 
-authority="${TRACERSAURUS_OIDC_AUTHORITY:-}"
-client_id="${TRACERSAURUS_OIDC_CLIENT_ID:-}"
-audience="${TRACERSAURUS_OIDC_AUDIENCE:-}"
+for old in TRACERSAURUS_OIDC_AUTHORITY TRACERSAURUS_OIDC_CLIENT_ID TRACERSAURUS_OIDC_AUDIENCE; do
+  eval "set_value=\${$old:-}"
+  [ -z "$set_value" ] || echo "tracersaurus-ui: $old is ignored: the gateway runs the login (ADR 0020)" >&2
+done
+
 api_base="${TRACERSAURUS_API_BASE_PATH:-/api}"
-
-[ -n "$authority" ] || fail "TRACERSAURUS_OIDC_AUTHORITY is required"
-[ -n "$client_id" ] || fail "TRACERSAURUS_OIDC_CLIENT_ID is required"
-
 path='(/[A-Za-z0-9._~-]+)*/?'
-check TRACERSAURUS_OIDC_AUTHORITY "$authority" \
-  "^(https://[A-Za-z0-9.-]+|http://(localhost|127\.0\.0\.1))(:[0-9]{1,5})?${path}\$"
-check TRACERSAURUS_OIDC_CLIENT_ID "$client_id" '^[A-Za-z0-9._:-]{1,200}$'
-[ -z "$audience" ] || check TRACERSAURUS_OIDC_AUDIENCE "$audience" '^[A-Za-z0-9._:/-]{1,200}$'
 check TRACERSAURUS_API_BASE_PATH "$api_base" "^${path}\$"
 case "$api_base" in /*) ;; *) fail "TRACERSAURUS_API_BASE_PATH is invalid" ;; esac
 
-origin="$(printf '%s' "$authority" | sed -E 's#^(https?://[^/]+).*#\1#')"
-
 mkdir -p /tmp/runtime
-printf '{"oidcAuthority":"%s","oidcClientId":"%s","oidcAudience":"%s","apiBasePath":"%s"}' \
-  "$authority" "$client_id" "$audience" "$api_base" >/tmp/runtime/config.json
-printf 'set $oidc_origin "%s";\n' "$origin" >/tmp/runtime/oidc-origin.conf
+printf '{"apiBasePath":"%s"}' "$api_base" >/tmp/runtime/config.json
 
-echo "tracersaurus-ui: OIDC authority $authority, API base path $api_base" >&2
+echo "tracersaurus-ui: API base path $api_base" >&2
 exec nginx -g 'daemon off;'

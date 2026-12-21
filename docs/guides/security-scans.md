@@ -25,5 +25,7 @@ have advisories (not shipped in the image; the production audit was already clea
 
 ## Threat model review
 
+The ZAP baseline scans the pages that need no session (`/signed-out`, the build files) and the API: every other page is a redirect to the identity provider since the gateway runs the login ([ADR 0020](../decisions/0020-gateway-oidc-login.md)), and the kind cluster has no identity provider. Pages behind the login are not scanned.
+
 See `docs/guardrails/security.md` for the rules and `docs/designs/auth-rbac-mcp.md` for tokens and
 MCP. Tenancy is covered by the cross-tenant harness (`docs/guides/cross-tenant-harness.md`).

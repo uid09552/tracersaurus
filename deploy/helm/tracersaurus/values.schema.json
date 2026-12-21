@@ -8,8 +8,13 @@
       "properties": {
         "issuer": { "type": "string" },
         "audience": { "type": "string" },
-        "uiClientId": { "type": "string" },
+        "clientId": { "type": "string" },
+        "scope": { "type": "string", "pattern": "(^| )openid( |$)" },
         "clientSecret": {
+          "type": "object",
+          "properties": { "existingSecret": { "type": "string" }, "key": { "type": "string" } }
+        },
+        "sessionSecret": {
           "type": "object",
           "properties": { "existingSecret": { "type": "string" }, "key": { "type": "string" } }
         }

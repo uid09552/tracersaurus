@@ -84,6 +84,20 @@ spec:
                 secretKeyRef:
                   name: {{ required "oidc.clientSecret.existingSecret is required" .Values.oidc.clientSecret.existingSecret }}
                   key: {{ .Values.oidc.clientSecret.key }}
+            # The browser login (ADR 0020).
+            - name: OIDC_CLIENT_ID
+              value: {{ .Values.oidc.clientId | default .Values.oidc.audience | quote }}
+            - name: OIDC_SCOPE
+              value: {{ .Values.oidc.scope | default "openid profile" | quote }}
+            - name: OIDC_REDIRECT_URI
+              value: {{ printf "%s/auth/callback" (trimSuffix "/" .Values.ui.origin) | quote }}
+            - name: OIDC_POST_LOGOUT_REDIRECT_URI
+              value: {{ printf "%s/signed-out" (trimSuffix "/" .Values.ui.origin) | quote }}
+            - name: OIDC_SESSION_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ required "oidc.sessionSecret.existingSecret is required" .Values.oidc.sessionSecret.existingSecret }}
+                  key: {{ .Values.oidc.sessionSecret.key }}
             - name: TLS_SNI
               value: {{ required "tls.sni is required" .Values.tls.sni | quote }}
             - name: TLS_CERT

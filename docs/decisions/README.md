@@ -41,5 +41,6 @@ An ADR records one decision: context, options, the decision, and consequences. I
 | [0017](0017-https-for-identity-provider-keys.md) | HTTPS for the identity provider key set | T1.5 | Accepted |
 | [0018](0018-release-trains-and-milestones.md) | Release trains and milestones | T4.8 | Accepted |
 | [0019](0019-calendar-without-library.md) | The release calendar without a calendar library | T5.2 | Accepted |
+| [0020](0020-gateway-oidc-login.md) | OIDC login at the gateway (confidential client, session cookie, token forwarded) | — | Accepted |
 
 Thirteen topics (a) to (m) need numbers 0002 to 0014; the earlier plan's range 0002 to 0013 was one short.

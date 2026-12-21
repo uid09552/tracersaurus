@@ -50,7 +50,7 @@ The TypeScript client is generated from `../api/openapi.yaml` (`npm run generate
 
 ## Sign-in
 
-`oidcAuthority` in `/config.json` turns login on: authorization code flow with PKCE, tokens in memory only, silent renew and re-login on expiry. With an empty `oidcAuthority` the UI sends no token, which is right only against a server in dev mode; it then shows a permanent dev-mode banner. A deployment without an authority fails closed (`GET /me` answers 401 and the UI shows the error state).
+The gateway (APISIX) signs the user in ([ADR 0020](../docs/decisions/0020-gateway-oidc-login.md)): it runs the authorization code flow as a confidential client, keeps the session in an `HttpOnly` cookie and adds the access token to every `/api` request. The UI holds no token. It sends the header `X-Tracersaurus-CSRF: 1` on every API request (the gateway refuses session writes without it), reloads the page once on a 401 so the gateway starts a new sign-in (at most once a minute, then it shows the error state), and signs out by navigating to `/logout`. Against a dev-mode server (`make dev`) there is no gateway and no login; the UI shows a permanent dev-mode banner.
 
 ## Checks
 
