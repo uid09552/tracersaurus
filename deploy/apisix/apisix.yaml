@@ -94,6 +94,17 @@ plugin_configs:
 
 
 routes:
+  # Plain http only redirects to https (public port 443, plugin_attr in config.yaml),
+  # before authentication or any other route: no token or key is ever read over http.
+  - id: https-only
+    name: https-only
+    priority: 1000
+    uri: /*
+    vars: [["scheme", "==", "http"]]
+    upstream_id: frontend
+    plugins:
+      redirect: { http_to_https: true }
+      prometheus: { prefer_name: true }
 
   # ---------------------------------------------------------
   # Operational endpoints are never public
