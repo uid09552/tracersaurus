@@ -46,4 +46,4 @@ SELECT enable_tenant_rls('projects');
 
 ## Tenants
 
-The `tenants` table is the only table without a `tenant_id`. Names must match `^[a-z][a-z0-9-]{1,61}[a-z0-9]$` and are unique. The application role may read and insert; the `tenant create` command arrives with T1.13.
+The `tenants` table is the only table without a `tenant_id`. Names must match `^[A-Za-z][A-Za-z0-9_-]{1,61}[A-Za-z0-9]$` and are unique with exact case. The application role may read and insert; tenant creation uses the CLI.

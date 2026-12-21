@@ -4,6 +4,8 @@
 * Date: 2026-12-12
 * Approver: —
 * Task: T0.10, [#16](https://github.com/uid09552/tracersaurus/issues/16)
+* Name rules are updated by [ADR 0021](0021-tenant-name-characters.md); the
+  original recommendation below is retained for context.
 
 ## Context
 

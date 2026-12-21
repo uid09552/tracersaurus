@@ -201,6 +201,25 @@ async fn rig() -> Result<Rig, Box<dyn Error>> {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_organization_id_authenticates_only_with_exact_case() -> TestResult {
+    let r = rig().await?;
+    assert!(
+        run(&["tenant", "create", "org_AbC123"], &r.db.url)?
+            .status
+            .success()
+    );
+    let good = token(KEY_A, "a", &r.issuer, |c| c["tenant"] = json!("org_AbC123"));
+    let (status, body) = me(&r.server.address, Some(&good))?;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["tenant"]["name"], "org_AbC123");
+    let wrong = token(KEY_A, "a", &r.issuer, |c| c["tenant"] = json!("org_abc123"));
+    assert_eq!(me(&r.server.address, Some(&wrong))?.0, 403);
+    drop(r.server);
+    r.db.drop().await?;
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_valid_token_authenticates_and_every_invalid_one_is_refused() -> TestResult {
     let r = rig().await?;
     let (status, body) = me(

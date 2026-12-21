@@ -308,15 +308,16 @@ mod tests {
             assert_eq!(read(claims), Err(AuthError::Forbidden), "{bad}");
         }
 
-        #[test]
-        fn tenant_claim_preserves_uppercase_and_underscores() {
-            let mut claims = ok();
-            claims["tenant"] = json!("org_AbC123");
-            assert_eq!(read(claims).unwrap().tenant.as_str(), "org_AbC123");
-        }
         let mut claims = ok();
         claims.as_object_mut().unwrap().remove("tenant");
         assert_eq!(read(claims), Err(AuthError::Forbidden));
+    }
+
+    #[test]
+    fn tenant_claim_preserves_uppercase_and_underscores() {
+        let mut claims = ok();
+        claims["tenant"] = json!("org_AbC123");
+        assert_eq!(read(claims).unwrap().tenant.as_str(), "org_AbC123");
     }
 
     #[test]

@@ -109,6 +109,30 @@ async fn finds_tenants_by_name() -> TestResult {
 }
 
 #[tokio::test]
+async fn tenant_lookup_is_exact_for_new_names() -> TestResult {
+    let f = fixture().await?;
+    let mut owner = f.db.owner().await?;
+    sql_query("INSERT INTO tenants (name) VALUES ('Acme'), ('org_AbC123')")
+        .execute(&mut owner)
+        .await?;
+    let upper = f.directory.tenant_id(&TenantName::new("Acme")?).await;
+    assert!(matches!(upper, Ok(Some(ref id)) if id != &f.acme));
+    assert_eq!(
+        f.directory.tenant_id(&TenantName::new("org_abc123")?).await,
+        Ok(None)
+    );
+    assert!(
+        f.directory
+            .tenant_id(&TenantName::new("org_AbC123")?)
+            .await
+            .map_err(|error| format!("{error:?}"))?
+            .is_some()
+    );
+    drop(owner);
+    f.db.drop().await
+}
+
+#[tokio::test]
 async fn the_first_login_creates_the_user_and_later_ones_reuse_it() -> TestResult {
     let f = fixture().await?;
     let p = principal("https://idp", "alice", "Alice", Role::User)?;

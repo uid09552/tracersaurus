@@ -14,15 +14,21 @@ tracersaurus tenant list                                     # name, id, created
   script or Job. There are no prompts.
 * **Exit codes:** `0` done; `1` refused or failed (`tenant already exists`, a
   bad name, no `database_url`, database down). A refusal changes nothing.
-* **Names:** 3 to 63 characters, lowercase letters, digits and `-`, starting
-  with a letter, not ending with `-`. The token's tenant claim must equal the
-  name exactly. `demo` is for dev mode; `admin`, `system`, `default` and
-  `public` are kept back.
+* **Names:** 3 to 63 ASCII characters, using letters, digits, `-` and `_`,
+  starting with a letter and ending with a letter or digit. The token's tenant
+  claim must equal the name exactly, including case. `demo` is for dev mode;
+  ASCII-case variants of `demo`, `admin`, `system`, `default` and `public`
+  cannot be created.
 * **Display name:** optional, 1 to 200 characters, no control characters.
 * **Audit:** every attempt writes an `audit` event (`write`, resource `tenant`,
   the operator from `USER`, `LOGNAME` or `KUBERNETES_SERVICE_ACCOUNT`), and a
   success also logs `tenant.created` with name, id and operator.
 * There is no delete command.
+
+For an upgrade, apply migrations before deploying the new service. Wait until
+all service instances are upgraded before creating or using names with uppercase
+letters or underscores: old instances reject them. The tenant-name migration
+cannot be rolled back while such names exist; it does not rename or delete them.
 
 Layers: `domain::TenantName` validates; `application::tenants::Tenants` is the
 use case and audits; `infrastructure::PgTenantRepository` writes `tenants`

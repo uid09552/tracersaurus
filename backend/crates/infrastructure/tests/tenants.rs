@@ -5,7 +5,7 @@ mod common;
 
 use std::time::Duration;
 
-use diesel_async::RunQueryDsl;
+use diesel_async::{RunQueryDsl, SimpleAsyncConnection};
 use tracersaurus_application::tenants::{NewTenant, TenantRepository, TenantStoreError};
 use tracersaurus_domain::{TenantDisplayName, TenantName};
 use tracersaurus_infrastructure::{
@@ -104,16 +104,47 @@ async fn expanded_names_are_distinct_and_invalid_names_are_rejected() -> TestRes
             .await;
         assert!(result.is_err(), "{name}");
     }
-    let names: Vec<_> = repo
+    let mut names: Vec<_> = repo
         .list()
         .await
         .map_err(|error| format!("{error:?}"))?
         .into_iter()
         .map(|tenant| tenant.name.to_string())
         .collect();
+    names.sort_unstable();
     assert_eq!(names, ["Acme", "acme", "org_AbC123"]);
     db.drop().await?;
     Ok(())
+}
+
+#[tokio::test]
+async fn rollback_refuses_new_names_and_preserves_old_tenants() -> TestResult {
+    let db = TestDb::create().await?;
+    db::migrate(&db.url).await?;
+    let mut conn = db.owner().await?;
+    diesel::sql_query("INSERT INTO tenants (name) VALUES ('acme'), ('org_AbC123')")
+        .execute(&mut conn)
+        .await?;
+    let down = include_str!("../../../migrations/2026-12-29-000000_tenant_name_characters/down.sql");
+    assert!(conn.batch_execute(down).await.is_err());
+    diesel::sql_query("DELETE FROM tenants WHERE name = 'org_AbC123'")
+        .execute(&mut conn)
+        .await?;
+    conn.batch_execute(down).await?;
+    assert!(
+        diesel::sql_query("INSERT INTO tenants (name) VALUES ('org_AbC123')")
+            .execute(&mut conn)
+            .await
+            .is_err()
+    );
+    let up = include_str!("../../../migrations/2026-12-29-000000_tenant_name_characters/up.sql");
+    conn.batch_execute(up).await?;
+    let rows: Vec<Count> = diesel::sql_query("SELECT count(*) AS n FROM tenants WHERE name = 'acme'")
+        .load(&mut conn)
+        .await?;
+    assert_eq!(rows.first().map(|row| row.n), Some(1));
+    drop(conn);
+    db.drop().await
 }
 
 #[tokio::test]

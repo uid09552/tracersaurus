@@ -29,6 +29,11 @@ The gateway asks for the API's audience (`authorization_params.audience`) and fo
 
 * **User Management, Roles**: create the roles `viewer` and `user`, and assign them to users. (Other role names work if you map them in the Action.)
 * **The tenant** goes in each user's **`app_metadata`**: `{ "tenant": "acme" }`. Only administrators can edit `app_metadata`. **Never use `user_metadata`**: users can change it, and a user could move themselves to another tenant. The tenant name must exist in Tracersaurus ([tenants.md](tenants.md)): `tracersaurus tenant create acme`.
+* An Auth0 organization ID can also be used as the tenant claim if the operator
+  verifies that Auth0 issues it only for an organization the caller is
+  authorized to access. Set `TRACERSAURUS_TENANT_CLAIM=org_id` and provision
+  the exact, case-sensitive organization ID as a tenant. This does not
+  automatically provision tenants or change role requirements.
 
 ## 4. The Action
 
