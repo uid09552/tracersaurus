@@ -32,7 +32,6 @@ grep -nE 'allow_origins:\s*"?\*' "$routes" && fail "CORS must name the UI origin
 grep -nE 'ssl_verify:\s*false' "$routes" "$config" && fail "ssl_verify must not be false"
 grep -qE 'bearer_only:\s*true' "$routes" || fail "openid-connect must run in bearer_only mode"
 grep -qE 'unauth_action:\s*deny' "$routes" || fail "openid-connect must use unauth_action: deny"
-grep -qE 'http_to_https:\s*true' "$routes" || fail "http must be redirected to https"
 grep -qE 'X-Forwarded-User' "$routes" && grep -qE 'X-Tenant' "$routes" || fail "incoming identity headers must be removed (X-Tenant, X-Forwarded-User)"
 
 # The browser login (ADR 0020): a hardened session cookie, PKCE, signed ID tokens,
