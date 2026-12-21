@@ -60,6 +60,27 @@ Feature: Tenant isolation and provisioning
     Then the command exits with status 0 and prints the new tenant's ID
     And a valid token for tenant "initech" with role "viewer" gets 200 on GET /me
 
+  @REQ-TEN-004 @REQ-AUTH-003
+  Scenario: A provisioned organization ID authenticates
+    Given no tenant "org_AbC123" exists
+    When an operator creates tenant "org_AbC123"
+    Then the command succeeds
+    And a valid token with tenant "org_AbC123" and role "user" gets 200 on GET /me
+    And the response tenant name is "org_AbC123"
+
+  @REQ-TEN-001 @REQ-AUTH-003
+  Scenario: Case-sensitive names select separate tenants
+    Given tenants "Acme" and "acme" exist and each has a different project
+    When a caller with a valid token for "Acme" lists projects
+    Then only the "Acme" tenant's project is returned
+    And requesting the "acme" tenant's project by ID returns 404
+
+  @REQ-AUTH-003
+  Scenario: A differently cased unknown tenant is forbidden
+    Given tenant "org_AbC123" exists and tenant "org_abc123" does not
+    When a valid token for tenant "org_abc123" requests GET /me
+    Then the response status is 403
+
   @REQ-TEN-004
   Scenario: Creating an existing tenant fails
     When an operator runs "tracersaurus tenant create acme"
@@ -76,8 +97,15 @@ Feature: Tenant isolation and provisioning
       | name      |
       | demo      |
       | admin     |
-      | Acme      |
+      | Demo      |
+      | dEmO      |
+      | ADMIN     |
+      | System    |
+      | DEFAULT   |
+      | Public    |
       | a         |
       | -acme     |
       | acme-     |
-      | acme_co   |
+      | _acme     |
+      | acme_     |
+      | acme.1    |

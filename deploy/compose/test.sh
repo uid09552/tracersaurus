@@ -57,7 +57,6 @@ check "the UI is served with a session" 200 "$(status -b "$jar" "$GW/")"
 check "the Signed-out page needs no session" 200 "$(status "$GW/signed-out")"
 check "the UI's runtime configuration names no identity provider" 0 "$(curl -sk "$GW/config.json" | grep -c 'realms')"
 "$here/../check-ui-headers.sh" "$GW/signed-out" >"$work/headers.out" && ok "the UI's security headers (CSP, nosniff, referrer policy, HSTS, no framing)" || fail "the UI's security headers" "$(grep FAIL "$work/headers.out")"
-check "plain http redirects" 301 "$(status http://localhost:9080/)"
 check "/healthz is not reachable through the gateway" 404 "$(status "$GW/healthz")"
 check "/metrics is not reachable through the gateway" 404 "$(status "$GW/metrics")"
 

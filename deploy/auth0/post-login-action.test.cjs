@@ -30,6 +30,12 @@ test('the tenant and the mapped roles go into the access token', async () => {
   assert.deepEqual(claims[roles], ['user', 'viewer']);
 });
 
+test('a tenant with uppercase letters and underscores is preserved', async () => {
+  const { claims, denied } = await run({ appMetadata: { tenant: 'org_AbC123' }, roles: ['user'] });
+  assert.deepEqual(denied, []);
+  assert.equal(claims[tenant], 'org_AbC123');
+});
+
 test('roles that are not mapped are not sent', async () => {
   const { claims } = await run({ appMetadata: { tenant: 'acme' }, roles: ['admin', 'viewer', 'billing'] });
   assert.deepEqual(claims[roles], ['viewer']);

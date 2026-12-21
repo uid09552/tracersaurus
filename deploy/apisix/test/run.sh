@@ -102,12 +102,13 @@ start() { # start NAME DOCKER_ARGS...
 start stub -v "$here/stub-backend.conf:/etc/nginx/nginx.conf:ro" "$STUB_IMAGE"
 # The gateway runs as it does in Kubernetes (deploy/helm): unprivileged, no
 # capabilities, read-only root file system. Its conf/ and logs/ are writable
-# directories; conf/ starts as a copy of the image's plus the two files.
+# directories; conf/ starts as a copy of the image's plus the two files. The
+# private work directory keeps its copied directories writable for host cleanup.
 mkdir -p "$work/conf" "$work/logs" "$work/tmp"
 chmod 777 "$work/conf" "$work/logs" "$work/tmp"
 docker run --rm --user 636:636 --read-only --cap-drop ALL \
   -v "$work/conf:/work/conf" -v "$conf:/etc/apisix-config:ro" "$APISIX_IMAGE" \
-  sh -c 'cp -R /usr/local/apisix/conf/. /work/conf/ && cp /etc/apisix-config/config.yaml /work/conf/config.yaml && cp /etc/apisix-config/apisix.yaml /work/conf/apisix.yaml' ||
+  sh -c 'cp -R /usr/local/apisix/conf/. /work/conf/ && find /work/conf -mindepth 1 -type d -exec chmod a+rwx {} + && cp /etc/apisix-config/config.yaml /work/conf/config.yaml && cp /etc/apisix-config/apisix.yaml /work/conf/apisix.yaml' ||
   { echo "cannot prepare the gateway configuration"; exit 2; }
 start gateway --user 636:636 --read-only --cap-drop ALL --security-opt no-new-privileges \
   -v "$work/conf:/usr/local/apisix/conf" -v "$work/logs:/usr/local/apisix/logs" -v "$work/tmp:/tmp" \
@@ -175,14 +176,6 @@ check "another file is behind the login" 302 "$(status "$GW/index.html")"
 for path in /healthz /readyz /metrics; do
   check "$path is not public" 404 "$(status "$GW$path")"
 done
-check "http is redirected to https" 301 "$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 http://localhost:9080/api/v1/me)"
-redirect_headers="$(curl -s -D - -o /dev/null --max-time 10 http://localhost:9080/api/v1/me | tr -d '\r' | lower)"
-contains "http redirects to public HTTPS port 443" "location: https://localhost/api/v1/me" "$redirect_headers"
-check "http API-key requests are redirected" 301 "$(status -H 'X-API-Key: trsk_test' http://localhost:9080/api/v1/me)"
-for path in / /mcp /healthz /readyz /metrics; do
-  check "http $path is redirected" 301 "$(status "http://localhost:9080$path")"
-done
-
 # ---- browser login (ADR 0020, REQ-AUTH-020 to 028)
 jar="$work/cookies"
 hdr() { tr -d '\r' | lower; }

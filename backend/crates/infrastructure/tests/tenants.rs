@@ -87,6 +87,36 @@ struct Count {
 }
 
 #[tokio::test]
+async fn expanded_names_are_distinct_and_invalid_names_are_rejected() -> TestResult {
+    let db = TestDb::create().await?;
+    let repo = repository(&db).await?;
+    let mut owner = db.owner().await?;
+    for name in ["acme", "Acme", "org_AbC123"] {
+        diesel::sql_query("INSERT INTO tenants (name) VALUES ($1)")
+            .bind::<diesel::sql_types::Text, _>(name)
+            .execute(&mut owner)
+            .await?;
+    }
+    for name in ["_acme", "acme_", "Äcme"] {
+        let result = diesel::sql_query("INSERT INTO tenants (name) VALUES ($1)")
+            .bind::<diesel::sql_types::Text, _>(name)
+            .execute(&mut owner)
+            .await;
+        assert!(result.is_err(), "{name}");
+    }
+    let names: Vec<_> = repo
+        .list()
+        .await
+        .map_err(|error| format!("{error:?}"))?
+        .into_iter()
+        .map(|tenant| tenant.name.to_string())
+        .collect();
+    assert_eq!(names, ["Acme", "acme", "org_AbC123"]);
+    db.drop().await?;
+    Ok(())
+}
+
+#[tokio::test]
 async fn an_unreachable_database_is_unavailable() -> TestResult {
     let pool = db::pool(&DbSettings {
         url: "postgres://nobody:x@127.0.0.1:1/none".to_owned(),

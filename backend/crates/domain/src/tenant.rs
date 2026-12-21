@@ -242,6 +242,33 @@ mod tests {
     }
 
     #[test]
+    fn tenant_names_allow_uppercase_and_underscores_without_normalization() {
+        for name in ["org_AbC123", "Acme", "ac_me", "ORG_123"] {
+            assert_eq!(
+                TenantName::new(name).map(|name| name.to_string()),
+                Ok(name.to_owned())
+            );
+            assert_eq!(
+                TenantName::from_stored(name).map(|name| name.to_string()),
+                Ok(name.to_owned())
+            );
+        }
+        for name in ["_acme", "acme_", "Acme!", "Äcme"] {
+            assert_eq!(TenantName::new(name), Err(TenantNameError::Shape));
+        }
+    }
+
+    #[test]
+    fn reserved_tenant_names_are_case_insensitive() {
+        for name in ["Demo", "dEmO"] {
+            assert_eq!(TenantName::new(name), Err(TenantNameError::DevModeOnly));
+        }
+        for name in ["ADMIN", "System", "DEFAULT", "Public"] {
+            assert_eq!(TenantName::new(name), Err(TenantNameError::Reserved));
+        }
+    }
+
+    #[test]
     fn the_error_messages_name_the_rule() {
         assert!(TenantNameError::Shape.to_string().contains("3 to 63"));
         assert!(
