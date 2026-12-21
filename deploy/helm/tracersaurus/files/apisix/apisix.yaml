@@ -77,6 +77,13 @@ plugin_configs:
             Cache-Control: "no-store"
 
 routes:
+  # Match HTTP before authentication or any other route.
+  - id: frontend
+    name: frontend
+    priority: 1000
+    uri: /*
+    vars: [["scheme", "==", "http"]]
+    upstream_id: frontend
 
   # ---- backend: requests with an API key pass through; the backend validates it
   - id: api-key
