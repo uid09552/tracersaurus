@@ -5,26 +5,21 @@
 # validation, and the backend ignores every identity header (ADR 0013).
 #
 # Settings come from environment variables (no secrets in this file):
-#   BACKEND_ADDR      host:port of the backend         (e.g. tracersaurus-api:8080)
-#   FRONTEND_ADDR     host:port of the frontend        (e.g. tracersaurus-ui:8080)
-#   UI_ORIGIN         browser origin of the UI         (e.g. https://tracersaurus.example.org)
-#   OIDC_ISSUER       issuer URL, same as the backend's oidc_issuer (exactly as in the
-#                     tokens, so for Auth0 with its trailing slash)
-#   OIDC_DISCOVERY_URL  the issuer's discovery document: the issuer without a
-#                     trailing slash, then /.well-known/openid-configuration
-#   OIDC_AUDIENCE     audience, same as the backend's oidc_audience; also the
-#                     client id of the gateway's pre-check
-#   OIDC_CLIENT_SECRET  secret of the gateway's confidential client: the pre-check and
-#                     the code exchange of the browser login (a Kubernetes Secret)
-#   OIDC_CLIENT_ID    the gateway's confidential client for the browser login (ADR 0020);
-#                     Compose and Helm default it to OIDC_AUDIENCE
-#   OIDC_SCOPE        scopes of the browser login ("openid profile"; Auth0 adds offline_access)
-#   OIDC_REDIRECT_URI               https://<host>/auth/callback
-#   OIDC_POST_LOGOUT_REDIRECT_URI   https://<host>/signed-out
-#   OIDC_SESSION_SECRET  encrypts the session cookie; at least 32 characters, the same on
-#                     every replica (a Kubernetes Secret)
-#   TLS_CERT, TLS_KEY   PEM contents of the server certificate and key
-#   TLS_SNI           host name of the certificate
+# BACKEND_ADDR host:port of the backend (e.g. tracersaurus-api:8080)
+# FRONTEND_ADDR host:port of the frontend (e.g. tracersaurus-ui:8080)
+# UI_ORIGIN browser origin of the UI
+# OIDC_ISSUER issuer URL, same as the backend's oidc_issuer
+# OIDC_DISCOVERY_URL issuer discovery document
+# OIDC_AUDIENCE audience, same as the backend's oidc_audience
+# OIDC_CLIENT_SECRET secret of the gateway's confidential client (pre-check and code exchange)
+# OIDC_CLIENT_ID the gateway's confidential client for the browser login (ADR 0020)
+# OIDC_SCOPE scopes of the browser login
+# OIDC_REDIRECT_URI https://<host>/auth/callback
+# OIDC_POST_LOGOUT_REDIRECT_URI https://<host>/signed-out
+# OIDC_SESSION_SECRET encrypts the session cookie, the same on every replica
+# TLS_CERT, TLS_KEY PEM contents of the server certificate and key
+# TLS_SNI host name of the certificate
+
 upstreams:
   - id: backend
     type: roundrobin
@@ -33,6 +28,7 @@ upstreams:
       "${{BACKEND_ADDR}}": 1
     timeout: { connect: 3, send: 30, read: 30 }
     retries: 0
+
   - id: frontend
     type: roundrobin
     scheme: http
@@ -41,13 +37,20 @@ upstreams:
     timeout: { connect: 3, send: 30, read: 30 }
     retries: 0
 
+
 plugin_configs:
   # Applied to every route that reaches the backend.
   - id: backend-common
     plugins:
       prometheus: { prefer_name: true }
-      request-id: { header_name: X-Request-Id, include_in_response: true }
-      client-control: { max_body_size: 1048576 }   # same as the backend's max_body_bytes
+
+      request-id:
+        header_name: X-Request-Id
+        include_in_response: true
+
+      client-control:
+        max_body_size: 1048576
+
       cors:
         allow_origins: "${{UI_ORIGIN}}"
         allow_methods: "GET,POST,PUT,PATCH,DELETE,OPTIONS"
@@ -55,8 +58,9 @@ plugin_configs:
         expose_headers: "X-Request-Id,Retry-After"
         max_age: 600
         allow_credential: false
-      # Identity is established from the token or key and nothing else: any
-      # identity header the client sends is removed before the backend sees it.
+
+      # Remove client-supplied identity headers.
+      # The backend establishes identity from the token or API key.
       proxy-rewrite:
         headers:
           remove:
@@ -78,6 +82,7 @@ plugin_configs:
             # The browser session stays at the gateway (ADR 0020); proxy-rewrite runs
             # after openid-connect, which has read it by then.
             - Cookie
+
       response-rewrite:
         headers:
           set:
@@ -87,20 +92,41 @@ plugin_configs:
             Content-Security-Policy: "default-src 'none'; frame-ancestors 'none'"
             Cache-Control: "no-store"
 
+
 routes:
-  # Match HTTP before authentication or any other route.
-  - id: frontend
-    name: frontend
-    priority: 1000
-    uri: /*
-    vars: [["scheme", "==", "http"]]
-    upstream_id: frontend
-  # ---- backend: requests with an API key pass through; the backend validates it
+
+  # ---------------------------------------------------------
+  # Operational endpoints are never public
+  # ---------------------------------------------------------
+  - id: not-public
+    name: operational-endpoints
+    priority: 30
+    uris:
+      - /healthz
+      - /readyz
+      - /metrics
+    upstream_id: backend
+    plugins:
+      prometheus:
+        prefer_name: true
+      response-rewrite:
+        status_code: 404
+        body: ""
+
+
+  # ---------------------------------------------------------
+  # Backend: API key authentication
+  # The backend validates the API key.
+  # ---------------------------------------------------------
   - id: api-key
     name: api-with-key
     priority: 20
-    uris: ["/api/*", "/mcp", "/mcp/*"]
-    vars: [["scheme", "==", "https"], ["http_x_api_key", "~~", ".+"]]
+    uris:
+      - /api/*
+      - /mcp
+      - /mcp/*
+    vars:
+      - ["http_x_api_key", "~~", ".+"]
     upstream_id: backend
     plugin_config_id: backend-common
     plugins:
@@ -111,13 +137,21 @@ routes:
         key: http_x_api_key
         rejected_code: 429
 
-  # ---- backend: everything else needs a valid bearer token (pre-check)
+
+  # ---------------------------------------------------------
+  # Backend: bearer token authentication
+  # APISIX performs an early validation.
+  # The backend remains authoritative.
+  # ---------------------------------------------------------
   - id: api-token
     name: api-with-token
     priority: 15
-    uris: ["/api/*", "/mcp", "/mcp/*"]
+    uris:
+      - /api/*
+      - /mcp
+      - /mcp/*
     # A request with its own token is never a session (REQ-AUTH-026); /mcp has no session at all.
-    vars: ["AND", ["scheme", "==", "https"], ["OR", ["http_authorization", "~~", ".+"], ["uri", "~~", "^/mcp(/|$)"]]]
+    vars: ["OR", ["http_authorization", "~~", ".+"], ["uri", "~~", "^/mcp(/|$)"]]
     upstream_id: backend
     plugin_config_id: backend-common
     plugins:
@@ -127,6 +161,7 @@ routes:
         key_type: var
         key: remote_addr
         rejected_code: 429
+
       openid-connect:
         bearer_only: true
         use_jwks: true
@@ -136,14 +171,17 @@ routes:
         ssl_verify: true
         timeout: 3
         unauth_action: deny
+
         claim_validator:
           issuer:
-            valid_issuers: ["${{OIDC_ISSUER}}"]
+            valid_issuers:
+              - "${{OIDC_ISSUER}}"
           audience:
             claim: aud
             required: true
             match_with_client_id: true
-        # The plugin must not add identity headers of its own.
+
+        # Do not forward identity headers from APISIX.
         set_userinfo_header: false
         set_access_token_header: false
         set_id_token_header: false
@@ -157,7 +195,7 @@ routes:
     priority: 13
     uris: ["/api/*"]
     methods: [GET, HEAD, OPTIONS]
-    vars: ["AND", ["scheme", "==", "https"], ["http_authorization", "!", "~~", ".+"], ["http_x_api_key", "!", "~~", ".+"]]
+    vars: ["AND", ["http_authorization", "!", "~~", ".+"], ["http_x_api_key", "!", "~~", ".+"]]
     upstream_id: backend
     plugin_config_id: backend-common
     plugins:
@@ -210,7 +248,7 @@ routes:
     priority: 12
     uris: ["/api/*"]
     methods: [POST, PUT, PATCH, DELETE]
-    vars: ["AND", ["scheme", "==", "https"], ["http_authorization", "!", "~~", ".+"], ["http_x_api_key", "!", "~~", ".+"], ["http_x_tracersaurus_csrf", "==", "1"], ["OR", ["http_origin", "==", "${{UI_ORIGIN}}"], ["http_origin", "!", "~~", ".+"]]]
+    vars: ["AND", ["http_authorization", "!", "~~", ".+"], ["http_x_api_key", "!", "~~", ".+"], ["http_x_tracersaurus_csrf", "==", "1"], ["OR", ["http_origin", "==", "${{UI_ORIGIN}}"], ["http_origin", "!", "~~", ".+"]]]
     upstream_id: backend
     plugin_config_id: backend-common
     plugins:
@@ -262,7 +300,7 @@ routes:
     name: api-csrf-denied
     priority: 11
     uris: ["/api/*"]
-    vars: ["AND", ["scheme", "==", "https"], ["http_authorization", "!", "~~", ".+"], ["http_x_api_key", "!", "~~", ".+"]]
+    vars: ["AND", ["http_authorization", "!", "~~", ".+"], ["http_x_api_key", "!", "~~", ".+"]]
     upstream_id: backend
     plugin_config_id: backend-common
     plugins:
@@ -286,7 +324,7 @@ routes:
     name: ui-public
     priority: 25
     uri: /*
-    vars: ["AND", ["scheme", "==", "https"], ["uri", "~~", "^/(signed-out|config\\.json|favicon\\.ico|licenses/[A-Za-z0-9_-]+\\.txt|[A-Za-z0-9_-]+\\.(js|css)|media/[A-Za-z0-9_-]+\\.(woff2|woff|ttf|svg))$"]]
+    vars: ["AND", ["uri", "~~", "^/(signed-out|config\\.json|favicon\\.ico|licenses/[A-Za-z0-9_-]+\\.txt|[A-Za-z0-9_-]+\\.(js|css)|media/[A-Za-z0-9_-]+\\.(woff2|woff|ttf|svg))$"]]
     upstream_id: frontend
     plugins:
       prometheus: { prefer_name: true }
@@ -297,35 +335,31 @@ routes:
         key_type: var
         key: remote_addr
         rejected_code: 429
-  # ---- operational endpoints are never public
-  - id: not-public
-    name: operational-endpoints
-    priority: 30
-    uris: ["/healthz", "/readyz", "/metrics"]
-    vars: [["scheme", "==", "https"]]
-    plugins:
-      prometheus: { prefer_name: true }
-      response-rewrite:
-        status_code: 404
-        body: ""
-    upstream_id: backend
 
-  # ---- the UI
+  # ---------------------------------------------------------
+  # Frontend: catch-all route
+  # Handles HTTP and HTTPS, including / and /auth/callback.
+  # ---------------------------------------------------------
   - id: frontend
     name: frontend
     priority: 0
     uri: /*
-    vars: [["scheme", "==", "https"]]
     upstream_id: frontend
     plugins:
-      prometheus: { prefer_name: true }
-      request-id: { header_name: X-Request-Id, include_in_response: true }
+      prometheus:
+        prefer_name: true
+
+      request-id:
+        header_name: X-Request-Id
+        include_in_response: true
+
       limit-req:
         rate: 50
         burst: 100
         key_type: var
         key: remote_addr
         rejected_code: 429
+
       # The browser login (ADR 0020): without a session, a page is answered with
       # a redirect to the identity provider. The plugin owns /auth/callback (the
       # code exchange) and /logout. Nothing is forwarded to the UI.
@@ -362,12 +396,19 @@ routes:
           idling_timeout: 1800
           rolling_timeout: 3600
           absolute_timeout: 28800
-      # The UI's own security headers come from its nginx; the gateway adds
-      # nothing that could conflict with them.
 
+      # The UI's own security headers come from its nginx.
+      # The gateway adds nothing that could conflict with them.
+
+
+# ---------------------------------------------------------
+# TLS certificate for direct HTTPS connections to APISIX
+# ---------------------------------------------------------
 ssls:
   - id: server
-    snis: ["${{TLS_SNI}}"]
+    snis:
+      - "${{TLS_SNI}}"
     cert: "$ENV://TLS_CERT"
     key: "$ENV://TLS_KEY"
+
 #END
