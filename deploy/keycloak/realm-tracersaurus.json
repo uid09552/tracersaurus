@@ -24,6 +24,15 @@
   },
   "clientScopes": [
     {
+      "name": "profile",
+      "description": "Lets the gateway ask for the standard profile scope; the claims the API reads come from the tracersaurus scope",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "false"
+      }
+    },
+    {
       "name": "tracersaurus",
       "description": "Claims the Tracersaurus API reads: subject, name, audience, tenant and roles",
       "protocol": "openid-connect",
@@ -130,7 +139,9 @@
       "defaultClientScopes": [
         "tracersaurus"
       ],
-      "optionalClientScopes": [],
+      "optionalClientScopes": [
+        "profile"
+      ],
       "implicitFlowEnabled": false,
       "redirectUris": [
         "https://tracersaurus.example.org/auth/callback",

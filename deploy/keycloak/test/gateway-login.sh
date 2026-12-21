@@ -12,7 +12,12 @@ gateway_login() {
   [ -n "$auth" ] || { echo "gateway_login: no redirect to the identity provider" >&2; return 1; }
   page="$(curl -s -c "$jar" -b "$jar" --max-time 20 "$auth")"
   action="$(sed -n 's/.*action="\([^"]*\)".*/\1/p' <<<"$page" | head -1 | sed 's/&amp;/\&/g')"
-  [ -n "$action" ] || { echo "gateway_login: no login form at $auth" >&2; return 1; }
+  if [ -z "$action" ]; then
+    # Keycloak answers a bad request (unknown scope, redirect URI) with an error page: say which.
+    echo "gateway_login: no login form at $auth" >&2
+    echo "gateway_login: the page says: $(sed 's/<[^>]*>/ /g' <<<"$page" | tr -s ' \n\t' ' ' | cut -c1-300)" >&2
+    return 1
+  fi
   back="$(curl -s -c "$jar" -b "$jar" -o /dev/null -w '%{redirect_url}' --max-time 20 \
     --data-urlencode "username=$user" --data-urlencode "password=$password" "$action")"
   case "$back" in
