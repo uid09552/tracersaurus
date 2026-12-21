@@ -77,16 +77,6 @@ plugin_configs:
             Cache-Control: "no-store"
 
 routes:
-  # Match HTTP before authentication or any other route.
-  - id: https-only
-    name: https-only
-    priority: 1000
-    uri: /*
-    vars: [["scheme", "==", "http"]]
-    upstream_id: frontend
-    plugins:
-      redirect: { http_to_https: true }
-      prometheus: { prefer_name: true }
 
   # ---- backend: requests with an API key pass through; the backend validates it
   - id: api-key
