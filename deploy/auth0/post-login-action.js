@@ -21,8 +21,8 @@ const ROLE_MAP = {
   // 'Tracersaurus Editor': 'user',
 };
 
-/** Tenant names are lower case letters, digits and hyphens (docs/guides/tenants.md). */
-const TENANT = /^[a-z][a-z0-9-]{0,62}[a-z0-9]$/;
+/** Tenant names are ASCII letters, digits, hyphens and underscores (docs/guides/tenants.md). */
+const TENANT = /^[A-Za-z][A-Za-z0-9_-]{1,61}[A-Za-z0-9]$/;
 
 exports.onExecutePostLogin = async (event, api) => {
   // The tenant lives in app_metadata, which only administrators can change.

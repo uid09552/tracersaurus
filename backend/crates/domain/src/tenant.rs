@@ -52,17 +52,16 @@ impl fmt::Display for TenantId {
 /// The name of a tenant: what the token's tenant claim carries, compared exactly
 /// ([ADR 0015](../../../docs/decisions/0015-tenant-provisioning.md)).
 ///
-/// 3 to 63 characters: lowercase ASCII letters, digits and `-`, starting with a
-/// letter and not ending with `-`. The same shape as a DNS label, so it is safe
-/// in logs, URLs and metric labels. Some names are reserved.
+/// 3 to 63 ASCII characters: letters, digits, `-` and `_`, starting with a
+/// letter and ending with a letter or digit. Some names are reserved.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct TenantName(String);
 
 /// Why a text cannot be the name of a new tenant.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TenantNameError {
-    /// Not 3 to 63 lowercase letters, digits or `-`, starting with a letter and
-    /// not ending with `-`.
+    /// Not 3 to 63 ASCII letters, digits, `-` or `_`, starting with a letter
+    /// and ending with a letter or digit.
     Shape,
     /// `demo` belongs to dev mode.
     DevModeOnly,
@@ -74,8 +73,8 @@ impl fmt::Display for TenantNameError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Self::Shape => {
-                "a tenant name has 3 to 63 characters: lowercase letters, digits and '-', \
-                 starting with a letter and not ending with '-'"
+                "a tenant name has 3 to 63 ASCII characters: letters, digits, '-' and '_', \
+                 starting with a letter and ending with a letter or digit"
             }
             Self::DevModeOnly => "the tenant name 'demo' is reserved for dev mode",
             Self::Reserved => "this tenant name is reserved (admin, system, default, public)",
@@ -96,11 +95,11 @@ fn has_tenant_name_shape(text: &str) -> bool {
         return false;
     };
     (3..=63).contains(&bytes.len())
-        && first.is_ascii_lowercase()
-        && (last.is_ascii_lowercase() || last.is_ascii_digit())
+        && first.is_ascii_alphabetic()
+        && last.is_ascii_alphanumeric()
         && bytes
             .iter()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'-')
+            .all(|b| b.is_ascii_alphanumeric() || *b == b'-' || *b == b'_')
 }
 
 impl TenantName {
@@ -109,10 +108,10 @@ impl TenantName {
         if !has_tenant_name_shape(text) {
             return Err(TenantNameError::Shape);
         }
-        if text == DEV_TENANT_NAME {
+        if text.eq_ignore_ascii_case(DEV_TENANT_NAME) {
             return Err(TenantNameError::DevModeOnly);
         }
-        if RESERVED.contains(&text) {
+        if RESERVED.iter().any(|name| text.eq_ignore_ascii_case(name)) {
             return Err(TenantNameError::Reserved);
         }
         Ok(Self(text.to_owned()))
@@ -201,7 +200,7 @@ mod tests {
     }
 
     #[test]
-    fn tenant_names_follow_the_dns_label_shape() {
+    fn tenant_names_follow_the_required_shape() {
         for good in [
             "acme",
             "acme-corp",
@@ -218,11 +217,10 @@ mod tests {
         for bad in [
             "",
             "ab",
-            "Acme",
             "1acme",
             "-acme",
             "acme-",
-            "ac_me",
+            "ac_me_",
             "ac me",
             "acmé",
             "acme.corp",

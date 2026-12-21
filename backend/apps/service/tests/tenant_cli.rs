@@ -127,7 +127,7 @@ async fn reserved_and_malformed_names_are_refused_before_the_database() -> TestR
     for (name, message) in [
         ("demo", "dev mode"),
         ("admin", "reserved"),
-        ("Acme", "3 to 63"),
+        ("_acme", "3 to 63"),
         ("a", "3 to 63"),
     ] {
         let out = run(&["tenant", "create", name], None)?;

@@ -300,7 +300,6 @@ mod tests {
             json!({"name": "acme"}),
             json!(""),
             json!(null),
-            json!("Acme"),
             json!("a"),
             json!("acme corp"),
         ] {
