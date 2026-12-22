@@ -397,8 +397,17 @@ routes:
           rolling_timeout: 3600
           absolute_timeout: 28800
 
-      # The UI's own security headers come from its nginx.
-      # The gateway adds nothing that could conflict with them.
+      # The UI's own security headers come from its nginx, so the gateway adds nothing
+      # to its answers. A gateway error (an identity provider that does not answer)
+      # is not the UI's: that page gets the strict headers.
+      response-rewrite:
+        vars: [["status", ">=", 500]]
+        headers:
+          set:
+            Strict-Transport-Security: "max-age=31536000; includeSubDomains"
+            X-Content-Type-Options: nosniff
+            Content-Security-Policy: "default-src 'none'; frame-ancestors 'none'"
+            Cache-Control: "no-store"
 
 
 # ---------------------------------------------------------
