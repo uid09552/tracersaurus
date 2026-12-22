@@ -13,5 +13,6 @@
 | REQ-MCP-003 | A `viewer` sees only read tools in the tool list; calling a write tool as `viewer` returns an error and changes nothing. A `user` sees read and write tools. |
 | REQ-MCP-004 | Tools follow tenant isolation: an ID from another tenant is not found. |
 | REQ-MCP-005 | Free text written by people or pipelines (release notes, tags, descriptions, SBOM fields) is returned in named data fields, capped in size; an oversize result is cut with a `truncated` flag. |
-| REQ-MCP-006 | There are no tools for API key management. The only delete tools are removing a manual dependency and deleting a train milestone. |
+| REQ-MCP-006 | There are no tools for API key management. The only delete tools are removing a manual dependency, deleting a train milestone and removing a service version from a train. |
 | REQ-MCP-007 | A `user` can delete a milestone using `delete_milestone`, with the same result and tenant isolation as REST. The tool is marked destructive and is not visible or callable by a `viewer`. |
+| REQ-MCP-008 | A `user` can remove a service version from a train using `remove_train_member`, with the same result and tenant isolation as REST. The tool is marked destructive and is not visible or callable by a `viewer`. |

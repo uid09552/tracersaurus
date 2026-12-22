@@ -1651,6 +1651,35 @@ async fn mcp_tools_never_reach_another_tenants_data() -> TestResult {
     )
     .await?;
     assert_eq!(milestones["items"][0]["name"], "Secret-Train");
+    let version_id = id_of(&version)?;
+    let (added, _, _) = send(
+        &app,
+        "acme",
+        "PUT",
+        &format!("/trains/{train_id}/members/{version_id}"),
+        None,
+        None,
+    )
+    .await?;
+    assert_eq!(added, StatusCode::CREATED);
+    let removed = mcp_call(
+        &app,
+        "other",
+        "remove_train_member",
+        json!({"trainId": train_id, "serviceVersionId": version_id}),
+    )
+    .await?;
+    assert_eq!(removed["result"]["structuredContent"]["status"], 404);
+    let (_, _, members) = send(
+        &app,
+        "acme",
+        "GET",
+        &format!("/trains/{train_id}/members"),
+        None,
+        None,
+    )
+    .await?;
+    assert_eq!(members["items"].as_array().map(Vec::len), Some(1));
     let ids = json!({
         "projectId": project,
         "stageId": id_of(&stage)?,
