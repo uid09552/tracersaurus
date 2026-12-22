@@ -356,7 +356,7 @@ impl SprintRepository for SprintStore {
             let state = self
                 .schedules
                 .lock()
-                .unwrap()
+                .unwrap_or_else(|e| e.into_inner())
                 .get(&(tenant.as_str().to_owned(), project.to_owned()))
                 .cloned();
             Ok(Some(state.unwrap_or(SprintState {
@@ -391,10 +391,13 @@ impl SprintRepository for SprintStore {
                 schedule: Some(schedule),
                 revision: Some(expected.unwrap_or(0) + 1),
             };
-            self.schedules.lock().unwrap().insert(
-                (tenant.as_str().to_owned(), project.to_owned()),
-                state.clone(),
-            );
+            self.schedules
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .insert(
+                    (tenant.as_str().to_owned(), project.to_owned()),
+                    state.clone(),
+                );
             Ok(state)
         })
     }

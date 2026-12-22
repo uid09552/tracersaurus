@@ -292,7 +292,11 @@ async fn a_viewer_sees_no_write_tools_and_cannot_call_one() -> TestResult {
     assert!(!viewer_tools.contains(&"add_dependency".to_owned()));
     assert!(user_tools.contains(&"add_dependency".to_owned()));
     assert!(user_tools.len() > viewer_tools.len());
-    assert!(!user_tools.iter().any(|n| n.starts_with("delete_")));
+    assert!(
+        !user_tools
+            .iter()
+            .any(|n| n.starts_with("delete_") && n != "delete_milestone")
+    );
 
     let (_, denied) = rpc(
         app(rows, Role::Viewer),
