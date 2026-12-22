@@ -73,8 +73,9 @@ Feature: Project sprint schedules
   @REQ-SPR-006 @ui
   Scenario: Each item's project determines its labels
     Given two projects have different sprint numbers on the same date
-    When their trains appear in the calendar strip and their entries appear in the release-schedule table
-    Then each displayed date uses its own project's sprint label
+    When their trains appear in the calendar and their entries appear in the release-schedule table
+    Then the calendar shows a sprint band for each project above the week
+    And each date in the table uses its own project's sprint label
     And a date without a configured sprint has no label
 
   @REQ-SPR-006 @REQ-SPR-008 @ui

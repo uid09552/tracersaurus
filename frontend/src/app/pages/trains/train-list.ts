@@ -193,6 +193,17 @@ export class TrainList implements OnInit {
   async ngOnInit(): Promise<void> {
     this.projectId = this.route.snapshot.paramMap.get('projectId') ?? '';
     await this.load();
+    // `?new=1` (the global search) opens the form. The parameter is removed
+    // again, so the same command opens it once more.
+    this.route.queryParamMap.subscribe((params) => {
+      if (!params.get('new')) return;
+      if (this.session.canWrite()) this.openCreate();
+      void this.router.navigate([], {
+        queryParams: { new: null },
+        queryParamsHandling: 'merge',
+        replaceUrl: true,
+      });
+    });
   }
 
   protected async toggleArchived(on: boolean): Promise<void> {

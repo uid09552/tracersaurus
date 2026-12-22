@@ -27,3 +27,59 @@ Feature: App navigation
     Then focus moves to its first child, "Projects"
     When I press Escape
     Then the category closes and focus returns to "Workspace"
+
+  @REQ-NAV-002 @ui
+  Scenario: Jump to a menu entry with the keyboard
+    Given the app shell is open
+    When I press Ctrl+K, type "calen" and press Enter
+    Then the browser navigates to "/calendar"
+    And the search is closed
+
+  @REQ-NAV-002 @ui
+  Scenario: Find services, versions and release trains from any page
+    Given project "Payments" has the service "payments-api" with version "2.10.0", the archived service "payments-old" and the release train "RT-2027-01"
+    When I type "payments" into the global search
+    Then the service "payments-api" and the version "payments-api 2.10.0" are offered with their project
+    And "payments-old" is not offered
+    When I select "payments-api 2.10.0"
+    Then the page of that version opens
+    When I type "rt-2027" into the global search and press Enter
+    Then the page of the release train "RT-2027-01" opens
+
+  @REQ-NAV-002 @ui
+  Scenario: The tabs show one kind of result
+    Given the global search shows results for "payments"
+    When I select the tab "Versions"
+    Then only versions are shown
+    And each tab says how many results it has
+
+  @REQ-NAV-002 @ui
+  Scenario: Jump from one service to another
+    Given the page of the service "payments-api" is open
+    When I choose the service "ledger" in the global search
+    Then the page shows "ledger"
+
+  @REQ-NAV-002 @ui
+  Scenario: Run a command
+    Given I have the role "user"
+    When I type "New service" into the global search and press Enter
+    Then the form for a new service opens
+
+  @REQ-NAV-002 @ui
+  Scenario: A viewer gets no create commands
+    Given I have the role "viewer"
+    When I open the commands of the global search
+    Then no command creates anything
+
+  @REQ-NAV-002 @ui
+  Scenario: The menu works when the data cannot be read
+    Given the services cannot be read
+    When I open the global search
+    Then the menu entries and commands are offered
+    And I can try again to read the data
+
+  @REQ-NAV-002 @ui
+  Scenario: The shortcut leaves an open dialog alone
+    Given a dialog is open
+    When I press Ctrl+K
+    Then the global search does not get the focus

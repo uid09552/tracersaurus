@@ -16,6 +16,19 @@ const byId = (page: Page, id: string) => page.locator(`[data-testid="${id}"]`);
 const cell = (page: Page, date: string) =>
   page.locator(`[data-testid="calendar-cell"][data-date="${date}"]`);
 
+/** Two-week sprints from 4 January on; the numbers go on after the shown months. */
+async function mockSprints(page: Page) {
+  await page.route(/\/api\/v1\/projects\/[^/]+\/sprint-schedule$/, (route) =>
+    route.fulfill({
+      headers: { ETag: '"1"' },
+      json: {
+        endExclusive: '2027-06-01',
+        segments: [{ startDate: '2027-01-04', startNumber: 21, cycleWeeks: 2 }],
+      },
+    }),
+  );
+}
+
 async function open(
   page: Page,
   path: string,
@@ -26,6 +39,7 @@ async function open(
 ): Promise<Schedule> {
   await page.clock.setFixedTime(new Date('2027-01-20T10:00:00Z'));
   await mockBackend(page, { roles: ['viewer'] });
+  await mockSprints(page);
   const schedule = await mockSchedule(page, entries, { fail, milestones, timelineFails });
   await page.goto(path);
   return schedule;
@@ -98,34 +112,120 @@ test.describe('release calendar (REQ-SCH-005)', () => {
     await expect(byId(page, 'calendar-entry')).toHaveCount(0);
   });
 
-  test('all pages of the range are read, a cell shows three and counts the rest', async ({
+  test('all pages of the range are read; a day counts what does not fit, its dialog shows all', async ({
     page,
   }) => {
     const many: MockEntry[] = Array.from({ length: 5 }, (_, i) => ({
       ...ENTRIES[3],
+      serviceId: `00000000-0000-4000-8000-00000000e00${i}`,
       serviceVersionId: `00000000-0000-4000-8000-00000000f00${i}`,
       serviceName: `svc${i}`,
       plannedDate: '2027-01-12',
     }));
     const schedule = await open(page, '/calendar?date=2027-01-16', many);
     await expect.poll(() => schedule.requests.length).toBe(2);
-    await expect(cell(page, '2027-01-12').locator('[data-testid="calendar-entry"]')).toHaveCount(3);
-    await byId(page, 'cell-more').click();
-    await expect(page).toHaveURL(/view=week/);
-    await expect(page).toHaveURL(/date=2027-01-12/);
-    await expect(cell(page, '2027-01-12').locator('[data-testid="calendar-entry"]')).toHaveCount(5);
+    const day = cell(page, '2027-01-12');
+    await expect(day.locator('[data-testid="cell-more"]')).toBeVisible();
+    // The sprints arrive later and take room: compare until both numbers belong together.
+    await expect
+      .poll(async () => {
+        const fit = await day.locator('[data-testid="calendar-entry"]').count();
+        const more = await day.locator('[data-testid="cell-more"]').innerText();
+        return fit > 0 ? fit + Number.parseInt(more.replace('+', ''), 10) : 0;
+      })
+      .toBe(5);
+    await day.getByRole('button').click();
+    await expect(byId(page, 'day-version')).toHaveCount(5);
+  });
+
+  for (const [width, height] of [
+    [1280, 720],
+    [1440, 900],
+    [1920, 1080],
+  ]) {
+    test(`the month fits on one page without scrolling (${width} x ${height})`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height });
+      // Six weeks: the longest month.
+      await open(page, '/calendar?date=2027-05-16', ENTRIES, false, MILESTONES);
+      await expect(byId(page, 'calendar-week')).toHaveCount(6);
+      await expect(byId(page, 'calendar-sprint').first()).toBeVisible();
+      const size = () =>
+        page.evaluate(() => {
+          const root = document.documentElement;
+          const grid = document.querySelector('[data-testid="calendar-grid"]')!;
+          return {
+            x: root.scrollWidth - root.clientWidth,
+            y: root.scrollHeight - root.clientHeight,
+            below: root.clientHeight - grid.getBoundingClientRect().bottom,
+          };
+        });
+      await expect.poll(async () => (await size()).y).toBeLessThanOrEqual(0);
+      const { x, below } = await size();
+      expect(x).toBeLessThanOrEqual(0);
+      // The height is used: no large gap below.
+      expect(below).toBeGreaterThanOrEqual(0);
+      expect(below).toBeLessThan(60);
+    });
+  }
+
+  test('each week names its number and its sprints, a sprint keeps its color (REQ-SPR-006)', async ({
+    page,
+  }) => {
+    await open(page, '/calendar?date=2027-01-16', ENTRIES, false, MILESTONES);
+    const week = (n: number) => page.locator(`[data-testid="calendar-week"][data-week="${n}"]`);
+    await expect(week(53)).toBeVisible();
+    const sprint = (n: number) => week(n).locator('[data-testid="calendar-sprint"]');
+    await expect(sprint(53)).toHaveCount(0);
+    await expect(sprint(1)).toContainText('Sprint 21');
+    await expect(sprint(2)).toContainText('Sprint 21');
+    await expect(sprint(3)).toContainText('Sprint 22');
+    const color = (n: number) => sprint(n).evaluate((el) => getComputedStyle(el).backgroundColor);
+    expect(await color(1)).toBe(await color(2));
+    expect(await color(1)).not.toBe(await color(3));
+  });
+
+  test('a day opens its services as a tree, a version leads to its page (REQ-SCH-012)', async ({
+    page,
+  }) => {
+    await open(page, '/calendar?date=2027-01-16', ENTRIES, false, MILESTONES);
+    // A day without anything has nothing to open.
+    await expect(cell(page, '2027-01-05').getByRole('button')).toHaveCount(0);
+    await cell(page, '2027-01-15').getByRole('button').click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toContainText('Friday, 15 January 2027');
+    await expect(dialog.getByRole('button')).toHaveCount(1);
+    await expect(byId(page, 'day-sprints')).toContainText('Sprint 21');
+    await expect(byId(page, 'day-project')).toContainText('shop');
+    await expect(byId(page, 'day-service')).toContainText('payments');
+    await expect(byId(page, 'day-stage')).toContainText('qa');
+    await expect(byId(page, 'day-stage')).toContainText('Late');
+    const version = byId(page, 'day-version');
+    await expect(version).toHaveText('2.4.0');
+    const href = (await version.getAttribute('href'))!;
+    expect(href).toMatch(/^\/projects\/[^/]+\/versions\/[^/]+$/);
+    await version.click();
+    await expect(page).toHaveURL(new RegExp(`${href}$`));
+    await expect(dialog).toBeHidden();
+  });
+
+  test('a day opens with the keyboard and closes with Escape', async ({ page }) => {
+    await open(page, '/calendar?date=2027-01-16', ENTRIES, false, MILESTONES);
+    await cell(page, '2027-01-18').getByRole('button').focus();
+    await page.keyboard.press('Enter');
+    await expect(byId(page, 'day-milestone')).toBeVisible();
+    await expect(byId(page, 'day-milestone')).toHaveText('go/no-go');
+    // The dialog takes the focus once it is open.
+    await expect(page.getByRole('dialog').locator(':focus')).toHaveCount(1);
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toBeHidden();
   });
 
   test('the table view is one click away and keeps the range and the filters', async ({ page }) => {
     await open(page, '/calendar?date=2027-01-16&late=true');
     const href = await byId(page, 'calendar-table-link').getAttribute('href');
     expect(href).toBe('/releases?from=2026-12-28&to=2027-01-31&late=true');
-  });
-
-  test('an entry opens its service version', async ({ page }) => {
-    await open(page, '/calendar?date=2027-01-16');
-    const link = cell(page, '2027-01-10').locator('a');
-    expect(await link.getAttribute('href')).toMatch(/^\/projects\/[^/]+\/versions\/[^/]+$/);
   });
 
   test('an empty month still shows the grid, a failed load shows the trace ID', async ({
@@ -150,7 +250,8 @@ test.describe('release calendar (REQ-SCH-005)', () => {
     const late = cell(page, '2027-01-18').locator('[data-testid="calendar-milestone"]');
     await expect(late).toContainText('go/no-go');
     await expect(late).toContainText('Late');
-    expect(await late.locator('a').getAttribute('href')).toBe(
+    await cell(page, '2027-01-18').getByRole('button').click();
+    expect(await byId(page, 'day-milestone').getAttribute('href')).toBe(
       `/projects/${TRAIN.projectId}/trains/${TRAIN.id}`,
     );
     // The same range as the schedule.
@@ -174,14 +275,30 @@ test.describe('release calendar (REQ-SCH-005)', () => {
     await expect(byId(page, 'calendar-milestones-error')).toContainText('trace-88');
   });
 
-  test('has no accessibility violations', async ({ page }) => {
-    await open(page, '/calendar?date=2027-01-16', ENTRIES, false, MILESTONES);
-    await expect(byId(page, 'calendar-milestone')).toHaveCount(2);
-    const result = await new AxeBuilder({ page })
-      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
-      .analyze();
-    expect(result.violations.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
-  });
+  for (const scheme of ['light', 'dark']) {
+    test(`has no accessibility violations (${scheme})`, async ({ page }) => {
+      if (scheme === 'dark') {
+        await page.addInitScript(() =>
+          document.addEventListener('DOMContentLoaded', () => {
+            document.documentElement.dataset['ixColorSchema'] = 'dark';
+          }),
+        );
+      }
+      const axe = async () => {
+        const result = await new AxeBuilder({ page })
+          .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
+          .analyze();
+        return result.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.html).join(' ')}`);
+      };
+      await open(page, '/calendar?date=2027-01-16', ENTRIES, false, MILESTONES);
+      await expect(byId(page, 'calendar-milestone')).toHaveCount(2);
+      await expect(byId(page, 'calendar-sprint').first()).toBeVisible();
+      expect(await axe()).toEqual([]);
+      await cell(page, '2027-01-15').getByRole('button').click();
+      await expect(byId(page, 'day-version')).toBeVisible();
+      expect(await axe()).toEqual([]);
+    });
+  }
 });
 
 const RT: MockTrain = {
@@ -226,6 +343,7 @@ const OLD: MockTrain = {
 async function openWithTrains(page: Page, path: string): Promise<void> {
   await page.clock.setFixedTime(new Date('2027-01-20T10:00:00Z'));
   await mockBackend(page, { roles: ['viewer'] });
+  await mockSprints(page);
   await mockSchedule(page, ENTRIES, { trains: [RT, OLD] });
   await page.goto(path);
 }
@@ -238,22 +356,45 @@ test.describe('release calendar with release trains (REQ-SCH-007 to 011)', () =>
     await expect(cell(page, '2027-01-04')).not.toContainText('RT-2027.01');
   });
 
-  test('the strip shows current trains with milestone points, past ones on request', async ({
-    page,
-  }) => {
+  test('release trains are bars over their days, week by week (REQ-SCH-008)', async ({ page }) => {
     await openWithTrains(page, '/calendar?date=2027-01-16');
-    await expect(byId(page, 'train-card')).toHaveCount(1);
-    await expect(byId(page, 'train-card')).toContainText('In progress');
-    await expect(byId(page, 'train-card')).toContainText('04-01-2027');
-    await expect(byId(page, 'train-point')).toHaveCount(2);
-    await byId(page, 'calendar-show-past').click();
-    await expect(page).toHaveURL(/past=true/);
-    await expect(byId(page, 'train-card')).toHaveCount(2);
+    // RT-2027.01 runs from 4 to 29 January: four weeks. The December train is not in the range.
+    await expect(byId(page, 'train-bar')).toHaveCount(4);
+    await expect(byId(page, 'train-bar').first()).toHaveText('RT-2027.01');
+    await expect(byId(page, 'train-bar').first()).toHaveAttribute(
+      'title',
+      'RT-2027.01: 04-01-2027 – 29-01-2027, In progress',
+    );
+    // The last bar ends on Friday: it is as wide as five days.
+    const bar = (await byId(page, 'train-bar').last().boundingBox())!;
+    const day = (await cell(page, '2027-01-29').boundingBox())!;
+    expect(Math.abs(bar.x + bar.width - (day.x + day.width))).toBeLessThan(2);
+    await page.goto('/calendar?date=2026-12-10');
+    await expect(byId(page, 'train-bar').filter({ hasText: 'RT-2026.12' })).toHaveCount(3);
   });
 
-  test('a train card opens the side panel with status, stages and services', async ({ page }) => {
+  test('a week counts the release trains that have no room (REQ-SCH-008)', async ({ page }) => {
+    await page.clock.setFixedTime(new Date('2027-01-20T10:00:00Z'));
+    await mockBackend(page, { roles: ['viewer'] });
+    await mockSprints(page);
+    await mockSchedule(page, [], {
+      trains: [1, 2, 3].map((n) => ({
+        ...RT,
+        id: `00000000-0000-4000-8000-0000000000d${n}`,
+        name: `RT-${n}`,
+        members: [],
+      })),
+    });
+    await page.goto('/calendar?date=2027-01-16');
+    await expect(byId(page, 'week-more-trains').first()).toHaveText('+1 more release trains');
+    await page.goto('/calendar?view=week&date=2027-01-13');
+    await expect(byId(page, 'train-bar')).toHaveCount(3);
+    await expect(byId(page, 'week-more-trains')).toHaveCount(0);
+  });
+
+  test('a train bar opens the side panel with status, stages and services', async ({ page }) => {
     await openWithTrains(page, '/calendar?date=2027-01-16');
-    await byId(page, 'train-card').click();
+    await byId(page, 'train-bar').first().click();
     await expect(page).toHaveURL(new RegExp(`panel=${RT.id}`));
     const panel = byId(page, 'train-panel');
     await expect(panel).toContainText('RT-2027.01');

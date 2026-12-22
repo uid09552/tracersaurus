@@ -15,9 +15,10 @@ Scenarios: [sprints.feature](features/sprints.feature).
   tenant over both REST and MCP.
 * **REQ-SPR-005:** Both dashboard timelines show the sprints intersecting a
   displayed week, including their date ranges and accessible text.
-* **REQ-SPR-006:** The release-calendar train strip and release-schedule table
-  use each item's own project schedule for each displayed date. Missing
-  labels and failed loads are distinguished.
+* **REQ-SPR-006:** The release-schedule table uses each item's own project
+  schedule for each displayed date. The release calendar shows the sprints of
+  the projects in it as colored bands above each week; projects with the same
+  sprints share a band. Missing labels and failed loads are distinguished.
 * **REQ-SPR-007:** MCP enforces the same role, validation, ETag and schedule
   behavior as REST.
 * **REQ-SPR-008:** An adjustment preview confirms affected horizons; conflicts

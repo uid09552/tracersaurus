@@ -163,6 +163,8 @@ export class AppModal implements OnDestroy {
     for (const [tag, slot] of this.slots) {
       const el = stash.querySelector<HTMLElement>(`:scope > ${tag}`);
       if (!el) continue;
+      // The dialog has its own close button.
+      if (tag === 'ix-modal-header') el.setAttribute('hide-close', '');
       if (tag === 'ix-modal-content' && this.testid) el.setAttribute('data-testid', this.testid);
       slot.replaceChildren(el);
       if (tag === 'ix-modal-content') this.focusInside(slot);
