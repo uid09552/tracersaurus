@@ -2,8 +2,20 @@ apiVersion: v1
 entries:
   tracersaurus:
   - apiVersion: v2
+    appVersion: 0.8.0
+    created: "2026-12-22T23:21:36.894499079Z"
+    description: Tracersaurus release traceability service (API, UI, APISIX gateway,
+      migration job)
+    digest: b2751cb4de5476b64153bc5ed0fbf821002b448ccfa1a37738a6b98e3367b2ba
+    kubeVersion: '>=1.29.0-0'
+    name: tracersaurus
+    type: application
+    urls:
+    - https://raw.githubusercontent.com/uid09552/tracersaurus/main/charts/tracersaurus-0.8.0.tgz
+    version: 0.8.0
+  - apiVersion: v2
     appVersion: 0.7.0
-    created: "2026-12-22T21:25:59.752910011Z"
+    created: "2026-12-22T23:21:36.89340807Z"
     description: Tracersaurus release traceability service (API, UI, APISIX gateway,
       migration job)
     digest: 8422475200dbb42750b7192dc254331cef89976adac6a79251d6fa03a00db1ea
@@ -15,7 +27,7 @@ entries:
     version: 0.7.0
   - apiVersion: v2
     appVersion: 0.6.0
-    created: "2026-12-22T21:25:59.752286701Z"
+    created: "2026-12-22T23:21:36.892056127Z"
     description: Tracersaurus release traceability service (API, UI, APISIX gateway,
       migration job)
     digest: 69029c6b58610b5125aa8d0b1009d681c00c45bf8d0024a89636a1721cba8915
@@ -27,7 +39,7 @@ entries:
     version: 0.6.0
   - apiVersion: v2
     appVersion: 0.5.0
-    created: "2026-12-22T21:25:59.751474869Z"
+    created: "2026-12-22T23:21:36.890670855Z"
     description: Tracersaurus release traceability service (API, UI, APISIX gateway,
       migration job)
     digest: 183c7ff680a669179a999d702c707353d757547f9d5d284be44b40b1e56a182c
@@ -37,4 +49,4 @@ entries:
     urls:
     - https://raw.githubusercontent.com/uid09552/tracersaurus/main/charts/tracersaurus-0.5.0.tgz
     version: 0.5.0
-generated: "2026-12-22T21:25:59.750372829Z"
+generated: "2026-12-22T23:21:36.889587453Z"
