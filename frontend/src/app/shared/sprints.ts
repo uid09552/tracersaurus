@@ -91,3 +91,37 @@ export function sprintWeekText(schedule: SprintSchedule, from: string, to: strin
     (s) => `Sprint ${s.number} (${formatDate(s.from)} – ${formatDate(s.to)})`,
   );
 }
+
+/** How many colors the sprints go through before the first one comes back. */
+export const SPRINT_TONES = 6;
+
+/** The color of a sprint: the same for every view, the next sprint gets the next color. */
+export function sprintTone(number: number): number {
+  return ((number % SPRINT_TONES) + SPRINT_TONES) % SPRINT_TONES;
+}
+
+export interface SprintBand {
+  number?: number;
+  tone?: number;
+  days: number;
+}
+
+/** The days from `from` to `to` (at most a week) as bands: a sprint, or a gap outside the schedule. */
+export function sprintBands(schedule: SprintSchedule, from: string, to: string): SprintBand[] {
+  const first = parse(from);
+  const last = parse(to);
+  if (last < first || last - first > 6 * DAY) throw new Error('Expected at most one week');
+  const bands: SprintBand[] = [];
+  for (let day = first; day <= last; day += DAY) {
+    const number = sprintAt(schedule, iso(day));
+    const previous = bands.at(-1);
+    if (previous && previous.number === number) {
+      previous.days += 1;
+    } else {
+      bands.push(
+        number === undefined ? { days: 1 } : { number, tone: sprintTone(number), days: 1 },
+      );
+    }
+  }
+  return bands;
+}

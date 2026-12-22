@@ -19,7 +19,7 @@ import { GridRow, childRow, memberRow, serviceDependencies } from './release-gri
 import { Bar, bandsOf, barsOf, todayPosition, weeksOf, type StageLike } from './timeline.logic';
 import { isoWeek, type Week } from './timeline.logic';
 import type { SprintSchedule } from '../../api/generated/types.gen';
-import { sprintAt, sprintWeekText } from '../../shared/sprints';
+import { sprintAt, sprintBands, sprintWeekText } from '../../shared/sprints';
 
 interface DateCell extends StageCell {
   stage: string;
@@ -72,6 +72,29 @@ interface BandSegment {
                 } @else {
                   <td [attr.colspan]="seg.span"></td>
                 }
+              }
+            </tr>
+          }
+          @if (schedule(); as s) {
+            <tr class="sprint-row" data-testid="stage-sprint-row">
+              <td colspan="2"></td>
+              @for (w of weeks(); track w.index) {
+                <td class="sprint-cell">
+                  <span class="sprint-bands">
+                    @for (band of weekBands(s, w); track $index) {
+                      <span
+                        [class]="band.number === undefined ? 'sprint-band gap' : 'sprint-band'"
+                        [attr.data-testid]="band.number === undefined ? null : 'stage-sprint-band'"
+                        [attr.data-sprint]="band.number"
+                        [style.flex-grow]="band.days"
+                        [style.background-color]="
+                          band.tone === undefined ? null : 'var(--cs-sprint-' + band.tone + ')'
+                        "
+                        >{{ band.number === undefined ? '' : 'S' + band.number }}</span
+                      >
+                    }
+                  </span>
+                </td>
               }
             </tr>
           }
@@ -284,7 +307,32 @@ interface BandSegment {
       white-space: normal;
     }
     .sprint-detail {
-      min-width: 11rem;
+      min-width: 6.5rem;
+      font-size: 0.6rem;
+      line-height: 1.2;
+      color: var(--cs-secondary);
+    }
+    .sprint-row td {
+      padding: 0 0 2px;
+      border: 0;
+    }
+    .sprint-bands {
+      display: flex;
+      height: 1.4rem;
+    }
+    .sprint-band {
+      flex-basis: 0;
+      min-width: 0;
+      overflow: hidden;
+      text-align: center;
+      font-size: 0.75rem;
+      font-weight: 700;
+      line-height: 1.4rem;
+      color: #0f141a;
+      border-inline-start: 1px solid #fff;
+    }
+    .sprint-band.gap {
+      background: transparent;
     }
     .band-row th,
     .band-row td {
@@ -492,6 +540,15 @@ export class ReleaseGrid implements OnChanges {
       }),
     })),
   );
+
+  protected weekBands(schedule: SprintSchedule, week: Week) {
+    const from = week.start < this.trainStart() ? this.trainStart() : week.start;
+    const end = Math.min(
+      Date.parse(`${week.start}T00:00:00Z`) + 6 * 86_400_000,
+      Date.parse(`${this.trainEnd()}T00:00:00Z`),
+    );
+    return sprintBands(schedule, from, new Date(end).toISOString().slice(0, 10));
+  }
 
   protected weekSprints(schedule: SprintSchedule, week: Week): string[] {
     const from = week.start < this.trainStart() ? this.trainStart() : week.start;

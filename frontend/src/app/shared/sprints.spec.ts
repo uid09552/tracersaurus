@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { addSprintMonths, sprintAt, sprintsBetween, sprintWeekText } from './sprints';
+import {
+  SPRINT_TONES,
+  addSprintMonths,
+  sprintAt,
+  sprintBands,
+  sprintTone,
+  sprintsBetween,
+  sprintWeekText,
+} from './sprints';
 import type { SprintSchedule } from '../api/generated/types.gen';
 
 const schedule: SprintSchedule = {
@@ -42,5 +50,29 @@ describe('sprint labels (REQ-SPR-001, 002, 005)', () => {
     expect(addSprintMonths('2028-01-31', 1)).toBe('2028-02-29');
     expect(() => addSprintMonths('9999-12-01', 1)).toThrow();
     expect(() => addSprintMonths('0000-12-01', 1)).toThrow();
+  });
+});
+
+describe('sprint colors', () => {
+  it('iterates through the colors, one color per sprint', () => {
+    expect(sprintTone(4)).toBe(4 % SPRINT_TONES);
+    expect(sprintTone(5)).toBe(5 % SPRINT_TONES);
+    expect(sprintTone(4 + SPRINT_TONES)).toBe(sprintTone(4));
+    expect(sprintTone(4)).not.toBe(sprintTone(5));
+  });
+
+  it('cuts a week into sprint bands with the days outside a sprint as gaps', () => {
+    expect(sprintBands(schedule, '2027-01-25', '2027-01-31')).toEqual([
+      { number: 4, tone: sprintTone(4), days: 2 },
+      { number: 5, tone: sprintTone(5), days: 5 },
+    ]);
+    expect(sprintBands(schedule, '2027-01-04', '2027-01-10')).toEqual([
+      { days: 2 },
+      { number: 4, tone: sprintTone(4), days: 5 },
+    ]);
+    expect(sprintBands(schedule, '2027-02-04', '2027-02-10')).toEqual([
+      { number: 5, tone: sprintTone(5), days: 2 },
+      { days: 5 },
+    ]);
   });
 });

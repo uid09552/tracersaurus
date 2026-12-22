@@ -15,7 +15,7 @@ import {
 } from '@angular/core';
 import type { TrainInfo } from '../../api/trains-api';
 import type { SprintSchedule } from '../../api/generated/types.gen';
-import { sprintWeekText } from '../../shared/sprints';
+import { sprintBands, sprintWeekText } from '../../shared/sprints';
 import { Icon } from './icon';
 import {
   DateRange,
@@ -144,7 +144,7 @@ function readHidden(): boolean {
             [class.has-sprints]="schedule()?.segments?.length"
             [style.min-width]="
               schedule()?.segments?.length
-                ? 'calc(20.5rem + ' + header().weeks.length * 12 + 'rem)'
+                ? 'calc(20.5rem + ' + header().weeks.length * 8 + 'rem)'
                 : null
             "
             role="table"
@@ -153,6 +153,28 @@ function readHidden(): boolean {
             <div class="row dates" role="presentation">
               <span></span><span></span>
               <span class="scale" #scale>
+                @if (schedule(); as s) {
+                  <span class="sprint-strip" data-testid="train-sprint-strip">
+                    @for (w of header().weeks; track w.from) {
+                      <span class="sprint-bands" [style.left.%]="w.left" [style.width.%]="w.width">
+                        @for (band of sprintBands(s, w.from, w.to); track $index) {
+                          <span
+                            [class]="band.number === undefined ? 'sprint-band gap' : 'sprint-band'"
+                            [attr.data-testid]="
+                              band.number === undefined ? null : 'train-sprint-band'
+                            "
+                            [attr.data-sprint]="band.number"
+                            [style.flex-grow]="band.days"
+                            [style.background-color]="
+                              band.tone === undefined ? null : 'var(--cs-sprint-' + band.tone + ')'
+                            "
+                            >{{ band.number === undefined ? '' : 'S' + band.number }}</span
+                          >
+                        }
+                      </span>
+                    }
+                  </span>
+                }
                 <span class="months">
                   @for (m of header().months; track m.from) {
                     <span
@@ -421,12 +443,49 @@ function readHidden(): boolean {
     .card {
       overflow-x: auto;
     }
+    .sprint-strip {
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 1.4rem;
+    }
+    .has-sprints .months {
+      top: 1.5rem;
+    }
+    .has-sprints .weeks {
+      top: 3.1rem;
+    }
+    .sprint-strip .sprint-bands {
+      position: absolute;
+      top: 0;
+      display: flex;
+      height: 1.4rem;
+    }
+    .sprint-band {
+      flex-basis: 0;
+      min-width: 0;
+      overflow: hidden;
+      text-align: center;
+      font-size: 0.75rem;
+      font-weight: 700;
+      line-height: 1.4rem;
+      color: #0f141a;
+      border-inline-start: 1px solid #fff;
+    }
+    .sprint-band.gap {
+      background: transparent;
+    }
     .has-sprints .row.dates {
-      min-height: 7rem;
+      min-height: 8.5rem;
     }
     .has-sprints .week {
       white-space: normal;
       text-align: center;
+    }
+    .has-sprints .week span[data-testid='train-week-sprint'] {
+      font-size: 0.6rem;
+      line-height: 1.2;
     }
     .row {
       display: grid;
@@ -670,6 +729,7 @@ function readHidden(): boolean {
 })
 export class TrainTimeline implements OnInit {
   protected readonly sprintWeekText = sprintWeekText;
+  protected readonly sprintBands = sprintBands;
   readonly schedule = input<SprintSchedule>();
   protected readonly formatDate = formatDate;
   readonly trains = input<TrainInfo[]>([]);
