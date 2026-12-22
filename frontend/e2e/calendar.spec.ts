@@ -11,6 +11,7 @@ import {
   type MockTrain,
   type Schedule,
 } from './mock-schedule';
+import { settled } from './settled';
 
 const byId = (page: Page, id: string) => page.locator(`[data-testid="${id}"]`);
 const cell = (page: Page, date: string) =>
@@ -283,6 +284,7 @@ test.describe('release calendar (REQ-SCH-005)', () => {
         );
       }
       const axe = async () => {
+        await settled(page);
         const result = await new AxeBuilder({ page })
           .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
           .analyze();

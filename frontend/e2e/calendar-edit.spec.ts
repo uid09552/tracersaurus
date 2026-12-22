@@ -3,6 +3,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { mockBackend } from './mock-backend';
 import { ENTRIES, TRAIN, mockSchedule, type MockEntry, type MockTrain } from './mock-schedule';
 import { choose } from './select';
+import { settled } from './settled';
 
 const byId = (page: Page, id: string) => page.locator(`[data-testid="${id}"]`);
 const cell = (page: Page, date: string) =>
@@ -343,6 +344,7 @@ test.describe('editing in the calendar (REQ-SCH-013)', () => {
     };
     await open(page, { entries: many, trains: [RT, second] });
     const axe = async () => {
+      await settled(page);
       const result = await new AxeBuilder({ page })
         .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
         .analyze();
