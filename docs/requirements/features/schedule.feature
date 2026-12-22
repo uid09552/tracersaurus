@@ -99,14 +99,29 @@ Feature: Schedule, calendar and table
     Then I see "orders 3.4.0" on 25 January with the train "RT-2027.01"
 
   @REQ-SCH-008 @ui
-  Scenario: The calendar shows current release trains, past ones on request
+  Scenario: The calendar shows release trains as bars over their days
     Given train "RT-2027.01" runs from "2027-01-04" to "2027-01-29" with 1 reached and 1 open milestone
     And train "RT-2026.12" ran from "2026-12-01" to "2026-12-19"
     When I open the calendar in month view for January 2027
-    Then I see the train "RT-2027.01" with 2 milestone points
+    Then I see a bar for "RT-2027.01" in each of its 4 weeks
+    And I see its 2 milestones on their days
     And I do not see the train "RT-2026.12"
-    When I turn on "Show past releases"
+    When I go to December 2026
     Then I see the train "RT-2026.12"
+
+  @REQ-SCH-005 @ui
+  Scenario: The month fits on one page
+    Given a window of 1280 x 720
+    When I open the calendar in month view for a month with 6 weeks
+    Then I see all 6 weeks without scrolling
+
+  @REQ-SCH-012 @ui
+  Scenario: A day opens its services and versions
+    Given "payments 2.4.0" is planned for "qa" on "2027-01-15" and not released
+    When I open 15 January in the calendar
+    Then a dialog shows "payments" with version "2.4.0" for "qa", marked late
+    When I choose the version "2.4.0"
+    Then I see its service version page
 
   @REQ-SCH-009 @ui
   Scenario: A release train opens beside the calendar

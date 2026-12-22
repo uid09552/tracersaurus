@@ -12,10 +12,11 @@
 | REQ-SCH-002 | `getSchedule` returns one entry per (service version, stage) whose planned date or actual time falls in `from` to `to`, both inclusive, across the tenant's active projects. Each entry carries project, service, version, stage, `releaseOfRecord`, state, planned date and actual time. Entries come from live events only. |
 | REQ-SCH-003 | The schedule filters by project, service, stage and state, and sorts by date (default), service, project, stage or version, in pages. |
 | REQ-SCH-004 | A range with `to` before `from`, or longer than 400 days, gets 422. |
-| REQ-SCH-005 | The UI release calendar shows the schedule in a week view and a month view, with planned and actual dates told apart, late entries marked, and its filters kept in the URL. |
+| REQ-SCH-005 | The UI release calendar shows the schedule in a week view and a month view, with planned and actual dates told apart, late entries marked, and its filters kept in the URL. Each week is a row with its ISO week number. On a desktop window of at least 1280 x 720 the month fits on the page without scrolling; a day shows as many entries as fit and counts the rest. |
 | REQ-SCH-006 | The UI table view shows the schedule with sorting and filtering on its columns. |
 | REQ-SCH-007 | A calendar entry names the release train its service version is a member of (the first by name and a count, when there are several). |
-| REQ-SCH-008 | The calendar shows the release trains around the shown month, each with its dates, its phase and its milestones as progress points. Trains that ended before today are shown only with "Show past releases". |
+| REQ-SCH-008 | The calendar shows each release train as a bar over its days, in every week it runs, with its dates and phase, and its milestones on their days. A week counts the trains that have no room. |
 | REQ-SCH-009 | Opening a release train from the calendar shows a side panel with its dates, its status and stage progress (by the dashboard's rules) and its members. The open train is in the URL; a train the API does not know shows "Release train not found". |
 | REQ-SCH-010 | The calendar filters by one release train and by one or more stages, both kept in the URL. |
 | REQ-SCH-011 | The calendar exports the shown entries as CSV. Cells that a spreadsheet would read as a formula are neutralized. |
+| REQ-SCH-012 | A calendar day with entries or milestones is marked and opens a dialog. It shows the day's sprints and milestones, and its entries as a tree of project, service and version with stage, state and release train. A version leads to its service version page. |

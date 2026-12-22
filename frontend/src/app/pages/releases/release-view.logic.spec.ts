@@ -4,8 +4,6 @@ import {
   filterEntries,
   monthOptions,
   stageOrder,
-  stripRange,
-  stripTrains,
   trainsByVersion,
   trainPhase,
 } from './release-view.logic';
@@ -39,25 +37,12 @@ describe('trains of an entry (REQ-SCH-007)', () => {
   });
 });
 
-describe('the train strip (REQ-SCH-008)', () => {
+describe('the phase of a train (REQ-SCH-008)', () => {
   const trains = [
     train('next', '2027-01-05', '2027-01-23'),
     train('old', '2026-11-01', '2026-11-20'),
     train('now', '2026-12-01', '2026-12-19'),
   ];
-
-  it('covers 30 days before the shown month to 120 days after its start', () => {
-    expect(stripRange('2026-12-17')).toEqual({ from: '2026-11-01', to: '2027-03-31' });
-  });
-
-  it('orders by start and leaves out ended trains unless past releases are shown', () => {
-    expect(stripTrains(trains, '2026-12-17', false).map((t) => t.id)).toEqual(['now', 'next']);
-    expect(stripTrains(trains, '2026-12-17', true).map((t) => t.id)).toEqual([
-      'old',
-      'now',
-      'next',
-    ]);
-  });
 
   it('names the phase from the dates, both ends inclusive', () => {
     expect(trainPhase(trains[0], '2026-12-17')).toBe('Planned');

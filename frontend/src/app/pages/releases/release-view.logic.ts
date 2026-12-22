@@ -7,8 +7,6 @@ export interface TrainLike {
   endDate: string;
 }
 
-const DAY = 86_400_000;
-const parse = (iso: string) => Date.parse(`${iso}T00:00:00Z`);
 const format = (time: number) => new Date(time).toISOString().slice(0, 10);
 
 /** service version ID -> the trains it is a member of, ordered by train name. */
@@ -21,18 +19,6 @@ export function trainsByVersion<T extends TrainLike>(
   }
   for (const list of map.values()) list.sort((a, b) => a.name.localeCompare(b.name));
   return map;
-}
-
-/** The trains of the strip are read from 30 days before the shown month to 120 days after its start. */
-export function stripRange(date: string): { from: string; to: string } {
-  const first = parse(`${date.slice(0, 7)}-01`);
-  return { from: format(first - 30 * DAY), to: format(first + 120 * DAY) };
-}
-
-export function stripTrains<T extends TrainLike>(trains: T[], today: string, past: boolean): T[] {
-  return trains
-    .filter((t) => past || t.endDate >= today)
-    .sort((a, b) => a.startDate.localeCompare(b.startDate) || a.name.localeCompare(b.name));
 }
 
 export type TrainPhase = 'Planned' | 'In progress' | 'Ended';

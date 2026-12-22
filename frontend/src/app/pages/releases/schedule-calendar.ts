@@ -1,7 +1,9 @@
 import { AppCheckbox, AppInput, AppSelect } from '../../shared/fields';
 import {
+  afterNextRender,
   CUSTOM_ELEMENTS_SCHEMA,
   Component,
+  ElementRef,
   OnDestroy,
   OnInit,
   computed,
@@ -9,7 +11,9 @@ import {
   inject,
   signal,
   untracked,
+  viewChild,
 } from '@angular/core';
+import { NgTemplateOutlet } from '@angular/common';
 import { ActivatedRoute, Router } from '@angular/router';
 import { ApiError } from '../../api/api';
 import {
@@ -23,17 +27,20 @@ import { ErrorState } from '../../states/error-state';
 import { Icon } from '../dashboard/icon';
 import { stateLabel } from '../versions/versions.logic';
 import { TrainPanel } from './train-panel';
-import { TrainStrip, type StripTrain } from './train-strip';
 import { SPRINT_API, provideSprintApi } from '../../api/sprints-api';
 import { SprintSchedules } from '../../api/sprint-schedules';
 import { SprintStatus } from '../../shared/sprint-status';
+import { sprintAt } from '../../shared/sprints';
+import { formatDate } from '../../shared/dates';
+import { AppModal } from '../../shared/modal';
+import { ProjectsService } from '../../shell/projects.service';
+import { dayTree, isoWeek, layoutOf, weekLanes, weekSprints } from './calendar-weeks.logic';
 import {
   csvOf,
   filterEntries,
   monthOptions,
   stageOrder,
-  stripRange,
-  stripTrains,
+  trainPhase,
   trainsByVersion,
 } from './release-view.logic';
 import {
@@ -52,20 +59,26 @@ import {
   todayOf,
 } from './calendar.logic';
 
-/** Entries shown per day before the rest is counted. */
-const PER_CELL = 3;
+/** Rows of bars above the days of a week; the week view has room for more. */
+const MAX_LANES = { month: 2, week: 6 };
+const MAX_SPRINT_ROWS = { month: 2, week: 4 };
+/** Projects whose sprints are read. */
+const MAX_SPRINT_PROJECTS = 20;
+/** Space kept free below the grid. */
+const BOTTOM = 40;
 /** Trains whose members are read for the labels and the train filter. */
 const MAX_MEMBER_TRAINS = 30;
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const FILTERS = ['q', 'state', 'late', 'includeArchived', 'train', 'stages', 'past', 'panel'];
+const FILTERS = ['q', 'state', 'late', 'includeArchived', 'train', 'stages', 'panel'];
 /** Filters that only change what is drawn: no new request for them. */
-const LOCAL = ['stages', 'past', 'panel'];
+const LOCAL = ['stages', 'panel'];
 /** Pages read for one range (200 entries each) before the view says it is cut. */
 const MAX_PAGES = 5;
 
 /**
- * The release calendar (T5.2, REQ-SCH-005, ADR 0019): the schedule in a month
- * or a week grid. Plain table markup with theme tokens, no calendar library.
+ * The release calendar (T5.2, REQ-SCH-005, ADR 0019): the schedule as weeks, each with its
+ * sprints and release trains above the days. Plain table markup with theme tokens, no calendar
+ * library. The grid takes the height the window has left, so the page does not scroll.
  * The view, the day and the filters live in the URL. The table view (T5.3) is
  * the text alternative and gets the same range and filters.
  */
@@ -73,22 +86,54 @@ const MAX_PAGES = 5;
   selector: 'app-schedule-calendar',
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   providers: [provideScheduleApi(), provideSprintApi()],
-  imports: [
-    AppCheckbox,
-    AppInput,
-    AppSelect,
-    ErrorState,
-    Icon,
-    SprintStatus,
-    TrainPanel,
-    TrainStrip,
-  ],
+  imports: [AppCheckbox, AppInput, AppModal, AppSelect, ErrorState, Icon, SprintStatus, TrainPanel],
   template: `
     <header class="head">
-      <div>
-        <h1 class="ix-text-h1" data-testid="page-title">Release Management</h1>
-        <p class="soft subtitle">Release trains, stages and dependencies</p>
+      <h1 class="ix-text-h1" data-testid="page-title">Release calendar</h1>
+      <div class="nav" role="group" aria-label="Choose the period">
+        <ix-button
+          variant="secondary"
+          data-testid="calendar-previous"
+          aria-label="Previous period"
+          (click)="move(-1)"
+          ><app-icon name="back"
+        /></ix-button>
+        <h2 class="title" data-testid="calendar-title" aria-live="polite">{{ title() }}</h2>
+        <ix-button
+          variant="secondary"
+          data-testid="calendar-next"
+          aria-label="Next period"
+          (click)="move(1)"
+          ><app-icon name="arrow"
+        /></ix-button>
+        <ix-button variant="secondary" data-testid="calendar-today" (click)="goToday()"
+          >Today</ix-button
+        >
       </div>
+      <div class="nav" role="group" aria-label="View">
+        <ix-button
+          [variant]="params().view === 'month' ? 'primary' : 'secondary'"
+          data-testid="view-month"
+          [attr.aria-pressed]="params().view === 'month'"
+          (click)="setView('month')"
+          >Month</ix-button
+        >
+        <ix-button
+          [variant]="params().view === 'week' ? 'primary' : 'secondary'"
+          data-testid="view-week"
+          [attr.aria-pressed]="params().view === 'week'"
+          (click)="setView('week')"
+          >Week</ix-button
+        >
+      </div>
+    </header>
+
+    <form
+      class="bar"
+      role="search"
+      aria-label="Filter the calendar"
+      (submit)="$event.preventDefault()"
+    >
       <app-input
         class="search"
         data-testid="calendar-filter-q"
@@ -97,500 +142,713 @@ const MAX_PAGES = 5;
         [value]="filter('q')"
         (valueChange)="search($event.detail)"
       ></app-input>
-    </header>
-
-    <nav class="tabs" aria-label="Release management">
-      @for (tab of tabs; track tab.label) {
-        <a
-          [href]="tab.href"
-          [class.active]="tab.href === '/calendar'"
-          [attr.aria-current]="tab.href === '/calendar' ? 'page' : null"
-          (click)="follow($event, tab.href)"
-          ><app-icon [name]="tab.icon" />{{ tab.label }}</a
-        >
-      }
-    </nav>
-
-    <form
-      class="filters"
-      role="search"
-      aria-label="Filter the calendar"
-      (submit)="$event.preventDefault()"
-    >
-      <app-select
-        data-testid="calendar-filter-month"
-        label="Time range"
-        [value]="params().date.slice(0, 7)"
-        (valueChange)="pickMonth($event.detail)"
-      >
-        @for (m of months(); track m.value) {
-          <ix-select-item [label]="m.label" [value]="m.value" />
-        }
-      </app-select>
-      <app-select
-        data-testid="calendar-filter-train"
-        label="Release train"
-        [value]="filter('train') || 'any'"
-        (valueChange)="pick('train', $event.detail)"
-      >
-        <ix-select-item label="All" value="any" />
-        @for (t of allTrains(); track t.id) {
-          <ix-select-item [label]="t.name" [value]="t.id" />
-        }
-      </app-select>
-      <app-select
-        data-testid="calendar-filter-stages"
-        label="Stage"
-        mode="multiple"
-        i18nPlaceholder="All stages"
-        [value]="chosenStages()"
-        (valueChange)="pickStages($event.detail)"
-      >
-        @for (name of stageNames(); track name) {
-          <ix-select-item [label]="name" [value]="name" />
-        }
-      </app-select>
-      <app-select
-        data-testid="calendar-filter-state"
-        label="State"
-        [value]="filter('state') || 'any'"
-        (valueChange)="pick('state', $event.detail)"
-      >
-        <ix-select-item label="Any" value="any" />
-        <ix-select-item label="Not planned" value="notPlanned" />
-        <ix-select-item label="Planned" value="planned" />
-        <ix-select-item label="Released" value="released" />
-        <ix-select-item label="Skipped" value="skipped" />
-      </app-select>
-      <app-select
-        data-testid="calendar-filter-late"
-        label="Late"
-        [value]="filter('late') || 'any'"
-        (valueChange)="pick('late', $event.detail)"
-      >
-        <ix-select-item label="Any" value="any" />
-        <ix-select-item label="Late only" value="true" />
-        <ix-select-item label="Not late" value="false" />
-      </app-select>
-      <div class="checks">
-        <app-checkbox
-          data-testid="calendar-show-past"
-          label="Show past releases"
-          [checked]="past()"
-          (checkedChange)="setPast($event.detail)"
-        ></app-checkbox>
-        <app-checkbox
-          data-testid="calendar-filter-archived"
-          label="Include withdrawn versions"
-          [checked]="filter('includeArchived') === 'true'"
-          (checkedChange)="pick('includeArchived', $event.detail ? 'true' : 'any')"
-        ></app-checkbox>
-      </div>
-      <div class="actions">
-        <div class="seg" role="group" aria-label="View">
-          <ix-button
-            [variant]="params().view === 'month' ? 'primary' : 'secondary'"
-            data-testid="view-month"
-            [attr.aria-pressed]="params().view === 'month'"
-            (click)="setView('month')"
-            >Month</ix-button
+      <details class="filters" data-testid="calendar-filters">
+        <summary>
+          Filters
+          @if (active() > 0) {
+            <span class="count" data-testid="calendar-filter-count">{{ active() }}</span>
+          }
+        </summary>
+        <div class="filter-panel">
+          <app-select
+            data-testid="calendar-filter-month"
+            label="Time range"
+            [value]="params().date.slice(0, 7)"
+            (valueChange)="pickMonth($event.detail)"
           >
-          <ix-button
-            [variant]="params().view === 'week' ? 'primary' : 'secondary'"
-            data-testid="view-week"
-            [attr.aria-pressed]="params().view === 'week'"
-            (click)="setView('week')"
-            >Week</ix-button
+            @for (m of months(); track m.value) {
+              <ix-select-item [label]="m.label" [value]="m.value" />
+            }
+          </app-select>
+          <app-select
+            data-testid="calendar-filter-train"
+            label="Release train"
+            [value]="filter('train') || 'any'"
+            (valueChange)="pick('train', $event.detail)"
           >
-          <ix-button variant="secondary" data-testid="view-timeline" (click)="go_to('/')"
-            >Timeline</ix-button
+            <ix-select-item label="All" value="any" />
+            @for (t of allTrains(); track t.id) {
+              <ix-select-item [label]="t.name" [value]="t.id" />
+            }
+          </app-select>
+          <app-select
+            data-testid="calendar-filter-stages"
+            label="Stage"
+            mode="multiple"
+            i18nPlaceholder="All stages"
+            [value]="chosenStages()"
+            (valueChange)="pickStages($event.detail)"
           >
+            @for (name of stageNames(); track name) {
+              <ix-select-item [label]="name" [value]="name" />
+            }
+          </app-select>
+          <app-select
+            data-testid="calendar-filter-state"
+            label="State"
+            [value]="filter('state') || 'any'"
+            (valueChange)="pick('state', $event.detail)"
+          >
+            <ix-select-item label="Any" value="any" />
+            <ix-select-item label="Not planned" value="notPlanned" />
+            <ix-select-item label="Planned" value="planned" />
+            <ix-select-item label="Released" value="released" />
+            <ix-select-item label="Skipped" value="skipped" />
+          </app-select>
+          <app-select
+            data-testid="calendar-filter-late"
+            label="Late"
+            [value]="filter('late') || 'any'"
+            (valueChange)="pick('late', $event.detail)"
+          >
+            <ix-select-item label="Any" value="any" />
+            <ix-select-item label="Late only" value="true" />
+            <ix-select-item label="Not late" value="false" />
+          </app-select>
+          <app-checkbox
+            data-testid="calendar-filter-archived"
+            label="Include withdrawn versions"
+            [checked]="filter('includeArchived') === 'true'"
+            (checkedChange)="pick('includeArchived', $event.detail ? 'true' : 'any')"
+          ></app-checkbox>
         </div>
-        <ix-button
-          variant="secondary"
-          data-testid="calendar-export"
-          [disabled]="loading() || !!error()"
-          (click)="exportCsv()"
-          >Export</ix-button
-        >
-        <a
-          data-testid="calendar-table-link"
-          class="link"
-          [href]="tableHref()"
-          (click)="toTable($event)"
-          >Show as table</a
-        >
-      </div>
+      </details>
+      <ul class="legend" aria-label="Legend">
+        @for (name of legend(); track name) {
+          <li><span [class]="'swatch tone-' + tone(name)" aria-hidden="true"></span>{{ name }}</li>
+        }
+        <li><span aria-hidden="true">✓</span> released</li>
+        <li><span aria-hidden="true">○</span> planned</li>
+        <li><span class="late-mark" aria-hidden="true">!</span> late</li>
+        <li><span aria-hidden="true">◆</span> milestone</li>
+      </ul>
+      <a
+        data-testid="calendar-table-link"
+        class="link"
+        [href]="tableHref()"
+        (click)="toTable($event)"
+        >Show as table</a
+      >
+      <ix-button
+        variant="secondary"
+        data-testid="calendar-export"
+        [disabled]="loading() || !!error()"
+        (click)="exportCsv()"
+        >Export</ix-button
+      >
     </form>
 
-    <div class="layout" [class.with-panel]="panelId()">
-      <div class="main">
-        @if (strip().length > 0) {
-          <app-sprint-status [states]="sprints.states()" (retry)="sprints.retry($event)" />
-          <app-train-strip
-            [trains]="strip()"
-            [schedules]="sprints.states()"
-            [today]="today"
-            [selected]="panelId()"
-            (choose)="openPanel($event)"
-          />
-        }
-        @if (error(); as e) {
-          <app-error-state [title]="e.title" [traceId]="e.traceId" />
-        } @else {
-          @if (cut()) {
-            <p role="status" class="soft" data-testid="calendar-cut">
-              Not all entries are shown. Narrow the filters or use the table.
-            </p>
-          }
-          @if (milestonesError(); as m) {
-            <p role="alert" class="soft" data-testid="calendar-milestones-error">
-              Milestones could not be loaded: {{ m.title
-              }}{{ m.traceId ? ' (trace ' + m.traceId + ')' : '' }}
-            </p>
-          }
-          @if (membersError(); as m) {
-            <p role="alert" class="soft" data-testid="calendar-members-error">
-              Release train members could not be loaded: {{ m.title
-              }}{{ m.traceId ? ' (trace ' + m.traceId + ')' : '' }}
-            </p>
-          }
-          <section class="month">
-            <div class="month-head">
-              <app-icon name="calendar" [size]="22" />
-              <h2 class="title" data-testid="calendar-title" aria-live="polite">{{ title() }}</h2>
-              <div class="nav" role="group" aria-label="Choose the period">
-                <ix-button
-                  variant="secondary"
-                  data-testid="calendar-previous"
-                  aria-label="Previous period"
-                  (click)="move(-1)"
-                  ><app-icon name="back"
-                /></ix-button>
-                <ix-button
-                  variant="secondary"
-                  data-testid="calendar-next"
-                  aria-label="Next period"
-                  (click)="move(1)"
-                  ><app-icon name="arrow"
-                /></ix-button>
-                <ix-button variant="secondary" data-testid="calendar-today" (click)="goToday()"
-                  >Today</ix-button
-                >
-              </div>
-            </div>
-            <div class="scroll">
-              <table class="grid" data-testid="calendar-grid" [attr.aria-busy]="loading()">
-                <caption class="visually-hidden">
-                  {{
-                    title()
-                  }}
-                  : planned and actual stage dates
-                </caption>
-                <thead>
-                  <tr>
-                    @for (name of weekdays; track name) {
-                      <th scope="col">{{ name }}</th>
+    <app-sprint-status [states]="failedSprints()" (retry)="sprints.retry($event)" />
+    @if (cut()) {
+      <p role="status" class="soft" data-testid="calendar-cut">
+        Not all entries are shown. Narrow the filters or use the table.
+      </p>
+    }
+    @if (milestonesError(); as m) {
+      <p role="alert" class="soft" data-testid="calendar-milestones-error">
+        Release trains and milestones could not be loaded: {{ m.title
+        }}{{ m.traceId ? ' (trace ' + m.traceId + ')' : '' }}
+      </p>
+    }
+    @if (membersError(); as m) {
+      <p role="alert" class="soft" data-testid="calendar-members-error">
+        Release train members could not be loaded: {{ m.title
+        }}{{ m.traceId ? ' (trace ' + m.traceId + ')' : '' }}
+      </p>
+    }
+
+    <div #area class="layout" [class.with-panel]="panelId()" [style.--area]="height() + 'px'">
+      @if (error(); as e) {
+        <app-error-state [title]="e.title" [traceId]="e.traceId" />
+      } @else {
+        <div class="frame">
+          <table class="grid" data-testid="calendar-grid" [attr.aria-busy]="loading()">
+            <caption class="visually-hidden">
+              {{
+                title()
+              }}
+              : release trains, sprints and stage dates, one row group per week
+            </caption>
+            <thead>
+              <tr [style.height.px]="layout().head">
+                <th scope="col" class="week">CW</th>
+                @for (name of weekdays; track name) {
+                  <th scope="col">{{ name }}</th>
+                }
+              </tr>
+            </thead>
+            @for (w of weeks(); track w.from) {
+              <tbody data-testid="calendar-week" [attr.data-week]="w.number">
+                @for (row of w.sprints; track $index; let first = $first) {
+                  <tr class="band-row" [style.height.px]="layout().sprint">
+                    @if (first) {
+                      <th
+                        scope="rowgroup"
+                        class="week"
+                        [attr.rowspan]="w.sprints.length + w.lanes.length + 1"
+                      >
+                        <ng-container
+                          [ngTemplateOutlet]="weekHead"
+                          [ngTemplateOutletContext]="{ $implicit: w }"
+                        />
+                      </th>
+                    }
+                    @for (band of row.bands; track $index) {
+                      <td
+                        class="sprint"
+                        [attr.colspan]="band.days"
+                        [attr.data-testid]="band.number === undefined ? null : 'calendar-sprint'"
+                        [style.background-color]="
+                          band.tone === undefined ? null : 'var(--cs-sprint-' + band.tone + ')'
+                        "
+                        [title]="
+                          band.number === undefined
+                            ? ''
+                            : 'Sprint ' + band.number + ' · ' + row.projects.join(', ')
+                        "
+                      >
+                        @if (band.number !== undefined) {
+                          Sprint {{ band.number }}
+                          @if (w.sprints.length > 1) {
+                            · {{ row.projects.join(', ') }}
+                          }
+                        }
+                      </td>
                     }
                   </tr>
-                </thead>
-                <tbody>
-                  @for (row of rows(); track row[0].iso) {
-                    <tr>
-                      @for (c of row; track c.iso) {
-                        <td
-                          data-testid="calendar-cell"
-                          [attr.data-date]="c.iso"
-                          [attr.data-today]="c.today"
-                          [attr.data-in-month]="c.inMonth"
-                          [class.today]="c.today"
-                          [class.outside]="!c.inMonth"
-                        >
-                          <span class="day"
-                            ><span aria-hidden="true">{{ c.day }}</span
-                            ><span class="visually-hidden">{{ c.iso }}</span></span
+                }
+                @for (lane of w.lanes; track $index; let first = $first; let last = $last) {
+                  <tr class="band-row" [style.height.px]="layout().lane">
+                    @if (first && w.sprints.length === 0) {
+                      <th scope="rowgroup" class="week" [attr.rowspan]="w.lanes.length + 1">
+                        <ng-container
+                          [ngTemplateOutlet]="weekHead"
+                          [ngTemplateOutletContext]="{ $implicit: w }"
+                        />
+                      </th>
+                    }
+                    @for (s of lane; track $index) {
+                      <td class="lane" [attr.colspan]="s.days">
+                        @if (s.train; as t) {
+                          <button
+                            type="button"
+                            class="train"
+                            data-testid="train-bar"
+                            [class.starts]="s.starts"
+                            [class.ends]="s.ends"
+                            [attr.aria-pressed]="t.id === panelId()"
+                            [title]="trainTitle(t)"
+                            (click)="openPanel(t.id)"
                           >
-                          <ul class="entries">
-                            @for (m of milestonesOn(c.iso); track m.id) {
-                              <li
-                                class="card milestone"
+                            {{ t.name }}
+                          </button>
+                        }
+                      </td>
+                    }
+                  </tr>
+                }
+                <tr [style.height.px]="layout().day">
+                  @if (w.sprints.length === 0 && w.lanes.length === 0) {
+                    <th scope="rowgroup" class="week">
+                      <ng-container
+                        [ngTemplateOutlet]="weekHead"
+                        [ngTemplateOutletContext]="{ $implicit: w }"
+                      />
+                    </th>
+                  }
+                  @for (c of w.cells; track c.iso) {
+                    <td
+                      class="day"
+                      data-testid="calendar-cell"
+                      [attr.data-date]="c.iso"
+                      [attr.data-today]="c.today"
+                      [attr.data-in-month]="c.inMonth"
+                      [class.today]="c.today"
+                      [class.outside]="!c.inMonth"
+                      [class.busy]="total(c.iso) > 0"
+                    >
+                      @if (total(c.iso) > 0) {
+                        <button
+                          type="button"
+                          class="cell"
+                          data-testid="cell-open"
+                          aria-haspopup="dialog"
+                          [style.height.px]="layout().day - 1"
+                          (click)="openDay(c.iso)"
+                        >
+                          <span class="date"
+                            ><span aria-hidden="true">{{ c.day }}</span
+                            ><span class="visually-hidden">{{ longDate(c.iso) }}: </span>
+                            @if (hidden(c.iso) > 0) {
+                              <span class="more" data-testid="cell-more"
+                                >+{{ hidden(c.iso)
+                                }}<span class="visually-hidden"> more</span></span
+                              >
+                            }
+                          </span>
+                          <span class="chips">
+                            @for (m of shownMilestones(c.iso); track m.id) {
+                              <span
+                                class="chip milestone"
                                 data-testid="calendar-milestone"
                                 [attr.data-state]="m.state"
                                 [class.late]="m.late"
                               >
-                                <span class="name"
-                                  ><span aria-hidden="true">◆ </span
-                                  ><a
-                                    [href]="'/projects/' + m.projectId + '/trains/' + m.trainId"
-                                    (click)="openTrain($event, m)"
-                                    >{{ m.name }}</a
-                                  ></span
-                                >
-                                <span class="meta"
-                                  >{{ m.trainName }} ·
-                                  {{ m.state === 'reached' ? 'Reached' : 'Open' }}</span
-                                >
-                                @if (m.late) {
-                                  <strong class="flag">Late</strong>
-                                }
-                              </li>
+                                <span class="mark" aria-hidden="true">{{
+                                  m.late ? '!' : '◆'
+                                }}</span>
+                                <span class="text">{{ m.name }}</span>
+                                <span class="visually-hidden"
+                                  >, milestone of {{ m.trainName }},
+                                  {{ m.state === 'reached' ? 'Reached' : 'Open' }}
+                                  {{ m.late ? ', Late' : '' }};
+                                </span>
+                              </span>
                             }
                             @for (e of shown(c.iso); track e.serviceVersionId + e.stageId) {
-                              <li
-                                [class]="'card entry tone-' + tone(e.stageName)"
+                              <span
+                                [class]="'chip tone-' + tone(e.stageName)"
                                 data-testid="calendar-entry"
                                 [attr.data-kind]="e.state === 'released' ? 'released' : 'planned'"
                                 [class.late]="e.late"
-                                [class.released]="e.state === 'released'"
                               >
-                                <span class="name"
-                                  ><a
-                                    [href]="
-                                      '/projects/' + e.projectId + '/versions/' + e.serviceVersionId
-                                    "
-                                    (click)="open($event, e)"
-                                    >{{ e.serviceName }} {{ e.version }}</a
-                                  ></span
-                                >
-                                @if (trainLabel(e.serviceVersionId); as label) {
-                                  <span class="meta">{{ label }}</span>
-                                }
-                                <span class="foot">
-                                  <span class="pill">{{ e.stageName }}</span>
-                                  <span class="meta">{{
-                                    e.state === 'released' ? 'Released' : label(e.state)
-                                  }}</span>
-                                  @if (e.late) {
-                                    <strong class="flag">Late</strong>
-                                  }
+                                <span class="mark" aria-hidden="true">{{ mark(e) }}</span>
+                                <span class="text">{{ e.serviceName }} {{ e.version }}</span>
+                                <span class="visually-hidden"
+                                  >, {{ e.stageName }}, {{ label(e.state) }}
+                                  {{ e.late ? ', Late' : '' }}
+                                  {{
+                                    trainLabel(e.serviceVersionId)
+                                      ? ', ' + trainLabel(e.serviceVersionId)
+                                      : ''
+                                  }};
                                 </span>
-                              </li>
+                              </span>
                             }
-                          </ul>
-                          @if (hidden(c.iso) > 0) {
-                            <a
-                              class="more"
-                              data-testid="cell-more"
-                              [href]="'/calendar?view=week&date=' + c.iso"
-                              (click)="showWeek($event, c.iso)"
-                              >+{{ hidden(c.iso) }} more</a
-                            >
-                          }
-                        </td>
+                          </span>
+                        </button>
+                      } @else {
+                        <div class="cell" [style.height.px]="layout().day - 1">
+                          <span class="date"
+                            ><span aria-hidden="true">{{ c.day }}</span
+                            ><span class="visually-hidden">{{ longDate(c.iso) }}</span></span
+                          >
+                        </div>
                       }
-                    </tr>
+                    </td>
                   }
-                </tbody>
-              </table>
-            </div>
-          </section>
-        }
-      </div>
+                </tr>
+              </tbody>
+            }
+          </table>
+        </div>
+      }
       @if (panelId(); as id) {
-        <app-train-panel [trainId]="id" [today]="today" (closed)="closePanel()" />
+        <app-train-panel class="panel" [trainId]="id" [today]="today" (closed)="closePanel()" />
       }
     </div>
+
+    <ng-template #weekHead let-w>
+      <span class="visually-hidden">Calendar week </span>{{ w.number }}
+      @if (w.hidden > 0) {
+        <span
+          class="more"
+          data-testid="week-more-trains"
+          [title]="w.hidden + ' more release trains'"
+          >+{{ w.hidden }}<span class="visually-hidden"> more release trains</span></span
+        >
+      }
+    </ng-template>
+
+    <app-modal #dayDialog data-testid="day-dialog">
+      <ix-modal-header>{{ longDate(day()) }}</ix-modal-header>
+      <ix-modal-content>
+        @if (daySprints().length > 0) {
+          <p class="soft" data-testid="day-sprints">{{ daySprints().join(' · ') }}</p>
+        }
+        @if (milestonesOn(day()).length > 0) {
+          <h3>Milestones</h3>
+          <ul class="plain">
+            @for (m of milestonesOn(day()); track m.id) {
+              <li>
+                <span aria-hidden="true">◆ </span
+                ><a
+                  data-testid="day-milestone"
+                  [href]="'/projects/' + m.projectId + '/trains/' + m.trainId"
+                  (click)="leave($event, ['/projects', m.projectId, 'trains', m.trainId])"
+                  >{{ m.name }}</a
+                >
+                <span class="soft">
+                  {{ m.trainName }} · {{ m.state === 'reached' ? 'Reached' : 'Open' }}</span
+                >
+                @if (m.late) {
+                  <strong class="flag"> Late</strong>
+                }
+              </li>
+            }
+          </ul>
+        }
+        @for (p of tree(); track p.id) {
+          <details open class="tree" data-testid="day-project">
+            <summary>
+              <app-icon name="doc" /> {{ p.name }}
+              <span class="soft">Project</span>
+            </summary>
+            <ul>
+              @for (s of p.services; track s.id) {
+                <li data-testid="day-service">
+                  <span class="service"><app-icon name="cube" /> {{ s.name }}</span>
+                  <ul>
+                    @for (v of s.versions; track v.id) {
+                      <li>
+                        <a
+                          data-testid="day-version"
+                          [href]="'/projects/' + p.id + '/versions/' + v.id"
+                          (click)="leave($event, ['/projects', p.id, 'versions', v.id])"
+                          >{{ v.version }}</a
+                        >
+                        @for (e of v.stages; track e.stageId) {
+                          <span [class]="'pill tone-' + tone(e.stageName)" data-testid="day-stage"
+                            ><span aria-hidden="true">{{ mark(e) }}</span> {{ e.stageName }} ·
+                            {{ label(e.state) }}{{ e.late ? ' · Late' : '' }}</span
+                          >
+                        }
+                        @if (trainLabel(v.id); as name) {
+                          <span class="soft"><app-icon name="train" /> {{ name }}</span>
+                        }
+                      </li>
+                    }
+                  </ul>
+                </li>
+              }
+            </ul>
+          </details>
+        }
+      </ix-modal-content>
+    </app-modal>
   `,
   styles: `
     :host {
       display: block;
     }
-    .head {
+    .head,
+    .bar {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
-      justify-content: space-between;
-      gap: var(--theme-space-3, 0.75rem);
+      gap: 0.5rem 1rem;
+      margin-block-end: 0.5rem;
     }
     .head h1 {
+      flex: 1;
       margin: 0;
     }
-    .subtitle {
-      margin: var(--theme-space-1, 0.25rem) 0 0;
-    }
-    .search {
-      width: min(22rem, 100%);
-    }
-    .tabs {
-      display: flex;
-      flex-wrap: wrap;
-      gap: var(--theme-space-2, 0.5rem);
-      margin-block: var(--theme-space-4, 1rem);
-    }
-    .tabs a {
-      display: inline-flex;
-      align-items: center;
-      gap: var(--theme-space-2, 0.5rem);
-      padding: var(--theme-space-2, 0.5rem) var(--theme-space-4, 1rem);
-      border: 1px solid var(--si-sys-color-border-3);
-      border-radius: var(--theme-space-2, 0.5rem);
-      background: var(--si-sys-color-background-1);
-      color: inherit;
-      font-weight: 600;
-      text-decoration: none;
-    }
-    .tabs a.active {
-      border-color: transparent;
-      background: var(--si-sys-color-background-accent);
-      color: var(--si-sys-color-text-on-accent);
-    }
-    .filters {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: flex-end;
-      gap: var(--theme-space-3, 0.75rem);
-      margin-block-end: var(--theme-space-4, 1rem);
-    }
-    .filters ix-select {
-      width: 10.5rem;
-    }
-    .checks {
-      display: flex;
-      flex-direction: column;
-    }
-    .actions {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: var(--theme-space-3, 0.75rem);
-      margin-inline-start: auto;
-    }
-    .seg,
     .nav {
       display: flex;
-      gap: var(--theme-space-1, 0.25rem);
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.25rem;
+    }
+    .title {
+      min-width: 9.5rem;
+      margin: 0;
+      font-size: 1rem;
+      font-weight: 700;
+      text-align: center;
+    }
+    .search {
+      width: min(19rem, 100%);
+    }
+    .filters {
+      position: relative;
+    }
+    .filters summary {
+      padding: 0.25rem 0.75rem;
+      border: 1px solid var(--cs-input-border);
+      border-radius: 8px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .count {
+      display: inline-block;
+      min-width: 1.25rem;
+      border-radius: 10px;
+      background: var(--cs-accent);
+      color: var(--cs-on-accent);
+      font-size: 0.75rem;
+      line-height: 1.25rem;
+      text-align: center;
+    }
+    .filter-panel {
+      position: absolute;
+      z-index: 10;
+      display: grid;
+      gap: 0.5rem;
+      width: 16rem;
+      margin-block-start: 0.25rem;
+      padding: 1rem;
+      border: 1px solid var(--cs-border);
+      border-radius: 12px;
+      background: var(--cs-container);
+      box-shadow: 0 8px 24px rgb(0 7 22 / 0.2);
+    }
+    .legend {
+      display: flex;
+      flex: 1;
+      flex-wrap: wrap;
+      gap: 0 0.75rem;
+      margin: 0;
+      padding: 0;
+      color: var(--cs-secondary);
+      font-size: 0.75rem;
+      list-style: none;
+    }
+    .swatch {
+      display: inline-block;
+      width: 0.625rem;
+      height: 0.625rem;
+      margin-inline-end: 0.25rem;
+      border-radius: 3px;
+      background: var(--tone-bar);
+    }
+    .late-mark,
+    .flag {
+      color: var(--cs-err-text);
+      font-weight: 700;
     }
     .layout {
       display: grid;
       grid-template-columns: minmax(0, 1fr);
-      gap: var(--theme-space-3, 0.75rem);
+      gap: 0.75rem;
       align-items: start;
     }
     .layout.with-panel {
       grid-template-columns: minmax(0, 1fr) 19rem;
     }
+    .panel {
+      display: block;
+      max-height: var(--area);
+      overflow-y: auto;
+    }
     @media (max-width: 64rem) {
       .layout.with-panel {
         grid-template-columns: minmax(0, 1fr);
       }
-      app-train-panel {
+      .panel {
         order: -1;
+        max-height: none;
       }
     }
-    .main {
-      display: grid;
-      gap: var(--theme-space-3, 0.75rem);
-      min-width: 0;
-    }
-    .month {
-      border: 1px solid var(--si-sys-color-border-3);
-      border-radius: var(--theme-space-2, 0.5rem);
-      background: var(--si-sys-color-background-1);
+    .frame {
+      border: 1px solid var(--cs-border);
+      border-radius: 12px;
+      background: var(--cs-container);
       overflow: hidden;
-    }
-    .month-head {
-      display: flex;
-      align-items: center;
-      gap: var(--theme-space-3, 0.75rem);
-      padding: var(--theme-space-2, 0.5rem) var(--theme-space-3, 0.75rem);
-    }
-    .title {
-      flex: 1;
-      margin: 0;
-      font-size: inherit;
-      font-weight: 600;
-    }
-    .scroll {
-      overflow-x: auto;
     }
     .grid {
       width: 100%;
-      min-width: 48rem;
       table-layout: fixed;
-      border-collapse: collapse;
+      border-spacing: 0;
+      border-collapse: separate;
     }
     th,
     td {
-      border: 1px solid var(--si-sys-color-border-3);
-      padding: var(--theme-space-2, 0.5rem);
-      vertical-align: top;
-      text-align: start;
+      box-sizing: border-box;
+      padding: 0;
+      overflow: hidden;
     }
-    th:first-child,
-    td:first-child {
-      border-inline-start: 0;
-    }
-    th:last-child,
-    td:last-child {
-      border-inline-end: 0;
-    }
-    th {
-      background: var(--si-sys-color-background-2);
+    thead th {
+      background: var(--cs-raised);
+      font-size: 0.75rem;
       font-weight: 600;
+      text-align: center;
     }
-    td {
-      height: 6.5rem;
+    th.week {
+      width: 2.5rem;
+      background: var(--cs-raised);
+      color: var(--cs-secondary);
+      font-size: 0.75rem;
+      text-align: center;
     }
-    td.outside {
-      background: var(--si-sys-color-background-2, transparent);
-    }
-    td.outside .day {
-      color: var(--si-sys-color-text-weak);
-    }
-    td.today {
-      outline: 2px solid var(--si-sys-color-focus-border, currentColor);
-      outline-offset: -2px;
+    /* One line above each week and one before each day. */
+    tbody tr:first-child > * {
+      border-block-start: 1px solid var(--cs-border);
     }
     .day {
+      border-inline-start: 1px solid var(--cs-border-soft);
+      vertical-align: top;
+    }
+    .sprint {
+      color: #0f141a;
+      font-size: 0.6875rem;
+      font-weight: 700;
+      line-height: 1;
+      text-align: center;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .train {
+      display: block;
+      box-sizing: border-box;
+      width: 100%;
+      height: 18px;
+      padding: 0 0.5rem;
+      overflow: hidden;
+      border: 0;
+      background: var(--cs-accent);
+      color: var(--cs-on-accent);
+      font: inherit;
+      font-size: 0.75rem;
+      font-weight: 600;
+      line-height: 18px;
+      text-align: start;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      cursor: pointer;
+    }
+    .train.starts {
+      border-start-start-radius: 9px;
+      border-end-start-radius: 9px;
+    }
+    .train.ends {
+      border-start-end-radius: 9px;
+      border-end-end-radius: 9px;
+    }
+    .train:hover,
+    .train[aria-pressed='true'] {
+      text-decoration: underline;
+    }
+    .cell {
+      display: flex;
+      box-sizing: border-box;
+      gap: 0.25rem;
+      width: 100%;
+      padding: 2px;
+      overflow: hidden;
+      border: 0;
+      background: transparent;
+      color: inherit;
+      font: inherit;
+      text-align: start;
+    }
+    .busy {
+      background: var(--cs-selected);
+    }
+    button.cell {
+      cursor: pointer;
+    }
+    button.cell:hover {
+      box-shadow: inset 0 0 0 1px var(--cs-accent);
+    }
+    button.cell:focus-visible,
+    .train:focus-visible {
+      outline: 2px solid var(--cs-accent-hover);
+      outline-offset: -2px;
+    }
+    .date {
+      display: flex;
+      flex: none;
+      flex-direction: column;
+      width: 1.375rem;
+      font-size: 0.75rem;
+      font-weight: 600;
+      line-height: 18px;
+      text-align: center;
+    }
+    .outside .date {
+      color: var(--cs-secondary);
+      font-weight: 400;
+    }
+    .today .date > span:first-child {
+      border-radius: 9px;
+      background: var(--cs-accent);
+      color: var(--cs-on-accent);
+    }
+    .week .more {
+      display: block;
+    }
+    .more {
+      color: var(--cs-accent);
+    }
+    .chips {
+      display: flex;
+      flex: 1;
+      flex-direction: column;
+      gap: 1px;
+      min-width: 0;
+    }
+    .chip {
+      display: flex;
+      flex: none;
+      box-sizing: border-box;
+      height: 18px;
+      padding-inline-end: 0.25rem;
+      overflow: hidden;
+      border-inline-start: 3px solid var(--tone-bar);
+      border-radius: 4px;
+      background: var(--tone-bg);
+      color: var(--tone-text);
+      font-size: 0.6875rem;
+      line-height: 18px;
+      white-space: nowrap;
+    }
+    .chip .text {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .mark {
+      flex: none;
+      width: 0.875rem;
+      text-align: center;
+    }
+    .chip.late .mark {
+      background: var(--cs-err-text);
+      color: var(--cs-container);
+      font-weight: 700;
+    }
+    .chip.late {
+      border-inline-start-color: var(--cs-err-text);
+    }
+    .milestone {
+      --tone-bar: var(--cs-heading);
+      --tone-bg: transparent;
+      --tone-text: var(--cs-heading);
       font-weight: 600;
     }
-    .entries {
+    .tree {
+      margin-block-start: 0.75rem;
+    }
+    .tree summary {
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .tree ul {
+      margin: 0;
+      padding-inline-start: 1.25rem;
+      border-inline-start: 1px solid var(--cs-border);
+      margin-inline-start: 0.375rem;
+      list-style: none;
+    }
+    .tree li {
+      padding-block: 0.25rem;
+    }
+    .service {
+      font-weight: 600;
+    }
+    .plain {
       margin: 0;
       padding: 0;
       list-style: none;
     }
-    .card {
-      display: flex;
-      flex-direction: column;
-      gap: var(--theme-space-1, 0.25rem);
-      margin-block-start: var(--theme-space-1, 0.25rem);
-      padding: var(--theme-space-1, 0.25rem) var(--theme-space-2, 0.5rem);
-      border-inline-start: 3px dashed var(--tone-bar);
-      border-radius: var(--theme-space-1, 0.25rem);
-      background: color-mix(in srgb, var(--tone-bar) 8%, transparent);
-      overflow-wrap: anywhere;
-    }
-    .entry.released,
-    .milestone {
-      border-inline-start-style: solid;
-    }
-    .milestone {
-      --tone-bar: var(--si-ref-color-data-deep-blue-500);
-    }
-    .milestone[data-state='open'] .name > span[aria-hidden] {
-      opacity: 0.5;
-    }
-    .name {
-      font-weight: 600;
-    }
-    .name a {
-      color: inherit;
-      text-decoration: none;
-    }
-    .name a:hover {
-      text-decoration: underline;
-    }
-    .foot {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: var(--theme-space-1, 0.25rem);
-    }
     .pill {
-      padding: 0 var(--theme-space-2, 0.5rem);
-      border-radius: var(--theme-space-4, 1rem);
+      display: inline-block;
+      margin-inline-start: 0.5rem;
+      padding: 0 0.5rem;
+      border-radius: 1rem;
       background: var(--tone-bg);
       color: var(--tone-text);
+      font-size: 0.8125rem;
       font-weight: 600;
     }
     .tone-0 {
@@ -613,16 +871,9 @@ const MAX_PAGES = 5;
       --tone-bg: var(--si-ref-color-data-purple-100);
       --tone-text: var(--si-ref-color-data-purple-900);
     }
-    .flag {
-      color: var(--si-sys-color-text-error, inherit);
-    }
-    .meta,
     .soft {
-      color: var(--si-sys-color-text-weak);
-    }
-    .more {
-      display: inline-block;
-      margin-block-start: var(--theme-space-1, 0.25rem);
+      color: var(--cs-secondary);
+      font-weight: 400;
     }
     .visually-hidden {
       position: absolute;
@@ -631,12 +882,38 @@ const MAX_PAGES = 5;
       overflow: hidden;
       clip-path: inset(50%);
     }
+    /* On a phone a day is too narrow for text: the mark and the color stay. */
+    @media (max-width: 40rem) {
+      th.week {
+        width: 1.75rem;
+      }
+      .cell {
+        flex-direction: column;
+        gap: 0;
+      }
+      .date {
+        flex-direction: row;
+        gap: 0.25rem;
+        width: auto;
+      }
+      .chips {
+        flex-flow: row wrap;
+      }
+      .chip {
+        padding: 0;
+      }
+      .chip .text {
+        display: none;
+      }
+    }
   `,
 })
 export class ScheduleCalendar implements OnInit, OnDestroy {
   protected readonly sprints = new SprintSchedules(inject(SPRINT_API));
   private readonly refreshSprints = () => this.sprints.refresh();
   private readonly api = inject(SCHEDULE_API);
+  private readonly projects = inject(ProjectsService);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
 
@@ -655,17 +932,9 @@ export class ScheduleCalendar implements OnInit, OnDestroy {
 
   protected readonly title = computed(() => titleOf(this.params()));
   protected readonly today = todayOf(new Date());
-  protected readonly tabs = [
-    { label: 'Calendar', href: '/calendar', icon: 'calendar' },
-    { label: 'Release Trains', href: '/projects', icon: 'train' },
-    { label: 'Services', href: '/services', icon: 'cube' },
-    { label: 'Dependencies', href: '/', icon: 'graph' },
-  ];
   private readonly gridTrains = signal<TimelineResult['items']>([]);
-  private readonly stripItems = signal<TimelineResult['items']>([]);
   private readonly memberIds = signal<Map<string, string[]>>(new Map());
   protected readonly membersError = signal<ApiError | null>(null);
-  protected readonly past = computed(() => this.query().get('past') === 'true');
   protected readonly panelId = computed(() => {
     const id = this.query().get('panel') ?? '';
     return ID.test(id) ? id : '';
@@ -676,7 +945,7 @@ export class ScheduleCalendar implements OnInit, OnDestroy {
   );
   private readonly order = computed(() =>
     stageOrder(
-      this.stripItems().map((t) => t.stageWindows),
+      this.gridTrains().map((t) => t.stageWindows),
       this.items().map((e) => e.stageName),
     ),
   );
@@ -684,17 +953,9 @@ export class ScheduleCalendar implements OnInit, OnDestroy {
     ...new Set([...this.order(), ...this.chosenStages()]),
   ]);
   protected readonly allTrains = computed(() => {
-    const byId = new Map<string, CalendarTrain>();
-    for (const t of [...this.gridTrains(), ...this.stripItems()]) byId.set(t.train.id, t.train);
-    return [...byId.values()].sort((a, b) => a.name.localeCompare(b.name));
+    const trains: CalendarTrain[] = this.gridTrains().map((t) => t.train);
+    return trains.sort((a, b) => a.name.localeCompare(b.name));
   });
-  protected readonly strip = computed<StripTrain[]>(() =>
-    stripTrains(
-      this.stripItems().map((t) => ({ ...t.train, milestones: t.milestones })),
-      this.today,
-      this.past(),
-    ),
-  );
   private readonly trainsOf = computed(() =>
     trainsByVersion(
       this.gridTrains().map(({ train }) => ({
@@ -711,15 +972,85 @@ export class ScheduleCalendar implements OnInit, OnDestroy {
     });
   });
   private readonly byDay = computed(() => groupByDay(this.visible()));
-  protected readonly rows = computed(() => {
+  /** The schedules that are there, with the name of their project. */
+  private readonly schedules = computed(() =>
+    [...this.sprints.states()].flatMap(([id, load]) =>
+      load.status === 'ready' ? [{ project: this.projectName(id), schedule: load.schedule }] : [],
+    ),
+  );
+  protected readonly failedSprints = computed(
+    () => new Map([...this.sprints.states()].filter(([, load]) => load.status === 'error')),
+  );
+  protected readonly weeks = computed(() => {
+    const { view } = this.params();
+    const chosen = this.query().get('train');
+    const trains = this.allTrains().filter((t) => !chosen || t.id === chosen);
     const cells = cellsFor(this.params(), new Date());
-    return Array.from({ length: cells.length / 7 }, (_, i) => cells.slice(i * 7, i * 7 + 7));
+    return Array.from({ length: cells.length / 7 }, (_, i) => {
+      const days = cells.slice(i * 7, i * 7 + 7);
+      const [from, to] = [days[0].iso, days[6].iso];
+      return {
+        from,
+        cells: days,
+        number: isoWeek(from),
+        ...weekLanes(trains, from, to, MAX_LANES[view]),
+        sprints: weekSprints(this.schedules(), from, to, MAX_SPRINT_ROWS[view]),
+      };
+    });
   });
+  private readonly area = viewChild.required<ElementRef<HTMLElement>>('area');
+  private readonly dayDialog = viewChild.required<AppModal>('dayDialog');
+  protected readonly height = signal(600);
+  protected readonly layout = computed(() =>
+    layoutOf(
+      this.height(),
+      this.weeks().map((w) => w.lanes.length),
+      this.weeks().map((w) => w.sprints.length),
+    ),
+  );
+  /** The day the dialog shows. */
+  protected readonly day = signal('');
+  protected readonly tree = computed(() => dayTree(this.byDay().get(this.day()) ?? []));
+  protected readonly daySprints = computed(() => {
+    const day = this.day();
+    if (!day) return [];
+    return this.schedules().flatMap(({ project, schedule }) => {
+      const number = sprintAt(schedule, day);
+      return number === undefined ? [] : [`${project}: Sprint ${number}`];
+    });
+  });
+  /** The stages that can be seen, with their color. */
+  protected readonly legend = computed(() => {
+    const seen = new Set(this.visible().map((e) => e.stageName));
+    return this.order().filter((name) => seen.has(name));
+  });
+  protected readonly active = computed(
+    () =>
+      ['train', 'stages', 'state', 'late', 'includeArchived'].filter((k) => this.query().get(k))
+        .length,
+  );
+  private observer: ResizeObserver | undefined;
+  private readonly fit = () => {
+    const top = this.area().nativeElement.getBoundingClientRect().top + window.scrollY;
+    // The border of the frame is not part of the rows.
+    this.height.set(Math.floor(window.innerHeight - top - BOTTOM - 2));
+  };
 
   constructor() {
     effect(() => {
-      const projects = this.strip().map((train) => train.projectId);
-      untracked(() => this.sprints.sync(projects));
+      const projects = new Set([
+        ...this.gridTrains().map((t) => t.train.projectId),
+        ...this.items().map((e) => e.projectId),
+      ]);
+      untracked(() => this.sprints.sync([...projects].slice(0, MAX_SPRINT_PROJECTS)));
+    });
+    // What is above the grid (messages, wrapped controls) changes the room for it.
+    afterNextRender(() => {
+      this.observer = new ResizeObserver(this.fit);
+      this.observer.observe(document.body);
+      this.observer.observe(this.host.nativeElement);
+      window.addEventListener('resize', this.fit);
+      this.fit();
     });
   }
 
@@ -740,6 +1071,9 @@ export class ScheduleCalendar implements OnInit, OnDestroy {
   ngOnDestroy(): void {
     window.removeEventListener('focus', this.refreshSprints);
     window.removeEventListener('tracersaurus:sprint-changed', this.refreshSprints);
+    window.removeEventListener('resize', this.fit);
+    this.observer?.disconnect();
+    clearTimeout(this.timer);
     this.sprints.destroy();
   }
 
@@ -747,9 +1081,58 @@ export class ScheduleCalendar implements OnInit, OnDestroy {
     return this.query().get(name) ?? '';
   }
 
+  private projectName(id: string): string {
+    return (
+      this.projects.projects().find((p) => p.id === id)?.name ??
+      this.items().find((e) => e.projectId === id)?.projectName ??
+      'Project'
+    );
+  }
+
+  protected total(day: string): number {
+    return (this.byDay().get(day)?.length ?? 0) + this.milestonesOn(day).length;
+  }
+
+  protected shownMilestones(day: string): DayMilestone[] {
+    return this.milestonesOn(day).slice(0, this.layout().entries);
+  }
+
   protected shown(day: string): ScheduleEntryInfo[] {
-    const all = this.byDay().get(day) ?? [];
-    return this.params().view === 'week' ? all : all.slice(0, PER_CELL);
+    const room = Math.max(0, this.layout().entries - this.milestonesOn(day).length);
+    return (this.byDay().get(day) ?? []).slice(0, room);
+  }
+
+  protected hidden(day: string): number {
+    return Math.max(0, this.total(day) - this.layout().entries);
+  }
+
+  protected mark(e: ScheduleEntryInfo): string {
+    if (e.late) return '!';
+    return e.state === 'released' ? '✓' : '○';
+  }
+
+  protected longDate(iso: string): string {
+    if (!iso) return '';
+    return new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', dateStyle: 'full' }).format(
+      Date.parse(`${iso}T00:00:00Z`),
+    );
+  }
+
+  protected trainTitle(t: CalendarTrain): string {
+    return `${t.name}: ${formatDate(t.startDate)} – ${formatDate(t.endDate)}, ${trainPhase(t, this.today)}`;
+  }
+
+  protected openDay(day: string): void {
+    this.day.set(day);
+    void this.dayDialog().showModal();
+  }
+
+  /** Follows a link of the dialog; a click with a modifier key keeps the browser's behavior. */
+  protected leave(event: MouseEvent, path: string[]): void {
+    if (event.ctrlKey || event.metaKey || event.shiftKey) return;
+    event.preventDefault();
+    void this.dayDialog().dismissModal();
+    void this.router.navigate(path);
   }
 
   protected milestonesOn(day: string): DayMilestone[] {
@@ -769,15 +1152,6 @@ export class ScheduleCalendar implements OnInit, OnDestroy {
     return trains.length === 1 ? trains[0].name : `${trains[0].name} +${trains.length - 1}`;
   }
 
-  protected follow(event: Event, href: string): void {
-    event.preventDefault();
-    this.go_to(href);
-  }
-
-  protected go_to(href: string): void {
-    void this.router.navigateByUrl(href);
-  }
-
   protected pickMonth(value: string | string[]): void {
     const month = Array.isArray(value) ? value[0] : value;
     if (!month || month === this.params().date.slice(0, 7)) return;
@@ -786,10 +1160,6 @@ export class ScheduleCalendar implements OnInit, OnDestroy {
 
   protected pickStages(value: string | string[]): void {
     void this.setFilter('stages', (Array.isArray(value) ? value : [value]).join(','));
-  }
-
-  protected setPast(on: boolean): void {
-    void this.setFilter('past', on ? 'true' : '');
   }
 
   protected openPanel(id: string): void {
@@ -812,16 +1182,6 @@ export class ScheduleCalendar implements OnInit, OnDestroy {
     setTimeout(() => URL.revokeObjectURL(url));
   }
 
-  protected openTrain(event: Event, m: DayMilestone): void {
-    event.preventDefault();
-    void this.router.navigate(['/projects', m.projectId, 'trains', m.trainId]);
-  }
-
-  protected hidden(day: string): number {
-    if (this.params().view === 'week') return 0;
-    return Math.max(0, (this.byDay().get(day)?.length ?? 0) - PER_CELL);
-  }
-
   protected tableHref(): string {
     return `/releases?${tableQuery(rangeFor(this.params()), this.query())}`;
   }
@@ -829,11 +1189,6 @@ export class ScheduleCalendar implements OnInit, OnDestroy {
   protected toTable(event: Event): void {
     event.preventDefault();
     void this.router.navigateByUrl(this.tableHref());
-  }
-
-  protected open(event: Event, e: ScheduleEntryInfo): void {
-    event.preventDefault();
-    void this.router.navigate(['/projects', e.projectId, 'versions', e.serviceVersionId]);
   }
 
   protected move(direction: -1 | 1): void {
@@ -846,11 +1201,6 @@ export class ScheduleCalendar implements OnInit, OnDestroy {
 
   protected setView(view: View): void {
     if (view !== this.params().view) void this.go({ ...this.params(), view });
-  }
-
-  protected showWeek(event: Event, day: string): void {
-    event.preventDefault();
-    void this.go({ view: 'week', date: day });
   }
 
   protected search(text: string): void {
@@ -895,7 +1245,6 @@ export class ScheduleCalendar implements OnInit, OnDestroy {
     const f = this.query();
     this.loading.set(true);
     void this.loadMilestones(ticket, from, to);
-    void this.loadStrip(ticket);
     try {
       const all: ScheduleEntryInfo[] = [];
       let cursor: string | undefined;
@@ -951,17 +1300,6 @@ export class ScheduleCalendar implements OnInit, OnDestroy {
       this.milestones.set(new Map());
       this.gridTrains.set([]);
       this.milestonesError.set(e instanceof ApiError ? e : new ApiError(0, 'Request failed'));
-    }
-  }
-
-  /** The trains of the strip. Without them the strip is hidden; the grid does not depend on it. */
-  private async loadStrip(ticket: number): Promise<void> {
-    const { from, to } = stripRange(this.params().date);
-    try {
-      const timeline = await this.api.timeline(from, to, false);
-      if (ticket === this.load) this.stripItems.set(timeline.items);
-    } catch {
-      if (ticket === this.load) this.stripItems.set([]);
     }
   }
 
