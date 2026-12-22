@@ -452,6 +452,16 @@ fn tools() -> Vec<Tool> {
                 No,
             )
         },
+        Tool {
+            body: Payload::None,
+            ..write(
+                "remove_train_member",
+                "Remove a service version from a train.",
+                Method::DELETE,
+                "/trains/{trainId}/members/{serviceVersionId}",
+                No,
+            )
+        },
         read(
             "list_version_trains",
             "Trains a service version belongs to.",
@@ -1044,7 +1054,8 @@ mod tests {
         assert_eq!(names.len(), all.len());
         assert!(all.iter().all(|t| t.method != Method::DELETE
             || t.name == "remove_dependency"
-            || t.name == "delete_milestone"));
+            || t.name == "delete_milestone"
+            || t.name == "remove_train_member"));
     }
 
     #[test]

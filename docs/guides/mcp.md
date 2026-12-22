@@ -38,7 +38,7 @@ In dev mode (`--dev-mode`, local only) no header is needed.
 
 ## 3. What the tools do
 
-* Names are verbs: `list_projects`, `get_service_version`, `find_dependents`, `record_stage_event`. Reads carry `readOnlyHint`; `remove_dependency` carries `destructiveHint`. There are no other delete tools.
+* Names are verbs: `list_projects`, `get_service_version`, `find_dependents`, `record_stage_event`. Reads carry `readOnlyHint`; the delete tools `remove_dependency`, `delete_milestone` and `remove_train_member` carry `destructiveHint`. There are no other delete tools, and none for API keys.
 * Arguments: path ids by name, query parameters by name (`limit`, `cursor`, filters), `body` for the JSON body of write tools.
 * Get tools return the `etag`. Update tools need it as the `etag` argument; a stale one is a 412 problem, a missing one a 428 problem. After a 412, read again before writing.
 * `record_stage_event` takes an optional `idempotencyKey`.
