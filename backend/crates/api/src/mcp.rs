@@ -471,6 +471,16 @@ fn tools() -> Vec<Tool> {
             "/trains/{trainId}/milestones/{name}",
             No,
         ),
+        Tool {
+            body: Payload::None,
+            ..write(
+                "delete_milestone",
+                "Delete a milestone from a train.",
+                Method::DELETE,
+                "/trains/{trainId}/milestones/{name}",
+                No,
+            )
+        },
         write(
             "record_milestone_reached",
             "Record that a milestone was reached.",
@@ -1032,10 +1042,9 @@ mod tests {
         names.sort_unstable();
         names.dedup();
         assert_eq!(names.len(), all.len());
-        assert!(
-            all.iter()
-                .all(|t| t.method != Method::DELETE || t.name == "remove_dependency")
-        );
+        assert!(all.iter().all(|t| t.method != Method::DELETE
+            || t.name == "remove_dependency"
+            || t.name == "delete_milestone"));
     }
 
     #[test]

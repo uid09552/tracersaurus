@@ -51,7 +51,7 @@ impl SprintRepository for Store {
     ) -> Fut<'a, Result<Option<SprintState>, SprintError>> {
         Box::pin(async move {
             Ok((tenant.as_str() == TENANT && project == PROJECT)
-                .then(|| self.0.lock().unwrap().clone()))
+                .then(|| self.0.lock().unwrap_or_else(|e| e.into_inner()).clone()))
         })
     }
     fn replace<'a>(
@@ -63,7 +63,7 @@ impl SprintRepository for Store {
         _: Actor,
     ) -> Fut<'a, Result<SprintState, SprintError>> {
         Box::pin(async move {
-            let mut state = self.0.lock().unwrap();
+            let mut state = self.0.lock().unwrap_or_else(|e| e.into_inner());
             if revision != state.revision {
                 return Err(SprintError::PreconditionFailed);
             }
@@ -77,8 +77,8 @@ impl SprintRepository for Store {
 fn app(service: Arc<Sprints>, tenant: &str, role: Role) -> axum::Router {
     let context = AuthContext {
         method: AuthMethod::Dev,
-        tenant_id: TenantId::new(tenant).unwrap(),
-        tenant: TenantName::new("acme").unwrap(),
+        tenant_id: TenantId::new(tenant).unwrap_or_else(|e| unreachable!("{e}")),
+        tenant: TenantName::new("acme").unwrap_or_else(|e| unreachable!("{e}")),
         user_id: "user".into(),
         subject: "subject".into(),
         display_name: "User".into(),
