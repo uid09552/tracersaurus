@@ -126,9 +126,14 @@ test.describe('release calendar (REQ-SCH-005)', () => {
     await expect.poll(() => schedule.requests.length).toBe(2);
     const day = cell(page, '2027-01-12');
     await expect(day.locator('[data-testid="cell-more"]')).toBeVisible();
-    const fit = await day.locator('[data-testid="calendar-entry"]').count();
-    expect(fit).toBeGreaterThan(0);
-    await expect(day.locator('[data-testid="cell-more"]')).toHaveText(`+${5 - fit} more`);
+    // The sprints arrive later and take room: compare until both numbers belong together.
+    await expect
+      .poll(async () => {
+        const fit = await day.locator('[data-testid="calendar-entry"]').count();
+        const more = await day.locator('[data-testid="cell-more"]').innerText();
+        return fit > 0 ? fit + Number.parseInt(more.replace('+', ''), 10) : 0;
+      })
+      .toBe(5);
     await day.getByRole('button').click();
     await expect(byId(page, 'day-version')).toHaveCount(5);
   });
@@ -369,6 +374,9 @@ test.describe('release calendar with release trains (REQ-SCH-007 to 011)', () =>
   });
 
   test('a week counts the release trains that have no room (REQ-SCH-008)', async ({ page }) => {
+    await page.clock.setFixedTime(new Date('2027-01-20T10:00:00Z'));
+    await mockBackend(page, { roles: ['viewer'] });
+    await mockSprints(page);
     await mockSchedule(page, [], {
       trains: [1, 2, 3].map((n) => ({
         ...RT,
