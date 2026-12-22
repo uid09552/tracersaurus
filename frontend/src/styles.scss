@@ -453,3 +453,263 @@ ix-pill {
   color: var(--cs-text, #0f141a);
   font-weight: 700;
 }
+
+// Global search (`command-search-view.ts`): the field in the top navigation, which is always dark.
+.command-trigger {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 32px;
+  padding: 4px 8px 4px 12px;
+  border: 1px solid #656871;
+  border-radius: 8px;
+  background: #161d26;
+  color: #dedee3;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+
+  &:hover {
+    border-color: #dedee3;
+  }
+
+  &:focus-visible {
+    outline: 2px solid #42b4ff;
+    outline-offset: 1px;
+  }
+}
+
+.command-trigger-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.command-trigger kbd,
+.command-palette kbd {
+  padding: 1px 6px;
+  border: 1px solid currentcolor;
+  border-radius: 6px;
+  font: inherit;
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+
+.command-palette {
+  box-sizing: border-box;
+  width: min(44rem, calc(100vw - 2rem));
+  max-height: min(38rem, calc(100dvh - 4rem));
+  margin: 10vh auto auto;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--cs-border);
+  border-radius: 16px;
+  font-family: Inter, 'Open Sans', 'Helvetica Neue', Roboto, Arial, sans-serif;
+  background: var(--cs-container);
+  color: var(--cs-text);
+  box-shadow: 0 16px 48px rgb(0 7 22 / 0.3);
+
+  &[open] {
+    display: flex;
+    flex-direction: column;
+  }
+
+  &::backdrop {
+    background: rgb(35 43 55 / 0.7);
+  }
+
+  button {
+    font: inherit;
+    cursor: pointer;
+
+    &:focus-visible {
+      outline: 2px solid var(--cs-accent);
+      outline-offset: -2px;
+    }
+  }
+
+  kbd {
+    color: var(--cs-secondary);
+  }
+}
+
+.command-field {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--cs-border-soft);
+}
+
+.command-input {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+
+  input,
+  .command-completion {
+    font: inherit;
+    font-size: 1.0625rem;
+    line-height: 1.75rem;
+    letter-spacing: normal;
+  }
+
+  input {
+    position: relative;
+    box-sizing: border-box;
+    width: 100%;
+    padding: 0;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    color: var(--cs-heading);
+
+    &::placeholder {
+      color: var(--cs-secondary);
+      opacity: 1;
+    }
+  }
+}
+
+// The rest of the first match, right behind the typed text.
+.command-completion {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  color: var(--cs-input-border);
+  white-space: pre;
+  pointer-events: none;
+
+  span {
+    visibility: hidden;
+  }
+}
+
+.command-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+  gap: 0 4px;
+  margin: 0 20px;
+  border-bottom: 1px solid var(--cs-border-soft);
+
+  button {
+    margin-bottom: -1px;
+    padding: 10px 8px;
+    border: 0;
+    border-bottom: 2px solid transparent;
+    background: transparent;
+    color: var(--cs-secondary);
+    font-size: 0.875rem;
+    white-space: nowrap;
+
+    &:hover {
+      color: var(--cs-heading);
+    }
+
+    &[aria-pressed='true'] {
+      border-bottom-color: var(--cs-accent);
+      color: var(--cs-heading);
+      font-weight: 700;
+    }
+  }
+}
+
+.command-count {
+  display: inline-block;
+  min-width: 1.25rem;
+  margin-inline-start: 6px;
+  padding: 0 5px;
+  box-sizing: border-box;
+  border-radius: 10px;
+  background: var(--cs-border-soft);
+  color: var(--cs-heading);
+  font-size: 0.75rem;
+  font-weight: 400;
+  line-height: 1.25rem;
+  text-align: center;
+}
+
+.command-results {
+  flex: 1;
+  min-height: 0;
+  padding: 8px 12px;
+  overflow-y: auto;
+}
+
+.command-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px;
+  border-radius: 8px;
+  cursor: pointer;
+
+  &[aria-selected='true'] {
+    background: var(--cs-selected);
+    box-shadow: inset 0 0 0 1px var(--cs-accent);
+  }
+}
+
+.command-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: #232b37;
+  color: #ffffff;
+}
+
+.command-text {
+  display: grid;
+  min-width: 0;
+
+  strong,
+  span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  strong {
+    color: var(--cs-heading);
+    font-size: 0.9375rem;
+  }
+
+  span {
+    color: var(--cs-secondary);
+    font-size: 0.8125rem;
+  }
+}
+
+.command-status {
+  display: flex;
+  flex-shrink: 0;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 20px;
+  border-top: 1px solid var(--cs-border-soft);
+  color: var(--cs-secondary);
+  font-size: 0.8125rem;
+
+  button {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--cs-accent);
+    font-weight: 700;
+  }
+}
+
+// Keyboard hints are no use on a phone.
+@media (max-width: 40rem) {
+  .command-hints,
+  .command-field kbd {
+    display: none;
+  }
+}

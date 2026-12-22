@@ -4,6 +4,7 @@ import {
   ElementRef,
   OnDestroy,
   OnInit,
+  computed,
   effect,
   inject,
   signal,
@@ -15,6 +16,7 @@ import { AuthService } from './auth/auth.service';
 import { SessionService } from './auth/session.service';
 import type { ShellHandle } from './cloudscape/shell-view';
 import { ErrorState } from './states/error-state';
+import { CommandSearch, searchItems } from './shell/command-search';
 import { ProjectSelection } from './shell/project-selection';
 import { ProjectsService } from './shell/projects.service';
 import { breadcrumbsFor, sideNavItems } from './shell/nav-model';
@@ -49,6 +51,14 @@ export class App implements OnInit, OnDestroy {
   private readonly router = inject(Router);
   private readonly auth = inject(AuthService);
   private readonly selection = inject(ProjectSelection);
+  private readonly search = inject(CommandSearch);
+  private readonly searchItems = computed(() => {
+    this.url(); // The selected project is in the URL.
+    return searchItems(this.search.data(), this.search.versions(), {
+      canWrite: this.session.canWrite(),
+      project: this.selection.selected(),
+    });
+  });
   private readonly mountShell = inject(MOUNT_SHELL);
   protected readonly session = inject(SessionService);
   protected readonly projectList = inject(ProjectsService);
@@ -85,6 +95,15 @@ export class App implements OnInit, OnDestroy {
         activeHref: this.activeHref(url),
         breadcrumbs: breadcrumbsFor(url),
         devMode: this.session.devMode(),
+        search:
+          this.session.state() === 'ready'
+            ? {
+                items: this.searchItems(),
+                status: this.search.status(),
+                onOpen: () => void this.search.open(),
+                onType: (query) => this.search.type(query),
+              }
+            : null,
         onNavigate: (href) => void this.router.navigateByUrl(href),
         onSelectProject: (id) => this.selection.select(id),
         onNewProject: () => this.selection.create(),
