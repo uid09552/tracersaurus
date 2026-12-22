@@ -6,9 +6,10 @@ writing. This report is evidence for a decision, not approval.
 
 ## Blockers before implementation
 
-* **Approval:** The tenant-model ADR, behavior, canonical Given/When/Then
-  scenarios and new migration need human approval. The existing tenant
-  requirement and examples reject `Acme` and `acme_co`; they remain unchanged.
+* **Approval:** The reviewer noted that the tenant-model ADR, behavior,
+  scenarios and migration needed human approval. The session participant
+  approved the proposal on 2026-12-21; see
+  [ADR 0021](../decisions/0021-tenant-name-characters.md).
 * **Database identity:** The draft initially deferred a case-sensitive
   collation decision. It now proposes `"C"` on the name column and the shape
   check, and requires tests of uniqueness and lookup under non-`"C"` defaults.
@@ -41,6 +42,6 @@ tenant-name response is an unconstrained string.
 ## Open
 
 The proposed `"C"` collation may change tenant-list sorting and take locks.
-The exact migration, rollout, rollback and supported database configurations
-need explicit approval and verification. The proposed case-insensitive
-reservation is a behavioral choice for the approver, not a review decision.
+The migration and its supported database configurations need verification
+before deployment, including N-1 compatibility and non-`"C"` database defaults.
+Case-insensitive reservation was approved as part of the proposal.

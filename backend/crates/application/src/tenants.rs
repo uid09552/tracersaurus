@@ -273,7 +273,7 @@ mod tests {
         for (name, expected) in [
             ("demo", TenantNameError::DevModeOnly),
             ("admin", TenantNameError::Reserved),
-            ("Acme", TenantNameError::Shape),
+            ("_acme", TenantNameError::Shape),
         ] {
             assert_eq!(
                 tenants.create(name, None, "ops").await,

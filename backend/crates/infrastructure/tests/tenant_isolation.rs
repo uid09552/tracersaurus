@@ -300,7 +300,7 @@ async fn the_application_role_can_register_and_read_tenants() -> TestResult {
     )
     .await?;
     assert_eq!(count(&mut conn, "tenants").await?, 3);
-    for bad in ["A", "ab", "Acme", "acme-", "1acme", "a_b_c", "x y z"] {
+    for bad in ["A", "ab", "_acme", "acme-", "1acme", "acme_", "x y z"] {
         let result = exec(
             &mut conn,
             &format!("INSERT INTO tenants (name) VALUES ('{bad}')"),
