@@ -86,7 +86,17 @@ const MAX_PAGES = 5;
   selector: 'app-schedule-calendar',
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   providers: [provideScheduleApi(), provideSprintApi()],
-  imports: [AppCheckbox, AppInput, AppModal, AppSelect, ErrorState, Icon, SprintStatus, TrainPanel],
+  imports: [
+    NgTemplateOutlet,
+    AppCheckbox,
+    AppInput,
+    AppModal,
+    AppSelect,
+    ErrorState,
+    Icon,
+    SprintStatus,
+    TrainPanel,
+  ],
   template: `
     <header class="head">
       <h1 class="ix-text-h1" data-testid="page-title">Release calendar</h1>
