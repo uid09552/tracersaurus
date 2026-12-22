@@ -1,0 +1,6 @@
+# Accepted findings of the image scans. One ID per line; every entry needs a reason and an
+# expiry date (`exp:YYYY-MM-DD`), after which the finding fails the scan again.
+
+# glibc (libc6 2.41-12+deb13u6, Debian 13.8, backend image): HIGH, no fixed version yet.
+# Re-check for a Debian fix; update the base image digest in backend/Dockerfile when there is one.
+CVE-2026-146838 exp:2027-01-05

@@ -187,8 +187,8 @@ docker-test-backend: docker-build-backend ## Test the backend image: non-root, n
 docker-scan-backend: docker-build-backend ## Scan the backend image for HIGH/CRITICAL vulnerabilities and secrets
 	mkdir -p $(BACKEND)/target
 	docker save -o $(BACKEND)/target/backend-image.tar $(BACKEND_IMAGE)
-	docker run --rm -v $(CURDIR)/$(BACKEND)/target/backend-image.tar:/image.tar:ro $(TRIVY_IMAGE) \
-	  image --input /image.tar --scanners vuln,secret --severity HIGH,CRITICAL --exit-code 1 --no-progress
+	docker run --rm -v $(CURDIR)/$(BACKEND)/target/backend-image.tar:/image.tar:ro -v $(CURDIR)/.trivyignore:/.trivyignore:ro $(TRIVY_IMAGE) \
+	  image --input /image.tar --scanners vuln,secret --severity HIGH,CRITICAL --exit-code 1 --no-progress --ignorefile /.trivyignore
 
 docker-build-frontend: ## Build the UI image (FRONTEND_IMAGE, default tracersaurus-ui:local)
 	$(call need,docker,Install Docker: https://docs.docker.com/get-docker/)
@@ -200,8 +200,8 @@ docker-test-frontend: docker-build-frontend ## Test the UI image: non-root, runt
 docker-scan-frontend: docker-build-frontend ## Scan the UI image for HIGH/CRITICAL vulnerabilities and secrets
 	mkdir -p $(FRONTEND)/dist
 	docker save -o $(FRONTEND)/dist/frontend-image.tar $(FRONTEND_IMAGE)
-	docker run --rm -v $(CURDIR)/$(FRONTEND)/dist/frontend-image.tar:/image.tar:ro $(TRIVY_IMAGE) \
-	  image --input /image.tar --scanners vuln,secret --severity HIGH,CRITICAL --exit-code 1 --no-progress
+	docker run --rm -v $(CURDIR)/$(FRONTEND)/dist/frontend-image.tar:/image.tar:ro -v $(CURDIR)/.trivyignore:/.trivyignore:ro $(TRIVY_IMAGE) \
+	  image --input /image.tar --scanners vuln,secret --severity HIGH,CRITICAL --exit-code 1 --no-progress --ignorefile /.trivyignore
 
 docker-test-gateway: ## Test the APISIX gateway configuration against stub services (needs Docker, openssl, curl, python3)
 	$(call need,docker,Install Docker: https://docs.docker.com/get-docker/)
