@@ -92,7 +92,7 @@ test.describe('main dashboard', () => {
         ],
       },
     });
-    await page.locator('summary').click();
+    await page.getByText('Stage dates as a table').click();
 
     const qa = page.locator('[data-testid="dates-row"][data-service="orders"] td[data-stage="qa"]');
     await expect(qa).toContainText('planned 20-12-2026');
@@ -668,6 +668,53 @@ test.describe('train panel (REQ-DSH-034 to 036)', () => {
     await expect(marker).toHaveAttribute('title', 'code-freeze: 20-12-2026');
   });
 
+  test('REQ-DSH-043 REQ-DSH-044 REQ-DSH-045: milestones define accessible overlapping stage bars', async ({
+    page,
+  }) => {
+    await open(page, user, dashboard(TRAIN), {
+      stages: ['ALPHA', 'PROD'],
+      milestones: {
+        [TRAIN]: [
+          { name: 'alpha/PROD start', plannedDate: '2026-12-10' },
+          { name: 'PROD end', plannedDate: '2027-01-20' },
+          { name: 'PRODUCTION', plannedDate: '2027-02-01' },
+        ],
+      },
+    });
+    const row = page.locator(`[data-testid="train-row"][data-train="${TRAIN}"]`);
+    const alpha = row.locator('[data-testid="train-stage"][data-stage="ALPHA"]');
+    const prod = row.locator('[data-testid="train-stage"][data-stage="PROD"]');
+    // The alpha milestone is outside the initial range, so widen the view.
+    await byId(page, 'range-custom').click();
+    await byId(page, 'range-from').fill('2026-12-01');
+    await byId(page, 'range-to').fill('2027-01-31');
+    await expect(alpha).toHaveAttribute(
+      'aria-label',
+      'ALPHA: 10-12-2026 – 10-12-2026 (milestones)',
+    );
+    await expect(prod).toHaveAttribute('aria-label', 'PROD: 10-12-2026 – 20-01-2027 (milestones)');
+    const a = await alpha.boundingBox();
+    const p = await prod.boundingBox();
+    expect(a!.y + a!.height <= p!.y || p!.y + p!.height <= a!.y).toBe(true);
+    await byId(page, 'train-stage-table').locator('summary').click();
+    await expect(byId(page, 'train-stage-table')).toContainText('milestones');
+  });
+
+  test('REQ-DSH-045: failed milestones and truncated timeline are disclosed', async ({ page }) => {
+    await open(page, user, dashboard(TRAIN), {
+      failingMilestones: { trainId: TRAIN, status: 503, traceId: 'milestone-trace' },
+      timelineTruncated: true,
+    });
+    await expect(page.getByRole('alert').filter({ hasText: 'milestone-trace' })).toContainText(
+      'unavailable',
+    );
+    await expect(
+      page.getByRole('alert').filter({ hasText: 'milestone-trace' }).getByText('Retry'),
+    ).toBeVisible();
+    await expect(
+      page.getByRole('alert').filter({ hasText: 'Some timeline data is omitted' }),
+    ).toBeVisible();
+  });
   test('REQ-DSH-041: the panel has month and week headers', async ({ page }) => {
     await open(page, user, dashboard(TRAIN));
     await expect(byId(page, 'train-week')).toHaveCount(4);

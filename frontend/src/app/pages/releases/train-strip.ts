@@ -9,8 +9,11 @@ import {
 import { formatDate } from '../../shared/dates';
 import { Icon } from '../dashboard/icon';
 import { type TrainLike, trainPhase } from './release-view.logic';
+import type { SprintLoad } from '../../api/sprint-schedules';
+import { sprintAt } from '../../shared/sprints';
 
 export interface StripTrain extends TrainLike {
+  projectId: string;
   milestones: { id: string; name: string; state: string; late: boolean; plannedDate: string }[];
 }
 
@@ -45,7 +48,21 @@ export interface StripTrain extends TrainLike {
                 <strong>{{ t.name }}</strong>
                 <span class="phase" [attr.data-phase]="phase(t)">{{ phase(t) }}</span>
               </span>
-              <span class="dates">{{ date(t.startDate) }} – {{ date(t.endDate) }}</span>
+              <span class="dates">
+                <span
+                  >{{ date(t.startDate) }}
+                  @if (sprint(t.projectId, t.startDate); as number) {
+                    <span class="sprint">Sprint {{ number }}</span>
+                  }
+                </span>
+                <span aria-hidden="true">–</span>
+                <span
+                  >{{ date(t.endDate) }}
+                  @if (sprint(t.projectId, t.endDate); as number) {
+                    <span class="sprint">Sprint {{ number }}</span>
+                  }
+                </span>
+              </span>
               <span class="track">
                 @for (m of t.milestones; track m.id) {
                   <span
@@ -129,6 +146,13 @@ export interface StripTrain extends TrainLike {
       border-radius: var(--theme-space-4, 1rem);
       background: var(--si-sys-color-background-2);
     }
+    .dates {
+      display: flex;
+      gap: var(--theme-space-1, 0.25rem);
+    }
+    .sprint {
+      display: block;
+    }
     .phase[data-phase='In progress'] {
       background: var(--si-ref-color-data-blue-100);
       color: var(--si-ref-color-data-blue-900);
@@ -175,11 +199,17 @@ export interface StripTrain extends TrainLike {
 })
 export class TrainStrip {
   readonly trains = input.required<StripTrain[]>();
+  readonly schedules = input.required<ReadonlyMap<string, SprintLoad>>();
   readonly today = input.required<string>();
   readonly selected = input('');
   readonly choose = output<string>();
   private readonly list = viewChild<ElementRef<HTMLElement>>('list');
   protected readonly date = formatDate;
+
+  protected sprint(project: string, date: string): number | undefined {
+    const state = this.schedules().get(project);
+    return state?.status === 'ready' ? sprintAt(state.schedule, date) : undefined;
+  }
 
   protected phase(t: StripTrain) {
     return trainPhase(t, this.today());

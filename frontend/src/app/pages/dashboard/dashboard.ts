@@ -14,7 +14,8 @@ import {
 } from '@angular/core';
 import type { Subscription } from 'rxjs';
 import { ActivatedRoute, Params, Router } from '@angular/router';
-import { ApiError, FieldProblem } from '../../api/api';
+import { ApiError, FieldProblem, SETTINGS_API } from '../../api/api';
+import { provideSettingsApi } from '../../api/settings-api';
 import {
   DEPENDENCIES_API,
   SbomInfo,
@@ -45,6 +46,10 @@ import { windowOf } from './timeline.logic';
 import type { DateRange, StageWindowLike } from './train-timeline.logic';
 import { TrainOverview } from './train-overview';
 import { TrainTimeline } from './train-timeline';
+import { SPRINT_API, provideSprintApi } from '../../api/sprints-api';
+import { SprintSchedules } from '../../api/sprint-schedules';
+import { SprintStatus } from '../../shared/sprint-status';
+import { TrainStageData } from './train-stage-data';
 
 interface Modal {
   showModal(): Promise<void>;
@@ -62,7 +67,12 @@ type Failure = { title: string; traceId?: string };
 @Component({
   selector: 'app-dashboard',
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
-  providers: [provideTrainsApi(), provideDependenciesApi()],
+  providers: [
+    provideTrainsApi(),
+    provideDependenciesApi(),
+    provideSprintApi(),
+    provideSettingsApi(),
+  ],
   imports: [
     AppCheckbox,
     AppInput,
@@ -74,6 +84,7 @@ type Failure = { title: string; traceId?: string };
     DependencyTree,
     ErrorState,
     ReleaseGrid,
+    SprintStatus,
     TrainOverview,
     TrainTimeline,
   ],
@@ -92,10 +103,60 @@ type Failure = { title: string; traceId?: string };
         <app-error-state [title]="f.title" [traceId]="f.traceId" />
       } @else {
         @if (projectId()) {
+          <app-sprint-status [states]="sprints.states()" (retry)="sprints.retry($event)" />
+          @if (stageData.stages(); as state) {
+            @if (state.status === 'loading') {
+              <p role="status">Loading project stages…</p>
+            } @else if (state.status === 'error') {
+              <p role="alert">
+                Project stages unavailable: {{ state.error.title }}
+                @if (state.error.traceId) {
+                  (trace {{ state.error.traceId }})
+                }
+                <ix-button variant="secondary" (click)="stageData.retryStages()">Retry</ix-button>
+              </p>
+            }
+          }
+          @for (t of trains(); track t.id) {
+            @if (stageData.milestones().get(t.id); as state) {
+              @if (state.status === 'loading') {
+                <p role="status">Loading milestone stage information for {{ t.name }}…</p>
+              } @else if (state.status === 'error') {
+                <p role="alert">
+                  Milestone stage information for {{ t.name }} is unavailable:
+                  {{ state.error.title }}
+                  @if (state.error.traceId) {
+                    (trace {{ state.error.traceId }})
+                  }
+                  <ix-button variant="secondary" (click)="stageData.retryMilestone(t.id)"
+                    >Retry</ix-button
+                  >
+                </p>
+              }
+            }
+          }
+          @if (timelineLoading()) {
+            <p role="status">Loading train timeline… Previous timeline data may be out of date.</p>
+          }
+          @if (timelineError(); as f) {
+            <p role="alert">
+              Member stage dates and milestone markers unavailable: {{ f.title }}
+              @if (f.traceId) {
+                (trace {{ f.traceId }})
+              }
+              <ix-button variant="secondary" (click)="retryTimeline()">Retry</ix-button>
+            </p>
+          }
+          @if (timelineTruncated()) {
+            <p role="alert">Some timeline data is omitted. Narrow the date range.</p>
+          }
           <app-train-timeline
             [trains]="trains()"
+            [schedule]="sprintSchedule()"
             [windows]="windows()"
             [milestones]="milestones()"
+            [stageNames]="projectStageNames()"
+            [stageMilestones]="stageMilestones()"
             (rangeChange)="loadTimeline($event)"
             [selectedId]="trainId() ?? undefined"
             (choose)="chooseTrain($event)"
@@ -173,6 +234,7 @@ type Failure = { title: string; traceId?: string };
                   [selected]="selected()"
                   [trainStart]="window().start"
                   [trainEnd]="window().end"
+                  [schedule]="sprintSchedule()"
                   [versionId]="versionId()"
                   (choose)="selectVersion($event)"
                   (menu)="rowMenu($event)"
@@ -621,7 +683,40 @@ type Failure = { title: string; traceId?: string };
   `,
 })
 export class Dashboard implements OnInit, OnDestroy {
+  protected readonly sprints = new SprintSchedules(inject(SPRINT_API));
+  private readonly refreshSprints = () => this.sprints.refresh();
+  protected readonly sprintSchedule = computed(() => {
+    const id = this.projectId();
+    const state = id ? this.sprints.states().get(id) : undefined;
+    return state?.status === 'ready' ? state.schedule : undefined;
+  });
   private readonly trainsApi = inject(TRAINS_API);
+  private readonly settingsApi = inject(SETTINGS_API);
+  protected readonly stageData = new TrainStageData({
+    stages: (project, signal) => this.settingsApi.stages(project, signal),
+    milestones: (train, signal) => this.trainsApi.milestones(train, signal),
+  });
+  protected readonly projectStageNames = computed(() => {
+    const state = this.stageData.stages();
+    return state.status === 'ready' ? state.data.map((stage) => stage.name) : [];
+  });
+  protected readonly stageMilestones = computed(() => {
+    if (this.stageData.stages().status !== 'ready') return {};
+    return Object.fromEntries(
+      [...this.stageData.milestones()].flatMap(([id, state]) =>
+        state.status === 'ready' ? [[id, state.data]] : [],
+      ),
+    );
+  });
+  protected readonly timelineLoading = signal(false);
+  protected readonly timelineError = signal<Failure | null>(null);
+  protected readonly timelineTruncated = signal(false);
+  private timelineRequest?: AbortController;
+  private lastRange?: DateRange;
+  private readonly refreshTrainStages = () => {
+    this.stageData.refresh();
+    this.retryTimeline();
+  };
   private readonly depsApi = inject(DEPENDENCIES_API);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
@@ -719,8 +814,12 @@ export class Dashboard implements OnInit, OnDestroy {
   private loadedProject: string | undefined;
   private loadedTrain: string | undefined;
   private loadedVersion: string | undefined;
+  private trainListGeneration = 0;
 
   async ngOnInit(): Promise<void> {
+    window.addEventListener('focus', this.refreshSprints);
+    window.addEventListener('focus', this.refreshTrainStages);
+    window.addEventListener('tracersaurus:sprint-changed', this.refreshSprints);
     await this.projects.load();
     this.projectsLoaded.set(true);
     // Plain subscription instead of `effect`: effects would pull the effect machinery into the first bundle.
@@ -731,6 +830,12 @@ export class Dashboard implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    window.removeEventListener('focus', this.refreshSprints);
+    window.removeEventListener('focus', this.refreshTrainStages);
+    window.removeEventListener('tracersaurus:sprint-changed', this.refreshSprints);
+    this.sprints.destroy();
+    this.stageData.destroy();
+    this.timelineRequest?.abort();
     this.sub?.unsubscribe();
   }
 
@@ -848,9 +953,28 @@ export class Dashboard implements OnInit, OnDestroy {
   /** Loads what the URL names and has not been loaded yet: the trains of the project, the members of the train, the selected version. */
   private async refresh(): Promise<void> {
     const project = this.projectId();
+    this.sprints.sync(project ? [project] : []);
     if (project && project !== this.loadedProject) {
       this.loadedProject = project;
+      this.stageData.sync(project, []);
+      this.timelineRequest?.abort();
+      this.trains.set([]);
+      this.members.set([]);
+      this.detail.set(undefined);
+      this.failure.set(null);
+      this.loadedTrain = undefined;
+      this.loadedVersion = undefined;
+      this.windows.set({});
+      this.milestones.set({});
+      this.timelineError.set(null);
+      this.timelineTruncated.set(false);
       await this.loadTrains(project);
+      if (project !== this.projectId()) return;
+      this.stageData.sync(
+        project,
+        this.trains().map((train) => train.id),
+      );
+      this.retryTimeline();
     }
     const train = this.trainId();
     if (train && train !== this.loadedTrain) {
@@ -873,16 +997,25 @@ export class Dashboard implements OnInit, OnDestroy {
   }
 
   private async loadTrains(project: string): Promise<void> {
+    const generation = ++this.trainListGeneration;
     this.trainsLoaded.set(false);
     try {
       const page = await this.trainsApi.trains(project, { includeArchived: false });
+      if (project !== this.projectId() || generation !== this.trainListGeneration) return;
       this.trains.set(page.items);
+      this.stageData.sync(
+        project,
+        page.items.map((train) => train.id),
+      );
       this.trainsError.set(null);
     } catch (error) {
+      if (project !== this.projectId() || generation !== this.trainListGeneration) return;
       this.trains.set([]);
+      this.stageData.sync(project, []);
       this.trainsError.set(failureOf(error));
     } finally {
-      this.trainsLoaded.set(true);
+      if (project === this.projectId() && generation === this.trainListGeneration)
+        this.trainsLoaded.set(true);
     }
   }
 
@@ -891,18 +1024,41 @@ export class Dashboard implements OnInit, OnDestroy {
    * call. A failure keeps the plain bars: the panel still lists every train.
    */
   protected async loadTimeline(range: DateRange): Promise<void> {
+    this.lastRange = range;
     const project = this.projectId();
     if (!project) return;
+    this.timelineRequest?.abort();
+    const controller = new AbortController();
+    this.timelineRequest = controller;
+    this.timelineLoading.set(true);
+    this.timelineError.set(null);
     try {
-      const timeline = await this.trainsApi.timeline(project, range.from, range.to);
+      const timeline = await this.trainsApi.timeline(
+        project,
+        range.from,
+        range.to,
+        controller.signal,
+      );
+      if (controller.signal.aborted || this.projectId() !== project) return;
       this.windows.set(Object.fromEntries(timeline.items.map((i) => [i.train.id, i.stageWindows])));
       this.milestones.set(
         Object.fromEntries(timeline.items.map((i) => [i.train.id, i.milestones])),
       );
-    } catch {
+      this.timelineTruncated.set(timeline.truncated);
+    } catch (error) {
+      if (controller.signal.aborted || this.projectId() !== project) return;
       this.windows.set({});
       this.milestones.set({});
+      this.timelineTruncated.set(false);
+      this.timelineError.set(failureOf(error));
+    } finally {
+      if (!controller.signal.aborted && this.projectId() === project)
+        this.timelineLoading.set(false);
     }
+  }
+
+  protected retryTimeline(): void {
+    if (this.lastRange) void this.loadTimeline(this.lastRange);
   }
 
   /** Keeps the shown train for the project, so the next visit starts with it. */
@@ -917,21 +1073,26 @@ export class Dashboard implements OnInit, OnDestroy {
   }
 
   private async loadMembers(train: string): Promise<void> {
+    const project = this.projectId();
     this.remember(train);
     this.membersLoaded.set(false);
     try {
-      this.members.set(await this.trainsApi.members(train));
+      const members = await this.trainsApi.members(train);
+      if (project !== this.projectId() || train !== this.trainId()) return;
+      this.members.set(members);
       this.failure.set(null);
     } catch (error) {
+      if (project !== this.projectId() || train !== this.trainId()) return;
       this.members.set([]);
       this.failure.set(failureOf(error));
     } finally {
-      this.membersLoaded.set(true);
+      if (project === this.projectId() && train === this.trainId()) this.membersLoaded.set(true);
     }
   }
 
   /** The selected version: a member, or a dependency that is fetched. */
   private async loadDetail(version: string | undefined): Promise<void> {
+    const project = this.projectId();
     this.sbom.set(undefined);
     if (!version) {
       this.detail.set(undefined);
@@ -939,6 +1100,7 @@ export class Dashboard implements OnInit, OnDestroy {
     }
     const member = this.members().find((m) => m.id === version);
     const found = member ?? (await this.depsApi.version(version).catch(() => undefined));
+    if (project !== this.projectId() || version !== this.versionId()) return;
     this.detail.set(found);
     const sbomId = found?.currentSbomId;
     if (sbomId) {

@@ -32,11 +32,11 @@ export interface TrainsApi {
   train(id: string): Promise<{ train: TrainInfo; etag: string }>;
   update(id: string, etag: string, body: TrainChange): Promise<TrainInfo>;
   /** The trains of a project that overlap a date range, with milestones and stage windows, in one call. */
-  timeline(projectId: string, from: string, to: string): Promise<Timeline>;
+  timeline(projectId: string, from: string, to: string, signal?: AbortSignal): Promise<Timeline>;
   members(id: string): Promise<MemberInfo[]>;
   addMember(trainId: string, versionId: string): Promise<void>;
   removeMember(trainId: string, versionId: string): Promise<void>;
-  milestones(id: string): Promise<MilestoneInfo[]>;
+  milestones(id: string, signal?: AbortSignal): Promise<MilestoneInfo[]>;
   putMilestone(trainId: string, body: NewMilestone): Promise<MilestoneInfo>;
   deleteMilestone(trainId: string, name: string): Promise<void>;
   reached(trainId: string, name: string, body: MilestoneReached): Promise<MilestoneInfo>;
@@ -93,10 +93,11 @@ export function createTrainsApi(config: RuntimeConfig, onUnauthorized?: OnUnauth
         }),
       );
     },
-    async timeline(projectId, from, to) {
+    async timeline(projectId, from, to, signal) {
       const result = await client.get<{ 200: Timeline }>({
         url: '/timeline',
         query: { projectId, from, to },
+        signal,
       });
       return need(result);
     },
@@ -123,10 +124,11 @@ export function createTrainsApi(config: RuntimeConfig, onUnauthorized?: OnUnauth
         }),
       );
     },
-    async milestones(id) {
+    async milestones(id, signal) {
       const result = await client.get<{ 200: { items: MilestoneInfo[] } }>({
         url: '/trains/{trainId}/milestones',
         path: { trainId: id },
+        signal,
       });
       return need(result).items;
     },

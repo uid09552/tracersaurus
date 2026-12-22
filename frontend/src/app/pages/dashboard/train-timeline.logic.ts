@@ -111,6 +111,73 @@ export function stageSpans(
   return spans;
 }
 
+export type ResolvedStageSpan = StageSpan & { source: 'milestones' | 'member stage dates' };
+
+export function matchesStageName(name: string, stage: string): boolean {
+  const text = Array.from(name.toLowerCase());
+  const term = Array.from(stage.toLowerCase());
+  if (!term.length) return false;
+  const word = (char: string | undefined) =>
+    char !== undefined && /^[\p{L}\p{M}\p{N}_]$/u.test(char);
+  for (let i = 0; i + term.length <= text.length; i++) {
+    if (
+      !word(text[i - 1]) &&
+      !word(text[i + term.length]) &&
+      term.every((char, offset) => text[i + offset] === char)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function resolveStageSpans(
+  stages: string[],
+  members: StageSpan[],
+  milestones: { name: string; plannedDate: string }[],
+  today: string,
+): ResolvedStageSpan[] {
+  const ranges = new Map<string, { from: string; to: string }>();
+  for (const milestone of milestones) {
+    for (const stage of stages) {
+      if (!matchesStageName(milestone.name, stage)) continue;
+      const date = milestone.plannedDate.slice(0, 10);
+      const range = ranges.get(stage);
+      ranges.set(stage, {
+        from: range && range.from < date ? range.from : date,
+        to: range && range.to > date ? range.to : date,
+      });
+    }
+  }
+  const names = [
+    ...stages,
+    ...members.map((span) => span.stage).filter((name) => !stages.includes(name)),
+  ];
+  return names.flatMap<ResolvedStageSpan>((stage, tone) => {
+    const range = ranges.get(stage);
+    if (range) {
+      return [{ stage, ...range, tone, done: range.to < today, source: 'milestones' as const }];
+    }
+    const member = members.find((span) => span.stage === stage);
+    return member ? [{ ...member, source: 'member stage dates' as const }] : [];
+  });
+}
+
+export function stackStageSpans(spans: { from: string; to: string }[]): number[] {
+  const lanes: { from: string; to: string }[][] = [];
+  return spans.map((span) => {
+    let lane = lanes.findIndex((items) =>
+      items.every((other) => span.to < other.from || other.to < span.from),
+    );
+    if (lane < 0) {
+      lane = lanes.length;
+      lanes.push([]);
+    }
+    lanes[lane].push(span);
+    return lane;
+  });
+}
+
 /** A stage span as a bar in percent of the range, like {@link barOf}. */
 export function spanBar(
   span: Pick<StageSpan, 'from' | 'to'>,
@@ -157,7 +224,7 @@ export interface HeaderCell {
 /** The month bands and ISO week columns above the train bars, clipped to the range. */
 export function headerOf(range: DateRange): {
   months: HeaderCell[];
-  weeks: (HeaderCell & { dates: string })[];
+  weeks: (HeaderCell & { to: string; dates: string })[];
 } {
   const total = daysIn(range);
   const start = utc(range.from);
@@ -183,6 +250,7 @@ export function headerOf(range: DateRange): {
     })),
     weeks: cut((d) => d.getUTCDay() === 1).map(({ from, to, left, width }) => ({
       from,
+      to,
       label: `Week ${String(isoWeek(from)).padStart(2, '0')}`,
       dates: rangeText(from, to),
       left: Math.round(left * 1e6) / 1e6,

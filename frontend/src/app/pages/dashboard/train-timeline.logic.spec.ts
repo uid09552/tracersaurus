@@ -10,6 +10,9 @@ import {
   daysIn,
   stageSpans,
   spanBar,
+  matchesStageName,
+  resolveStageSpans,
+  stackStageSpans,
 } from './train-timeline.logic';
 
 const train = (startDate: string, endDate: string, archived = false) => ({
@@ -81,10 +84,38 @@ describe('train timeline header and labels (REQ-DSH-041)', () => {
   it('has a column per ISO week, across the year end', () => {
     const { weeks } = headerOf({ from: '2026-12-14', to: '2027-01-10' });
     expect(weeks).toEqual([
-      { from: '2026-12-14', label: 'Week 51', dates: '14–20 Dec', left: 0, width: 25 },
-      { from: '2026-12-21', label: 'Week 52', dates: '21–27 Dec', left: 25, width: 25 },
-      { from: '2026-12-28', label: 'Week 53', dates: '28 Dec – 03 Jan', left: 50, width: 25 },
-      { from: '2027-01-04', label: 'Week 01', dates: '04–10 Jan', left: 75, width: 25 },
+      {
+        from: '2026-12-14',
+        to: '2026-12-20',
+        label: 'Week 51',
+        dates: '14–20 Dec',
+        left: 0,
+        width: 25,
+      },
+      {
+        from: '2026-12-21',
+        to: '2026-12-27',
+        label: 'Week 52',
+        dates: '21–27 Dec',
+        left: 25,
+        width: 25,
+      },
+      {
+        from: '2026-12-28',
+        to: '2027-01-03',
+        label: 'Week 53',
+        dates: '28 Dec – 03 Jan',
+        left: 50,
+        width: 25,
+      },
+      {
+        from: '2027-01-04',
+        to: '2027-01-10',
+        label: 'Week 01',
+        dates: '04–10 Jan',
+        left: 75,
+        width: 25,
+      },
     ]);
   });
 
@@ -107,6 +138,53 @@ describe('train timeline header and labels (REQ-DSH-041)', () => {
 describe('milestone speech bubbles (REQ-DSH-042)', () => {
   it('centers a bubble over its date', () => {
     expect(stackBubbles([{ left: 50, width: 100 }], 1000)).toEqual([{ x: 450, level: 0 }]);
+  });
+
+  describe('milestone stage spans (REQ-DSH-043 to 045)', () => {
+    it('matches literal whole names case-insensitively, including Unicode boundaries', () => {
+      expect(matchesStageName('alpha/PROD checkpoint', 'ALPHA')).toBe(true);
+      expect(matchesStageName('alpha/PROD checkpoint', 'prod')).toBe(true);
+      expect(matchesStageName('PRODUCTION PROD_2 xPROD PROD\u0301', 'PROD')).toBe(false);
+      expect(matchesStageName('🚀PROD!', 'PROD')).toBe(true);
+      expect(matchesStageName('cafe\u0301', 'café')).toBe(false);
+      expect(matchesStageName('a.b done', 'a.b')).toBe(true);
+    });
+
+    it('uses the complete milestone range per stage and preserves unmatched member spans', () => {
+      const members = stageSpans(
+        [
+          { stageName: 'ALPHA', from: '2027-01-03', to: '2027-01-05' },
+          { stageName: 'PROD', from: '2027-01-06', to: '2027-01-20' },
+          { stageName: 'DONE', from: '2027-01-21', to: '2027-01-25' },
+        ],
+        '2027-01-01',
+        '2027-01-15',
+      );
+      const spans = resolveStageSpans(
+        ['ALPHA', 'PROD', 'DONE'],
+        members,
+        [
+          { name: 'PROD end', plannedDate: '2027-02-01' },
+          { name: 'alpha/PROD checkpoint', plannedDate: '2026-12-30' },
+        ],
+        '2027-01-15',
+      );
+      expect(spans.map(({ stage, from, to, source }) => ({ stage, from, to, source }))).toEqual([
+        { stage: 'ALPHA', from: '2026-12-30', to: '2026-12-30', source: 'milestones' },
+        { stage: 'PROD', from: '2026-12-30', to: '2027-02-01', source: 'milestones' },
+        { stage: 'DONE', from: '2027-01-21', to: '2027-01-25', source: 'member stage dates' },
+      ]);
+    });
+
+    it('assigns overlapping inclusive spans to separate lanes', () => {
+      expect(
+        stackStageSpans([
+          { from: '2027-01-01', to: '2027-01-03' },
+          { from: '2027-01-03', to: '2027-01-04' },
+          { from: '2027-01-05', to: '2027-01-06' },
+        ]),
+      ).toEqual([0, 1, 0]);
+    });
   });
 
   it('keeps a bubble inside the lane', () => {

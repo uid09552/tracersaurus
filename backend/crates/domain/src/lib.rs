@@ -13,6 +13,9 @@ mod schedule;
 mod service;
 #[cfg(test)]
 mod service_tests;
+mod sprints;
+#[cfg(test)]
+mod sprints_tests;
 mod stage_state;
 mod tenant;
 mod time;
@@ -27,6 +30,7 @@ pub use purl::{PackageIdentity, Purl, PurlError, fallback_key, package_identity}
 pub use role::Role;
 pub use schedule::{is_late, planned_date, utc_date};
 pub use service::{check_purl, check_tags};
+pub use sprints::{SprintError, SprintSchedule, SprintSegment};
 pub use stage_state::{EventFacts, EventKind, StageState, StageStatus, derive_status, is_date};
 pub use tenant::{
     DEV_TENANT_NAME, TenantDisplayName, TenantDisplayNameError, TenantId, TenantIdError,

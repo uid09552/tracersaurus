@@ -14,6 +14,8 @@ import {
   viewChild,
 } from '@angular/core';
 import type { TrainInfo } from '../../api/trains-api';
+import type { SprintSchedule } from '../../api/generated/types.gen';
+import { sprintWeekText } from '../../shared/sprints';
 import { Icon } from './icon';
 import {
   DateRange,
@@ -30,6 +32,9 @@ import {
   spanBar,
   stackBubbles,
   stageSpans,
+  resolveStageSpans,
+  stackStageSpans,
+  ResolvedStageSpan,
   trainState,
 } from './train-timeline.logic';
 
@@ -134,7 +139,17 @@ function readHidden(): boolean {
         @if (trains().length === 0) {
           <p class="none" data-testid="train-timeline-empty">No release trains yet.</p>
         } @else {
-          <div class="timeline-table" role="table" aria-label="Release trains by date">
+          <div
+            class="timeline-table"
+            [class.has-sprints]="schedule()?.segments?.length"
+            [style.min-width]="
+              schedule()?.segments?.length
+                ? 'calc(20.5rem + ' + header().weeks.length * 12 + 'rem)'
+                : null
+            "
+            role="table"
+            aria-label="Release trains by date"
+          >
             <div class="row dates" role="presentation">
               <span></span><span></span>
               <span class="scale" #scale>
@@ -159,6 +174,11 @@ function readHidden(): boolean {
                     >
                       <strong>{{ w.label }}</strong>
                       <span>{{ w.dates }}</span>
+                      @if (schedule(); as s) {
+                        @for (label of sprintWeekText(s, w.from, w.to); track label) {
+                          <span data-testid="train-week-sprint">{{ label }}</span>
+                        }
+                      }
                     </span>
                   }
                 </span>
@@ -201,7 +221,12 @@ function readHidden(): boolean {
                   <span class="pill" [attr.data-state]="stateOf(t)">{{ stateOf(t) }}</span>
                 </span>
                 @let bubbles = milestonesFor(t);
-                <span role="cell" class="scale lane" [style.min-height.px]="laneHeight(bubbles)">
+                @let spans = visibleSpansFor(t);
+                <span
+                  role="cell"
+                  class="scale lane"
+                  [style.min-height.px]="laneHeight(bubbles, spans)"
+                >
                   @for (w of header().weeks; track w.from) {
                     @if (!$first) {
                       <span class="grid" [style.left.%]="w.left"></span>
@@ -210,7 +235,7 @@ function readHidden(): boolean {
                   @if (todayAt() !== undefined) {
                     <span class="today" [style.left.%]="todayAt()"></span>
                   }
-                  @for (sp of spansFor(t); track sp.stage) {
+                  @for (sp of spans; track sp.stage) {
                     @if (spanBarOf(sp); as b) {
                       <span
                         [class]="'bar span tone-' + (sp.tone % 4)"
@@ -220,9 +245,12 @@ function readHidden(): boolean {
                         [attr.data-done]="sp.done"
                         [style.left.%]="b.left"
                         [style.width.%]="b.width"
+                        [style.bottom.px]="6 + sp.lane * 32"
                         [attr.title]="
                           sp.stage + ': ' + formatDate(sp.from) + ' – ' + formatDate(sp.to)
                         "
+                        [attr.aria-label]="stageLabel(sp)"
+                        role="img"
                       >
                         {{ spanText(sp, b.width) }}
                       </span>
@@ -277,6 +305,33 @@ function readHidden(): boolean {
               </div>
             }
           </div>
+          <details data-testid="train-stage-table">
+            <summary>Train stage dates</summary>
+            <table>
+              <thead>
+                <tr>
+                  <th>Train</th>
+                  <th>Stage</th>
+                  <th>From</th>
+                  <th>To</th>
+                  <th>Source</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (t of trains(); track t.id) {
+                  @for (sp of spansFor(t); track sp.stage) {
+                    <tr>
+                      <td>{{ t.name }}</td>
+                      <td>{{ sp.stage }}</td>
+                      <td>{{ formatDate(sp.from) }}</td>
+                      <td>{{ formatDate(sp.to) }}</td>
+                      <td>{{ sp.source }}</td>
+                    </tr>
+                  }
+                }
+              </tbody>
+            </table>
+          </details>
         }
       }
     </section>
@@ -362,6 +417,16 @@ function readHidden(): boolean {
     }
     .timeline-table {
       margin-top: 0.6rem;
+    }
+    .card {
+      overflow-x: auto;
+    }
+    .has-sprints .row.dates {
+      min-height: 7rem;
+    }
+    .has-sprints .week {
+      white-space: normal;
+      text-align: center;
     }
     .row {
       display: grid;
@@ -525,6 +590,7 @@ function readHidden(): boolean {
       border-radius: 0.35rem;
       box-shadow: inset 0 1px 0 rgb(255 255 255 / 35%);
       border-inline-end: 1px solid #fff;
+      overflow: visible;
     }
     .bar.tone-0 {
       background-color: #5ea2f5;
@@ -603,6 +669,8 @@ function readHidden(): boolean {
   `,
 })
 export class TrainTimeline implements OnInit {
+  protected readonly sprintWeekText = sprintWeekText;
+  readonly schedule = input<SprintSchedule>();
   protected readonly formatDate = formatDate;
   readonly trains = input<TrainInfo[]>([]);
   readonly selectedId = input<string>();
@@ -611,6 +679,8 @@ export class TrainTimeline implements OnInit {
   readonly windows = input<Record<string, StageWindowLike[]>>({});
   /** The milestones of each train by train id. */
   readonly milestones = input<Record<string, { name: string; plannedDate: string }[]>>({});
+  readonly stageNames = input<string[]>([]);
+  readonly stageMilestones = input<Record<string, { name: string; plannedDate: string }[]>>({});
   /** The range changed: the dashboard loads the timeline for it. */
   readonly rangeChange = output<DateRange>();
   readonly choose = output<string>();
@@ -663,8 +733,9 @@ export class TrainTimeline implements OnInit {
     return bubbles.reduce((most, b) => Math.max(most, b.level + 1), 0);
   }
 
-  protected laneHeight(bubbles: { level: number }[]): number {
-    return bubbles.length > 0 ? this.levels(bubbles) * 28 + 54 : 38;
+  protected laneHeight(bubbles: { level: number }[], spans: { lane: number }[]): number {
+    const lanes = spans.reduce((most, span) => Math.max(most, span.lane + 1), 1);
+    return (bubbles.length > 0 ? this.levels(bubbles) * 28 + 54 : 38) + (lanes - 1) * 32;
   }
   protected readonly rangeLabel = computed(
     () => `${formatDate(this.range().from)} – ${formatDate(this.range().to)}`,
@@ -703,11 +774,20 @@ export class TrainTimeline implements OnInit {
     this.rangeChange.emit(this.range());
   }
 
-  protected spansFor(t: TrainInfo): StageSpan[] {
-    const windows = this.windows()[t.id];
-    return windows
-      ? stageSpans(windows, t.startDate, this.today().toISOString().slice(0, 10), this.order())
-      : [];
+  protected spansFor(t: TrainInfo): ResolvedStageSpan[] {
+    const today = this.today().toISOString().slice(0, 10);
+    const members = stageSpans(this.windows()[t.id] ?? [], t.startDate, today, this.order());
+    return resolveStageSpans(this.stageNames(), members, this.stageMilestones()[t.id] ?? [], today);
+  }
+
+  protected visibleSpansFor(t: TrainInfo): (ResolvedStageSpan & { lane: number })[] {
+    const spans = this.spansFor(t).filter((span) => this.spanBarOf(span));
+    const lanes = stackStageSpans(spans);
+    return spans.map((span, i) => ({ ...span, lane: lanes[i] }));
+  }
+
+  protected stageLabel(span: ResolvedStageSpan): string {
+    return `${span.stage}: ${formatDate(span.from)} – ${formatDate(span.to)} (${span.source})`;
   }
 
   /** All stage names of the listed trains, in stage order: a stage keeps its color. */

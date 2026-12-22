@@ -62,7 +62,49 @@ Feature: MCP server
     Then the release notes are cut at the cap and the result has truncated true
 
   @REQ-MCP-006
-  Scenario: No key management and no deletes over MCP
+  Scenario: Only the permitted delete tools are available
     When "alice" lists the tools
     Then no tool name contains "api_key"
-    And the only tool that removes anything is "remove_dependency"
+    And the only tools that remove anything are "remove_dependency" and "delete_milestone"
+
+  @REQ-MCP-007
+  Scenario: A user deletes a milestone
+    Given "acme" has a train with milestone "Code freeze"
+    When "alice" calls "delete_milestone" with the train ID and name "Code freeze"
+    Then the tool result reports REST status 204
+    And the milestone is absent
+
+  @REQ-MCP-007
+  Scenario: A viewer cannot delete a milestone
+    Given "acme" has a train with milestone "Code freeze"
+    When "victor" lists the tools
+    Then "delete_milestone" is not in the list
+    When "victor" calls "delete_milestone" with the train ID and name "Code freeze"
+    Then the tool call returns an error naming the missing role
+    And the milestone remains
+
+  @REQ-MCP-007
+  Scenario: A milestone in another tenant is not deleted
+    Given "globex" has a train with milestone "Code freeze"
+    When "alice" calls "delete_milestone" with that train ID and name "Code freeze"
+    Then the tool call returns a not-found error
+    And the milestone remains
+
+  @REQ-MCP-007
+  Scenario: A milestone on an archived train is not deleted
+    Given "acme" has an archived train with milestone "Code freeze"
+    When "alice" calls "delete_milestone" with the train ID and name "Code freeze"
+    Then the tool call returns the same conflict as REST
+    And the milestone remains
+
+  @REQ-MCP-007
+  Scenario: Milestone deletion is marked destructive
+    When "alice" lists the tools
+    Then "delete_milestone" is marked destructive and requires "trainId" and "name"
+
+  @REQ-MCP-007
+  Scenario: A caller without credentials cannot delete a milestone
+    Given "acme" has a train with milestone "Code freeze"
+    When an MCP client calls "delete_milestone" without credentials
+    Then the HTTP status is 401
+    And the milestone remains

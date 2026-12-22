@@ -133,6 +133,19 @@ fn tools() -> Vec<Tool> {
             Required,
         ),
         read(
+            "get_sprint_schedule",
+            "The project's sprint schedule; the result carries its etag.",
+            "/projects/{projectId}/sprint-schedule",
+            &[],
+        ),
+        write(
+            "change_sprint_schedule",
+            "Create, extend or adjust a sprint schedule. Needs the etag of get_sprint_schedule.",
+            Method::PUT,
+            "/projects/{projectId}/sprint-schedule",
+            Required,
+        ),
+        read(
             "list_stages",
             "Stages of a project in order.",
             "/projects/{projectId}/stages",

@@ -30,10 +30,11 @@ export function createSettingsApi(
         }),
       );
     },
-    async stages(projectId) {
+    async stages(projectId, signal) {
       const result = await client.get<{ 200: { items: Stage[] } }>({
         url: '/projects/{projectId}/stages',
         path: { projectId },
+        signal,
       });
       return need(result).items;
     },

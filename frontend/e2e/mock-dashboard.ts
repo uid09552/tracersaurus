@@ -220,6 +220,9 @@ export interface DashboardOptions {
   members?: Record<string, unknown[]>;
   /** Milestones per train ID, for the timeline. Default: none. */
   milestones?: Record<string, unknown[]>;
+  stages?: string[];
+  failingMilestones?: { trainId: string; status: number; traceId: string };
+  timelineTruncated?: boolean;
   /** The project's trains. Default: `TRAINS`. */
   trains?: typeof TRAINS;
   /** Answer the train list with a problem response. */
@@ -250,6 +253,17 @@ export async function mockDashboard(
     return route.fulfill({ status: p.status, contentType: p.contentType, json: p.json });
   };
 
+  await page.route(/\/api\/v1\/projects\/[^/]+\/stages(\?.*)?$/, (route) =>
+    route.fulfill({
+      json: { items: (options.stages ?? ['dev', 'qa', 'prod']).map((name) => ({ name })) },
+    }),
+  );
+  await page.route(/\/api\/v1\/trains\/([^/]+)\/milestones(\?.*)?$/, (route) => {
+    const trainId = /\/trains\/([^/]+)\/milestones/.exec(route.request().url())?.[1] ?? '';
+    const failing = options.failingMilestones;
+    if (failing?.trainId === trainId) return fail(failing.status, failing.traceId, route);
+    return route.fulfill({ json: { items: options.milestones?.[trainId] ?? [] } });
+  });
   await page.route(/\/api\/v1\/service-versions\/([^/]+)\/dependencies(\?.*)?$/, (route) => {
     const versionId =
       /\/service-versions\/([^/]+)\/dependencies/.exec(route.request().url())?.[1] ?? '';
@@ -327,7 +341,7 @@ export async function mockDashboard(
         }
         return { train, milestones: options.milestones?.[train.id] ?? [], stageWindows: windows };
       });
-    return route.fulfill({ json: { items, truncated: false } });
+    return route.fulfill({ json: { items, truncated: options.timelineTruncated ?? false } });
   });
   await page.route(/\/api\/v1\/trains\/([^/]+)\/members(\?.*)?$/, (route) => {
     const trainId = /\/trains\/([^/]+)\/members/.exec(route.request().url())?.[1] ?? '';

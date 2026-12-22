@@ -8,6 +8,28 @@ const SPEC: &str = include_str!("../../../../api/openapi.yaml");
 const FILE: &str = include_str!("../../../../api/mcp-tools.json");
 
 #[test]
+fn sprint_tools_have_the_expected_roles() {
+    let contract = mcp_contract();
+    let tools = contract["tools"].as_array().expect("tools");
+    let read = tools
+        .iter()
+        .find(|tool| tool["name"] == "get_sprint_schedule")
+        .expect("sprint read tool");
+    let write = tools
+        .iter()
+        .find(|tool| tool["name"] == "change_sprint_schedule")
+        .expect("sprint write tool");
+    assert_eq!(read["requiredRole"], "viewer");
+    assert_eq!(write["requiredRole"], "user");
+    assert_eq!(
+        write["inputSchema"]["properties"]["body"]["oneOf"]
+            .as_array()
+            .map(Vec::len),
+        Some(3)
+    );
+}
+
+#[test]
 fn the_tool_contract_file_matches_the_code() -> Result<(), Box<dyn std::error::Error>> {
     let file: Value = serde_json::from_str(FILE)?;
     assert_eq!(

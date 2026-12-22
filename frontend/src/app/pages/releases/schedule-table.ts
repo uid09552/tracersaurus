@@ -2,12 +2,26 @@ import { AppCheckbox, AppInput, AppSelect } from '../../shared/fields';
 import { formatDate } from '../../shared/dates';
 import { DataTable, TableColumn } from '../../shared/data-table';
 import { AutoMore } from '../../shared/auto-more';
-import { CUSTOM_ELEMENTS_SCHEMA, Component, OnInit, computed, inject, signal } from '@angular/core';
+import {
+  CUSTOM_ELEMENTS_SCHEMA,
+  Component,
+  OnDestroy,
+  OnInit,
+  computed,
+  effect,
+  inject,
+  signal,
+  untracked,
+} from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { ApiError } from '../../api/api';
 import { SCHEDULE_API, ScheduleEntryInfo, provideScheduleApi } from '../../api/schedule-api';
 import { ErrorState } from '../../states/error-state';
 import { stateLabel } from '../versions/versions.logic';
+import { SPRINT_API, provideSprintApi } from '../../api/sprints-api';
+import { SprintSchedules } from '../../api/sprint-schedules';
+import { SprintStatus } from '../../shared/sprint-status';
+import { sprintAt } from '../../shared/sprints';
 import {
   Column,
   Filters,
@@ -19,7 +33,7 @@ import {
   readQuery,
 } from './schedule.logic';
 
-type Row = ScheduleEntryInfo & { id: string };
+type Row = ScheduleEntryInfo & { id: string; sprint?: number };
 
 function dateOf(e: ScheduleEntryInfo): string {
   return (e.state === 'released' ? e.actualAt?.slice(0, 10) : e.plannedDate) ?? '';
@@ -34,8 +48,8 @@ function dateOf(e: ScheduleEntryInfo): string {
 @Component({
   selector: 'app-schedule-table',
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
-  providers: [provideScheduleApi()],
-  imports: [AppCheckbox, AppInput, AppSelect, DataTable, AutoMore, ErrorState],
+  providers: [provideScheduleApi(), provideSprintApi()],
+  imports: [AppCheckbox, AppInput, AppSelect, DataTable, AutoMore, ErrorState, SprintStatus],
   template: `
     <h1 class="ix-text-h1" data-testid="page-title">Releases</h1>
 
@@ -112,6 +126,7 @@ function dateOf(e: ScheduleEntryInfo): string {
         {{ items().length }} {{ items().length === 1 ? 'entry' : 'entries'
         }}{{ next() ? ' so far' : '' }}
       </p>
+      <app-sprint-status [states]="sprints.states()" (retry)="sprints.retry($event)" />
       <app-data-table
         testid="schedule-table"
         ariaLabel="Planned and actual stage dates"
@@ -149,7 +164,9 @@ function dateOf(e: ScheduleEntryInfo): string {
     }
   `,
 })
-export class ScheduleTable implements OnInit {
+export class ScheduleTable implements OnInit, OnDestroy {
+  protected readonly sprints = new SprintSchedules(inject(SPRINT_API));
+  private readonly refreshSprints = () => this.sprints.refresh();
   protected readonly formatDate = formatDate;
   private readonly api = inject(SCHEDULE_API);
   private readonly route = inject(ActivatedRoute);
@@ -162,6 +179,7 @@ export class ScheduleTable implements OnInit {
       sortable: true,
       testid: 'row-date',
       value: (e) => formatDate(dateOf(e)),
+      sub: (e) => (e.sprint === undefined ? '' : `Sprint ${e.sprint}`),
     },
     {
       id: 'serviceName',
@@ -197,9 +215,18 @@ export class ScheduleTable implements OnInit {
   ];
   protected readonly filters = signal<Filters>(readQuery(new URLSearchParams(), new Date()));
   protected readonly items = signal<ScheduleEntryInfo[]>([]);
-  protected readonly rows = computed<Row[]>(() =>
-    this.items().map((e) => ({ ...e, id: e.serviceVersionId + e.stageId })),
-  );
+  protected readonly rows = computed<Row[]>(() => {
+    const states = this.sprints.states();
+    return this.items().map((e) => {
+      const state = states.get(e.projectId);
+      const date = dateOf(e);
+      return {
+        ...e,
+        id: e.serviceVersionId + e.stageId,
+        sprint: state?.status === 'ready' && date ? sprintAt(state.schedule, date) : undefined,
+      };
+    });
+  });
   protected readonly next = signal<string | undefined>(undefined);
   protected readonly loading = signal(true);
   protected readonly error = signal<ApiError | null>(null);
@@ -207,9 +234,25 @@ export class ScheduleTable implements OnInit {
   protected readonly label = stateLabel;
   private timer: ReturnType<typeof setTimeout> | undefined;
 
+  constructor() {
+    effect(() => {
+      const projects = this.items().map((entry) => entry.projectId);
+      untracked(() => this.sprints.sync(projects));
+    });
+  }
+
   async ngOnInit(): Promise<void> {
+    window.addEventListener('focus', this.refreshSprints);
+    window.addEventListener('tracersaurus:sprint-changed', this.refreshSprints);
     this.filters.set(readQuery(this.route.snapshot.queryParamMap, new Date()));
     await this.reload();
+  }
+
+  ngOnDestroy(): void {
+    clearTimeout(this.timer);
+    window.removeEventListener('focus', this.refreshSprints);
+    window.removeEventListener('tracersaurus:sprint-changed', this.refreshSprints);
+    this.sprints.destroy();
   }
 
   protected readonly sortColumn = computed(() => this.filters().sort.replace(/^-/, ''));

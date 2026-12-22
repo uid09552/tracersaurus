@@ -1,5 +1,15 @@
 import { AppCheckbox, AppInput, AppSelect } from '../../shared/fields';
-import { CUSTOM_ELEMENTS_SCHEMA, Component, OnInit, computed, inject, signal } from '@angular/core';
+import {
+  CUSTOM_ELEMENTS_SCHEMA,
+  Component,
+  OnDestroy,
+  OnInit,
+  computed,
+  effect,
+  inject,
+  signal,
+  untracked,
+} from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { ApiError } from '../../api/api';
 import {
@@ -14,6 +24,9 @@ import { Icon } from '../dashboard/icon';
 import { stateLabel } from '../versions/versions.logic';
 import { TrainPanel } from './train-panel';
 import { TrainStrip, type StripTrain } from './train-strip';
+import { SPRINT_API, provideSprintApi } from '../../api/sprints-api';
+import { SprintSchedules } from '../../api/sprint-schedules';
+import { SprintStatus } from '../../shared/sprint-status';
 import {
   csvOf,
   filterEntries,
@@ -59,8 +72,17 @@ const MAX_PAGES = 5;
 @Component({
   selector: 'app-schedule-calendar',
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
-  providers: [provideScheduleApi()],
-  imports: [AppCheckbox, AppInput, AppSelect, ErrorState, Icon, TrainPanel, TrainStrip],
+  providers: [provideScheduleApi(), provideSprintApi()],
+  imports: [
+    AppCheckbox,
+    AppInput,
+    AppSelect,
+    ErrorState,
+    Icon,
+    SprintStatus,
+    TrainPanel,
+    TrainStrip,
+  ],
   template: `
     <header class="head">
       <div>
@@ -204,8 +226,10 @@ const MAX_PAGES = 5;
     <div class="layout" [class.with-panel]="panelId()">
       <div class="main">
         @if (strip().length > 0) {
+          <app-sprint-status [states]="sprints.states()" (retry)="sprints.retry($event)" />
           <app-train-strip
             [trains]="strip()"
+            [schedules]="sprints.states()"
             [today]="today"
             [selected]="panelId()"
             (choose)="openPanel($event)"
@@ -609,7 +633,9 @@ const MAX_PAGES = 5;
     }
   `,
 })
-export class ScheduleCalendar implements OnInit {
+export class ScheduleCalendar implements OnInit, OnDestroy {
+  protected readonly sprints = new SprintSchedules(inject(SPRINT_API));
+  private readonly refreshSprints = () => this.sprints.refresh();
   private readonly api = inject(SCHEDULE_API);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
@@ -690,7 +716,16 @@ export class ScheduleCalendar implements OnInit {
     return Array.from({ length: cells.length / 7 }, (_, i) => cells.slice(i * 7, i * 7 + 7));
   });
 
+  constructor() {
+    effect(() => {
+      const projects = this.strip().map((train) => train.projectId);
+      untracked(() => this.sprints.sync(projects));
+    });
+  }
+
   async ngOnInit(): Promise<void> {
+    window.addEventListener('focus', this.refreshSprints);
+    window.addEventListener('tracersaurus:sprint-changed', this.refreshSprints);
     const map = this.route.snapshot.queryParamMap;
     const query = new URLSearchParams();
     for (const key of FILTERS) {
@@ -700,6 +735,12 @@ export class ScheduleCalendar implements OnInit {
     this.query.set(query);
     this.params.set(readParams(this.route.snapshot.queryParamMap, new Date()));
     await this.reload();
+  }
+
+  ngOnDestroy(): void {
+    window.removeEventListener('focus', this.refreshSprints);
+    window.removeEventListener('tracersaurus:sprint-changed', this.refreshSprints);
+    this.sprints.destroy();
   }
 
   protected filter(name: string): string {

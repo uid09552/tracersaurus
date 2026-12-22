@@ -10,7 +10,12 @@
 //! Resource operations (an id in the path) get a `Resource` fixture when their
 //! feature is built: seed in tenant A, call with a tenant B token, expect 404.
 
-use std::{collections::BTreeSet, future::Future, pin::Pin, sync::Arc};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    future::Future,
+    pin::Pin,
+    sync::{Arc, Mutex},
+};
 
 use axum::{
     Router,
@@ -22,16 +27,17 @@ use serde_json::{Value, json};
 use tower::ServiceExt;
 use tracersaurus_api::{
     Authentication, Limits, Metrics, TrainApi, api_key_routes, builtin_operations, project_routes,
-    router_observed, schedule_routes, service_routes, stage_event_routes, stage_routes,
-    stage_rule_routes, staging_routes, train_routes, v1, v1_with_mcp, version_routes,
+    router_observed, schedule_routes, service_routes, sprint_routes, stage_event_routes,
+    stage_routes, stage_rule_routes, staging_routes, train_routes, v1, v1_with_mcp, version_routes,
 };
 use tracersaurus_application::{
     api_keys::ApiKeys,
     auth::{AuthError, Authenticator, ClaimSettings, Principal, UserDirectory},
     ports::{AuditEvent, AuditLog, FixedClock, Readiness, TokenVerifier},
-    projects::Projects,
+    projects::{Actor, ProjectRepository, Projects},
     schedule::Schedule,
     services::Services,
+    sprints::{SprintError, SprintRepository, SprintState, Sprints},
     stage_events::StageEvents,
     stage_rules::StageRules,
     stages::Stages,
@@ -40,7 +46,7 @@ use tracersaurus_application::{
     trains::Trains,
     versions::Versions,
 };
-use tracersaurus_domain::{TenantId, TenantName};
+use tracersaurus_domain::{SprintSchedule, TenantId, TenantName};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 type Fut<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
@@ -75,6 +81,8 @@ fn fixtures() -> Vec<(&'static str, Fixture)> {
         ("createProject", Project),
         ("getProject", Project),
         ("updateProject", Project),
+        ("getSprintSchedule", Project),
+        ("changeSprintSchedule", Project),
         ("listStages", Project),
         ("createStage", Project),
         ("updateStage", Project),
@@ -187,6 +195,12 @@ fn pending_means_no_route_and_a_checked_operation_has_one() -> TestResult {
     let mounted: BTreeSet<(String, String)> = builtin_operations()
         .into_iter()
         .chain(project_routes(projects()).operations().iter().cloned())
+        .chain(
+            sprint_routes(sprints_over(Arc::new(InMemoryProjects::default())))
+                .operations()
+                .iter()
+                .cloned(),
+        )
         .chain(stage_routes(stages()).operations().iter().cloned())
         .chain(service_routes(services()).operations().iter().cloned())
         .chain(stage_rule_routes(rules()).operations().iter().cloned())
@@ -313,6 +327,85 @@ fn clock() -> Arc<FixedClock> {
 fn projects() -> Arc<Projects> {
     Arc::new(Projects::new(
         Arc::new(InMemoryProjects::default()),
+        clock(),
+        Arc::new(Quiet),
+    ))
+}
+
+#[derive(Default)]
+struct SprintStore {
+    projects: Arc<InMemoryProjects>,
+    schedules: Mutex<BTreeMap<(String, String), SprintState>>,
+}
+
+impl SprintRepository for SprintStore {
+    fn load<'a>(
+        &'a self,
+        tenant: &'a TenantId,
+        project: &'a str,
+    ) -> Fut<'a, Result<Option<SprintState>, SprintError>> {
+        Box::pin(async move {
+            let Some(found) = self
+                .projects
+                .get(tenant, project)
+                .await
+                .map_err(|_| SprintError::Unavailable)?
+            else {
+                return Ok(None);
+            };
+            let state = self
+                .schedules
+                .lock()
+                .unwrap()
+                .get(&(tenant.as_str().to_owned(), project.to_owned()))
+                .cloned();
+            Ok(Some(state.unwrap_or(SprintState {
+                archived: found.archived,
+                schedule: None,
+                revision: None,
+            })))
+        })
+    }
+
+    fn replace<'a>(
+        &'a self,
+        tenant: &'a TenantId,
+        project: &'a str,
+        expected: Option<i64>,
+        schedule: SprintSchedule,
+        _: Actor,
+    ) -> Fut<'a, Result<SprintState, SprintError>> {
+        Box::pin(async move {
+            let current = self
+                .load(tenant, project)
+                .await?
+                .ok_or(SprintError::NotFound)?;
+            if current.revision != expected {
+                return Err(SprintError::PreconditionFailed);
+            }
+            if current.archived {
+                return Err(SprintError::Conflict);
+            }
+            let state = SprintState {
+                archived: false,
+                schedule: Some(schedule),
+                revision: Some(expected.unwrap_or(0) + 1),
+            };
+            self.schedules.lock().unwrap().insert(
+                (tenant.as_str().to_owned(), project.to_owned()),
+                state.clone(),
+            );
+            Ok(state)
+        })
+    }
+}
+
+fn sprints_over(projects: Arc<InMemoryProjects>) -> Arc<Sprints> {
+    Arc::new(Sprints::new(
+        Arc::new(SprintStore {
+            projects,
+            ..Default::default()
+        }),
         clock(),
         Arc::new(Quiet),
     ))
@@ -1359,6 +1452,69 @@ async fn the_schedule_never_shows_another_tenants_entries() -> TestResult {
 
 // ---- MCP tools (task T8b.8) ----
 
+#[tokio::test]
+async fn sprint_rest_and_mcp_operations_never_reach_another_tenant() -> TestResult {
+    let store = Arc::new(InMemoryProjects::default());
+    let routes = project_routes(Arc::new(Projects::new(
+        store.clone(),
+        clock(),
+        Arc::new(Quiet),
+    )))
+    .merge(sprint_routes(sprints_over(store)));
+    let authentication = Authentication::Tokens(Arc::new(Authenticator::new(
+        Arc::new(Verifier),
+        Arc::new(Directory),
+        ClaimSettings::default(),
+    )));
+    let app = router_observed(
+        Limits::default(),
+        Arc::new(Ready),
+        v1_with_mcp(authentication, routes),
+        Arc::new(Metrics::new()),
+    );
+    let (_, _, project) = send(
+        &app,
+        "acme",
+        "POST",
+        "/projects",
+        None,
+        Some(r#"{"name":"Secret-Project"}"#),
+    )
+    .await?;
+    let project = project["id"].as_str().ok_or("project id")?;
+    let sprint_path = format!("/projects/{project}/sprint-schedule");
+    let (status, etag, _) = send(&app, "acme", "GET", &sprint_path, None, None).await?;
+    assert_eq!(status, StatusCode::OK);
+    let etag = etag.ok_or("sprint ETag")?;
+    let create =
+        r#"{"action":"create","startDate":"2027-01-06","startNumber":4,"cycleWeeks":3,"months":1}"#;
+    let (status, etag, _) =
+        send(&app, "acme", "PUT", &sprint_path, Some(&etag), Some(create)).await?;
+    assert_eq!(status, StatusCode::OK);
+    let etag = etag.ok_or("updated sprint ETag")?;
+    for (method, body) in [("GET", None), ("PUT", Some(create))] {
+        let (status, _, answer) =
+            send(&app, "other", method, &sprint_path, Some(&etag), body).await?;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{method}: {answer}");
+    }
+    for (tool, arguments) in [
+        ("get_sprint_schedule", json!({"projectId": project})),
+        (
+            "change_sprint_schedule",
+            json!({"projectId": project, "etag": etag, "body": {"action":"extend", "endExclusive":"2027-03-06"}}),
+        ),
+    ] {
+        let answer = mcp_call(&app, "other", tool, arguments).await?;
+        assert_eq!(
+            answer["result"]["structuredContent"]["status"], 404,
+            "{answer}"
+        );
+    }
+    let (_, _, unchanged) = send(&app, "acme", "GET", &sprint_path, None, None).await?;
+    assert_eq!(unchanged["endExclusive"], "2027-02-06");
+    Ok(())
+}
+
 /// Every tool whose REST route is mounted in this harness is called as the
 /// second tenant with the first tenant's real ids. It must never succeed and
 /// never show a word of the first tenant's data. Tools whose route is not
@@ -1397,6 +1553,7 @@ async fn mcp_tools_never_reach_another_tenants_data() -> TestResult {
     .merge(version_routes(version_uc, stage_events.clone()))
     .merge(stage_event_routes(stage_events))
     .merge(schedule_routes(schedule_over(store.clone())))
+    .merge(sprint_routes(sprints_over(store.clone())))
     .merge(staging_routes(board_over(store)));
     let authentication = Authentication::Tokens(Arc::new(Authenticator::new(
         Arc::new(Verifier),
@@ -1461,6 +1618,36 @@ async fn mcp_tools_never_reach_another_tenants_data() -> TestResult {
         Some(r#"{"startDate":"2027-01-01","endDate":"2027-03-31"}"#),
     )
     .await?;
+    let train_id = id_of(&train)?;
+    let milestone_path = format!("/trains/{train_id}/milestones/Secret-Train");
+    let (created, _, _) = send(
+        &app,
+        "acme",
+        "PUT",
+        &milestone_path,
+        None,
+        Some(r#"{"plannedDate":"2027-03-01"}"#),
+    )
+    .await?;
+    assert_eq!(created, StatusCode::CREATED);
+    let denied = mcp_call(
+        &app,
+        "other",
+        "delete_milestone",
+        json!({"trainId": train_id, "name": "Secret-Train"}),
+    )
+    .await?;
+    assert_eq!(denied["result"]["structuredContent"]["status"], 404);
+    let (_, _, milestones) = send(
+        &app,
+        "acme",
+        "GET",
+        &format!("/trains/{train_id}/milestones"),
+        None,
+        None,
+    )
+    .await?;
+    assert_eq!(milestones["items"][0]["name"], "Secret-Train");
     let ids = json!({
         "projectId": project,
         "stageId": id_of(&stage)?,
@@ -1474,6 +1661,9 @@ async fn mcp_tools_never_reach_another_tenants_data() -> TestResult {
     let mounted: BTreeSet<(String, String)> = [
         builtin_operations(),
         project_routes(projects()).operations().to_vec(),
+        sprint_routes(sprints_over(Arc::new(InMemoryProjects::default())))
+            .operations()
+            .to_vec(),
         stage_routes(stages()).operations().to_vec(),
         service_routes(services()).operations().to_vec(),
         stage_rule_routes(rules()).operations().to_vec(),

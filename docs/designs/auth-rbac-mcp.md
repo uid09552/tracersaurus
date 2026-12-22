@@ -136,7 +136,7 @@ An adapter, like REST. It calls the same application use cases and gets no datab
 * Write tools that are not naturally idempotent take an `idempotencyKey` argument. It has the same meaning as the REST `Idempotency-Key` header, scoped to the tenant and the caller.
 * Get tools (`get_project`, `get_service`, `get_service_version`, `get_stage_rules`, `get_package`) return the `etag`. The update tools never invent or default it: a missing `etag` is a 428 problem. After a 412 the assistant reads again and shows the person what changed before it writes again.
 * Update tools (`update_project`, `update_service`, `update_service_version`, `update_package_tags`, `set_stage_rules`) take the `etag` argument from the preceding read and pass it as REST `If-Match`; a stale value is a 412 problem, a missing one 428. `put_service_version` takes it optionally. `update_service_version` can also archive a version (withdraw it without deleting history).
-* There are no delete tools. Corrections use superseding stage events. Only manual dependency links can be removed.
+* Delete tools are limited to manual dependency links and train milestones ([ADR 0009](../decisions/0009-mcp-adapter.md)). Corrections to stage events use superseding events.
 * The tool list is versioned in `api/mcp-tools.json`. CI checks it against the code like the OpenAPI drift check.
 
 | Tool | Use case | REST operation | Needs role |

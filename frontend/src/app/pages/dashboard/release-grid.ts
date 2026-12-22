@@ -17,6 +17,9 @@ import { stageCell, type StageCell } from './dashboard.logic';
 import { collapse, insertChildren, serviceRefOf } from './dependency-tree.logic';
 import { GridRow, childRow, memberRow, serviceDependencies } from './release-grid.logic';
 import { Bar, bandsOf, barsOf, todayPosition, weeksOf, type StageLike } from './timeline.logic';
+import { isoWeek, type Week } from './timeline.logic';
+import type { SprintSchedule } from '../../api/generated/types.gen';
+import { sprintAt, sprintWeekText } from '../../shared/sprints';
 
 interface DateCell extends StageCell {
   stage: string;
@@ -78,6 +81,14 @@ interface BandSegment {
             @for (w of weeks(); track w.index) {
               <th scope="col" class="week" [attr.data-week]="w.index">
                 {{ w.label }}
+                <span class="week-detail">Week {{ isoWeek(w.start) }}</span>
+                @if (schedule(); as s) {
+                  @for (label of weekSprints(s, w); track label) {
+                    <span class="week-detail sprint-detail" data-testid="stage-week-sprint">{{
+                      label
+                    }}</span>
+                  }
+                }
                 @if (today()?.week === w.index) {
                   <span
                     class="today"
@@ -268,6 +279,13 @@ interface BandSegment {
       background: var(--cs-raised);
       border-inline-start: 1px solid #fff;
     }
+    .week-detail {
+      display: block;
+      white-space: normal;
+    }
+    .sprint-detail {
+      min-width: 11rem;
+    }
     .band-row th,
     .band-row td {
       padding-block: 0;
@@ -410,6 +428,7 @@ interface BandSegment {
 })
 export class ReleaseGrid implements OnChanges {
   protected readonly formatDayMonth = formatDayMonth;
+  protected readonly isoWeek = isoWeek;
   private readonly api = inject(DEPENDENCIES_API);
 
   readonly members = input.required<MemberInfo[]>();
@@ -418,6 +437,7 @@ export class ReleaseGrid implements OnChanges {
   readonly selected = input.required<string[]>();
   readonly trainStart = input.required<string>();
   readonly trainEnd = input.required<string>();
+  readonly schedule = input<SprintSchedule>();
   readonly versionId = input<string>();
   readonly choose = output<string>();
   /** A context menu was asked for on a row, at a screen position (REQ-DSH-029). */
@@ -453,12 +473,34 @@ export class ReleaseGrid implements OnChanges {
       cells: this.weeks().map((w) =>
         barsOf(row.stages, this.selected(), this.weeks()).filter((b) => b.week === w.index),
       ),
-      dates: this.selected().map((stage) => ({
-        stage,
-        ...stageCell(row.stages.find((s) => s.stageName === stage) ?? { stageName: stage }),
-      })),
+      dates: this.selected().map((stage) => {
+        const status = row.stages.find((s) => s.stageName === stage) ?? { stageName: stage };
+        const cell = stageCell(status);
+        const dates = [
+          ...(status.plannedDate ? [status.plannedDate] : []),
+          ...(status.actualAt ? [new Date(status.actualAt).toISOString().slice(0, 10)] : []),
+        ];
+        const schedule = this.schedule();
+        return {
+          stage,
+          ...cell,
+          lines: cell.lines.map((line, index) => {
+            const number = schedule ? sprintAt(schedule, dates[index]) : undefined;
+            return number === undefined ? line : `${line} — Sprint ${number}`;
+          }),
+        };
+      }),
     })),
   );
+
+  protected weekSprints(schedule: SprintSchedule, week: Week): string[] {
+    const from = week.start < this.trainStart() ? this.trainStart() : week.start;
+    const end = Math.min(
+      Date.parse(`${week.start}T00:00:00Z`) + 6 * 86_400_000,
+      Date.parse(`${this.trainEnd()}T00:00:00Z`),
+    );
+    return sprintWeekText(schedule, from, new Date(end).toISOString().slice(0, 10));
+  }
   /**
    * One row of stage bands, like the reference: each stage starts in the week
    * of its first date and runs until the next stage starts (the last one to

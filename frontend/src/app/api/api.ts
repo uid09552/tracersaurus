@@ -75,7 +75,7 @@ export const PROJECTS_API = new InjectionToken<ProjectsApi>('PROJECTS_API');
 /** The stage, service and stage-rule calls of the project settings (T3.4). */
 export interface SettingsApi {
   project(id: string): Promise<ProjectInfo>;
-  stages(projectId: string): Promise<StageInfo[]>;
+  stages(projectId: string, signal?: AbortSignal): Promise<StageInfo[]>;
   createStage(projectId: string, name: string): Promise<StageInfo>;
   updateStage(projectId: string, stageId: string, body: StageUpdate): Promise<StageInfo>;
   reorderStages(projectId: string, stageIds: string[]): Promise<void>;

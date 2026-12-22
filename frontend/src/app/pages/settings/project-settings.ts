@@ -22,6 +22,8 @@ import { Icon } from '../dashboard/icon';
 import { FormCard } from '../../shared/form-card';
 import { PageHeader } from '../../shared/page-header';
 import { ConfirmDialog } from '../../shared/confirm-dialog';
+import { provideSprintApi } from '../../api/sprints-api';
+import { SprintSettings } from './sprint-settings';
 
 interface Modal {
   showModal(): Promise<void>;
@@ -37,8 +39,18 @@ interface Modal {
 @Component({
   selector: 'app-project-settings',
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
-  providers: [provideSettingsApi()],
-  imports: [AppInput, AppTextarea, AppModal, ConfirmDialog, ErrorState, FormCard, Icon, PageHeader],
+  providers: [provideSettingsApi(), provideSprintApi()],
+  imports: [
+    AppInput,
+    AppTextarea,
+    AppModal,
+    ConfirmDialog,
+    ErrorState,
+    FormCard,
+    Icon,
+    PageHeader,
+    SprintSettings,
+  ],
   template: `
     <a href="/projects" class="back-link" (click)="back($event)"
       ><app-icon name="back" />All projects</a
@@ -68,6 +80,7 @@ interface Modal {
           >Release trains</a
         >
       </p>
+      <app-sprint-settings [project]="projectId" [canWrite]="session.canWrite()" />
       <app-form-card heading="Release stages" headingId="stages-heading" icon="rules">
         @if (session.canWrite()) {
           <ix-button

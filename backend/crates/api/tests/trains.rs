@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 use tower::ServiceExt;
 use tracersaurus_api::{
     Authentication, Limits, Metrics, TrainApi, project_routes, router_observed, service_routes,
-    stage_event_routes, stage_routes, train_routes, v1, version_routes,
+    stage_event_routes, stage_routes, train_routes, v1_with_mcp, version_routes,
 };
 use tracersaurus_application::{
     auth::{AuthContext, AuthMethod},
@@ -89,7 +89,7 @@ fn app(w: &World, role: Role) -> Router {
     router_observed(
         Limits::default(),
         Arc::new(Ready),
-        v1(
+        v1_with_mcp(
             Authentication::Dev(Box::new(context)),
             project_routes(w.projects.clone())
                 .merge(service_routes(w.services.clone()))
@@ -176,6 +176,84 @@ async fn train(w: &World) -> Result<(String, String), Box<dyn std::error::Error>
     .await?;
     assert_eq!(made.status, StatusCode::CREATED);
     Ok((project, text(&made.body["id"])?))
+}
+
+async fn mcp(w: &World, role: Role, message: Value) -> Result<Value, Box<dyn std::error::Error>> {
+    let response = app(w, role)
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/mcp")
+                .header("content-type", "application/json")
+                .body(Body::from(message.to_string()))?,
+        )
+        .await?;
+    assert_eq!(response.status(), StatusCode::OK);
+    let bytes = response.into_body().collect().await?.to_bytes();
+    Ok(serde_json::from_slice(&bytes)?)
+}
+
+fn delete_milestone_call(train: &str, name: &str) -> Value {
+    json!({"jsonrpc":"2.0", "id":1, "method":"tools/call", "params":{
+        "name":"delete_milestone", "arguments":{"trainId":train, "name":name}
+    }})
+}
+
+#[tokio::test]
+async fn mcp_deletes_milestones_with_rest_roles_and_errors() -> TestResult {
+    let w = world();
+    let (_, id) = train(&w).await?;
+    let base = format!("/trains/{id}/milestones");
+    let list = json!({"jsonrpc":"2.0", "id":1, "method":"tools/list"});
+    let user_tools = mcp(&w, Role::User, list.clone()).await?;
+    let tool = user_tools["result"]["tools"]
+        .as_array()
+        .and_then(|tools| tools.iter().find(|t| t["name"] == "delete_milestone"))
+        .ok_or("delete_milestone not offered")?;
+    assert_eq!(tool["annotations"]["destructiveHint"], true);
+    assert_eq!(tool["annotations"]["readOnlyHint"], false);
+    assert_eq!(tool["inputSchema"]["required"], json!(["trainId", "name"]));
+    let viewer_tools = mcp(&w, Role::Viewer, list).await?;
+    assert!(
+        !viewer_tools["result"]["tools"]
+            .as_array()
+            .ok_or("viewer tools")?
+            .iter()
+            .any(|t| t["name"] == "delete_milestone")
+    );
+
+    for (name, encoded) in [
+        ("Code freeze", "Code%20freeze"),
+        ("a/b%#?", "a%2Fb%25%23%3F"),
+    ] {
+        let made = user(
+            &w,
+            "PUT",
+            &format!("{base}/{encoded}"),
+            Some(r#"{"plannedDate":"2027-03-01"}"#),
+        )
+        .await?;
+        assert_eq!(made.status, StatusCode::CREATED);
+        let denied = mcp(&w, Role::Viewer, delete_milestone_call(&id, name)).await?;
+        assert_eq!(denied["error"]["code"], -32003);
+        assert_eq!(denied["error"]["data"]["status"], 403);
+        let listed = user(&w, "GET", &base, None).await?;
+        assert!(listed.body["items"].as_array().ok_or("items")?.iter().any(|m| m["name"] == name));
+        let deleted = mcp(&w, Role::User, delete_milestone_call(&id, name)).await?;
+        assert_eq!(deleted["result"]["structuredContent"], json!({"status":204,"data":null}));
+        let repeated = mcp(&w, Role::User, delete_milestone_call(&id, name)).await?;
+        assert_eq!(repeated["result"]["structuredContent"]["status"], 404);
+    }
+
+    user(&w, "PUT", &format!("{base}/Freeze"), Some(r#"{"plannedDate":"2027-03-01"}"#)).await?;
+    let etag = user(&w, "GET", &format!("/trains/{id}"), None).await?.etag.ok_or("etag")?;
+    let archived = send(&w, Role::User, "PATCH", &format!("/trains/{id}"), &[("if-match", &etag)], Some(r#"{"archived":true}"#)).await?;
+    assert_eq!(archived.status, StatusCode::OK);
+    let blocked = mcp(&w, Role::User, delete_milestone_call(&id, "Freeze")).await?;
+    assert_eq!(blocked["result"]["structuredContent"]["status"], 409);
+    let listed = user(&w, "GET", &base, None).await?;
+    assert!(listed.body["items"].as_array().ok_or("items")?.iter().any(|m| m["name"] == "Freeze"));
+    Ok(())
 }
 
 async fn version(

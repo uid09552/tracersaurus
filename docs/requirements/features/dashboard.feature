@@ -309,7 +309,49 @@ Feature: Main dashboard: release train status by stage
     Given "RTrain-2026.12" has the milestone "code-freeze" planned for "2026-12-20"
     When I open the dashboard for "RTrain-2026.12" in "shop"
     Then the row of "RTrain-2026.12" shows a marker with the date "20 Dec"
-    And the stage spans come from a single timeline request
+    And member stage windows come from the timeline request
+
+  @REQ-DSH-043
+  Scenario: Milestone dates take precedence for a stage
+    Given the project has an active stage "PROD"
+    And the train has milestones "PROD week start" on "2027-01-11" and "PROD week end" on "2027-01-17"
+    And the train has different member-derived PROD dates
+    When the train panel includes those dates
+    Then its PROD bar runs from "11-01-2027" through "17-01-2027" and is labeled as milestone-derived
+
+  @REQ-DSH-044
+  Scenario: Whole stage names can share one milestone
+    Given the project has active stages "ALPHA" and "PROD"
+    And the train has milestone "alpha/PROD checkpoint" on "2027-01-12"
+    When the train panel shows that train
+    Then ALPHA and PROD each have a one-day bar on "12-01-2027"
+    And "PRODUCTION" and "PROD_2" do not match PROD
+    And stages without matching milestones retain member-derived spans
+
+  @REQ-DSH-045
+  Scenario: Overlapping stage bars remain accessible
+    Given a train has two overlapping stage spans
+    When the train panel shows those spans
+    Then both stage names are visible and their full dates and sources are accessible in a train-stage table
+
+  @REQ-DSH-045
+  Scenario: A milestone read fails for one train
+    Given the milestone read for one train fails
+    When the train panel is shown
+    Then its member-date bars remain labeled and milestone stage information is marked unavailable with any trace ID
+    And retry is offered and successful trains remain unchanged
+
+  @REQ-DSH-045
+  Scenario: Timeline data is truncated
+    Given the timeline response is truncated
+    When the train panel is shown
+    Then a warning identifies omitted data and suggests narrowing the range
+
+  @REQ-DSH-045
+  Scenario: A project changes while requests are in flight
+    Given requests for a previous project are in flight
+    When I switch projects and the old requests complete
+    Then no old project results appear in the current project
 
   @REQ-DSH-041
   Scenario: The train panel has month and week headers

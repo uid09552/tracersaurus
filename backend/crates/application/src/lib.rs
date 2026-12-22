@@ -18,6 +18,7 @@ pub mod quotas;
 pub mod sboms;
 pub mod schedule;
 pub mod services;
+pub mod sprints;
 pub mod stage_events;
 pub mod stage_rules;
 pub mod stages;
@@ -39,6 +40,8 @@ mod packages_tests;
 mod projects_tests;
 #[cfg(test)]
 mod sboms_tests;
+#[cfg(test)]
+mod sprints_tests;
 #[cfg(test)]
 mod stage_events_tests;
 #[cfg(test)]

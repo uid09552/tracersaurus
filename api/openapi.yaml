@@ -193,6 +193,79 @@ paths:
         '428': { $ref: '#/components/responses/PreconditionRequired' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
 
+  /projects/{projectId}/sprint-schedule:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+    get:
+      tags: [projects]
+      operationId: getSprintSchedule
+      summary: Get the project's sprint schedule
+      x-roles: [viewer, user]
+      responses:
+        '200':
+          description: The bounded configuration; empty when not configured
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SprintSchedule' }
+              example:
+                endExclusive: '2027-02-06'
+                segments:
+                  - { startDate: '2027-01-06', startNumber: 4, cycleWeeks: 3 }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/SprintInternalError' }
+    put:
+      tags: [projects]
+      operationId: changeSprintSchedule
+      summary: Create, extend or adjust a project's sprint schedule
+      description: |
+        Requires the ETag from getSprintSchedule, even for first creation.
+        Dates are UTC-independent Gregorian dates; intervals include their
+        start and exclude their end. Create starts at startDate and ends after
+        months calendar months, clamping the day to the last destination day.
+        Extend moves endExclusive forward by at most 120 calendar months,
+        continuing the current sprint's original cycle. Adjust starts on a
+        scheduled natural sprint boundary strictly after today in UTC and
+        strictly before the existing endExclusive; it preserves the number at
+        that boundary and replaces all later segments with the specified
+        cycle, ending months calendar months from that boundary. Earlier
+        labels remain unchanged. Reject overflow, more than 128 retained
+        segments and generated numbers above 2147483647. Create on a
+        configured project, extend or adjust on an empty one, and writes to
+        archived projects are 409. Validate the ETag before those conflicts.
+      x-roles: [user]
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SprintScheduleChange' }
+            example: { action: create, startDate: '2027-01-06', startNumber: 4, cycleWeeks: 3, months: 24 }
+      responses:
+        '200':
+          description: Updated configuration
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SprintSchedule' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '428': { $ref: '#/components/responses/PreconditionRequired' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/SprintInternalError' }
+
   /projects/{projectId}/stages:
     parameters:
       - $ref: '#/components/parameters/ProjectId'
@@ -1755,6 +1828,11 @@ components:
       schema: { $ref: '#/components/schemas/VersionString' }
 
   responses:
+    SprintInternalError:
+      description: An unexpected storage or internal failure
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
     BadRequest:
       description: Malformed request
       content:
@@ -1815,6 +1893,67 @@ components:
           schema: { $ref: '#/components/schemas/Problem' }
 
   schemas:
+    SprintSegment:
+      type: object
+      additionalProperties: false
+      required: [startDate, startNumber, cycleWeeks]
+      properties:
+        startDate: { type: string, format: date }
+        startNumber: { type: integer, minimum: 1, maximum: 2147483647 }
+        cycleWeeks: { type: integer, minimum: 1, maximum: 52 }
+    SprintSchedule:
+      type: object
+      additionalProperties: false
+      required: [segments]
+      description: |
+        Empty segments means no schedule and endExclusive is omitted.
+        Otherwise segments are ordered by startDate and endExclusive is present.
+        Segments apply until the next start or the exclusive horizon. Within
+        a segment, sprint number equals startNumber plus the whole number of
+        cycleWeeks*7-day periods since startDate. A sprint ends at the earlier
+        of its natural end, the next segment start, or endExclusive.
+      properties:
+        endExclusive: { type: string, format: date }
+        segments:
+          type: array
+          maxItems: 128
+          items: { $ref: '#/components/schemas/SprintSegment' }
+      oneOf:
+        - properties: { segments: { maxItems: 0 } }
+          not: { required: [endExclusive] }
+        - required: [endExclusive]
+          properties: { segments: { minItems: 1 } }
+    SprintScheduleChange:
+      oneOf:
+        - $ref: '#/components/schemas/SprintScheduleCreate'
+        - $ref: '#/components/schemas/SprintScheduleExtend'
+        - $ref: '#/components/schemas/SprintScheduleAdjust'
+    SprintScheduleCreate:
+      type: object
+      additionalProperties: false
+      required: [action, startDate, startNumber, cycleWeeks, months]
+      properties:
+        action: { const: create }
+        startDate: { type: string, format: date }
+        startNumber: { type: integer, minimum: 1, maximum: 1000000 }
+        cycleWeeks: { type: integer, minimum: 1, maximum: 52 }
+        months: { type: integer, minimum: 1, maximum: 120 }
+    SprintScheduleExtend:
+      type: object
+      additionalProperties: false
+      required: [action, endExclusive]
+      properties:
+        action: { const: extend }
+        endExclusive: { type: string, format: date }
+    SprintScheduleAdjust:
+      type: object
+      additionalProperties: false
+      required: [action, startDate, cycleWeeks, months]
+      properties:
+        action: { const: adjust }
+        startDate: { type: string, format: date }
+        cycleWeeks: { type: integer, minimum: 1, maximum: 52 }
+        months: { type: integer, minimum: 1, maximum: 120 }
     Id:
       type: string
       format: uuid
