@@ -596,6 +596,48 @@ test.describe('train panel (REQ-DSH-034 to 036)', () => {
     await expect(byId(page, 'release-grid')).toBeVisible();
   });
 
+  test('the sprints are colored bands above the weeks of the train and the service versions', async ({
+    page,
+  }) => {
+    await mockBackend(page, user);
+    await mockDashboard(page, {});
+    await page.route(/\/api\/v1\/projects\/[^/]+\/sprint-schedule$/, (route) =>
+      route.fulfill({
+        headers: { ETag: '"1"' },
+        json: {
+          endExclusive: '2027-06-01',
+          segments: [{ startDate: '2026-11-02', startNumber: 20, cycleWeeks: 2 }],
+        },
+      }),
+    );
+    await page.goto(dashboard(TRAIN));
+    const trainBands = byId(page, 'train-sprint-band');
+    await expect(trainBands.first()).toBeVisible();
+    const gridBands = byId(page, 'stage-sprint-band');
+    await expect(gridBands.first()).toBeVisible();
+    const colors = async (bands: ReturnType<typeof byId>) => {
+      const all = await bands.evaluateAll((els) =>
+        els.map((el) => [
+          el.getAttribute('data-sprint') ?? '',
+          getComputedStyle(el).backgroundColor,
+        ]),
+      );
+      const bySprint = new Map<string, Set<string>>();
+      for (const [sprint, color] of all) {
+        bySprint.set(sprint, (bySprint.get(sprint) ?? new Set()).add(color));
+      }
+      return bySprint;
+    };
+    for (const bands of [trainBands, gridBands]) {
+      const bySprint = await colors(bands);
+      expect(bySprint.size).toBeGreaterThan(1);
+      // One color per sprint, and the next sprint has another color.
+      for (const set of bySprint.values()) expect(set.size).toBe(1);
+      const all = [...bySprint.values()].map((set) => [...set][0]);
+      expect(new Set(all).size).toBe(all.length);
+    }
+  });
+
   test('REQ-DSH-035: a preset or a custom date range', async ({ page }) => {
     await open(page, user, dashboard(TRAIN));
     await byId(page, 'range-2W').click();
