@@ -26,6 +26,10 @@ import {
 import { ErrorState } from '../../states/error-state';
 import { Icon } from '../dashboard/icon';
 import { stateLabel } from '../versions/versions.logic';
+import { ContextMenu } from '../dashboard/context-menu';
+import { SessionService } from '../../auth/session.service';
+import { CalendarEditor, type CalendarTarget } from './calendar-editor';
+import { menuFor } from './calendar-menu.logic';
 import { TrainPanel } from './train-panel';
 import { SPRINT_API, provideSprintApi } from '../../api/sprints-api';
 import { SprintSchedules } from '../../api/sprint-schedules';
@@ -34,7 +38,14 @@ import { sprintAt } from '../../shared/sprints';
 import { formatDate } from '../../shared/dates';
 import { AppModal } from '../../shared/modal';
 import { ProjectsService } from '../../shell/projects.service';
-import { dayTree, isoWeek, layoutOf, weekLanes, weekSprints } from './calendar-weeks.logic';
+import {
+  dayTree,
+  isoWeek,
+  layoutOf,
+  rowLimits,
+  weekLanes,
+  weekSprints,
+} from './calendar-weeks.logic';
 import {
   csvOf,
   filterEntries,
@@ -60,8 +71,7 @@ import {
 } from './calendar.logic';
 
 /** Rows of bars above the days of a week; the week view has room for more. */
-const MAX_LANES = { month: 2, week: 6 };
-const MAX_SPRINT_ROWS = { month: 2, week: 4 };
+const MAX_ROWS = { month: { sprints: 2, lanes: 2 }, week: { sprints: 4, lanes: 6 } };
 /** Projects whose sprints are read. */
 const MAX_SPRINT_PROJECTS = 20;
 /** Space kept free below the grid. */
@@ -92,6 +102,8 @@ const MAX_PAGES = 5;
     AppInput,
     AppModal,
     AppSelect,
+    CalendarEditor,
+    ContextMenu,
     ErrorState,
     Icon,
     SprintStatus,
@@ -231,6 +243,9 @@ const MAX_PAGES = 5;
         <li><span aria-hidden="true">○</span> planned</li>
         <li><span class="late-mark" aria-hidden="true">!</span> late</li>
         <li><span aria-hidden="true">◆</span> milestone</li>
+        @if (session.canWrite()) {
+          <li data-testid="edit-hint">Right-click to edit</li>
+        }
       </ul>
       <a
         data-testid="calendar-table-link"
@@ -346,9 +361,12 @@ const MAX_PAGES = 5;
                             data-testid="train-bar"
                             [class.starts]="s.starts"
                             [class.ends]="s.ends"
+                            [class.selected]="selected() === 'train:' + t.id"
                             [attr.aria-pressed]="t.id === panelId()"
                             [title]="trainTitle(t)"
+                            (focus)="selected.set('train:' + t.id)"
                             (click)="openPanel(t.id)"
+                            (contextmenu)="menu($event, { kind: 'train', train: t })"
                           >
                             {{ t.name }}
                           </button>
@@ -377,74 +395,89 @@ const MAX_PAGES = 5;
                       [class.outside]="!c.inMonth"
                       [class.busy]="total(c.iso) > 0"
                     >
-                      @if (total(c.iso) > 0) {
-                        <button
-                          type="button"
-                          class="cell"
-                          data-testid="cell-open"
-                          aria-haspopup="dialog"
-                          [style.height.px]="layout().day - 1"
-                          (click)="openDay(c.iso)"
-                        >
-                          <span class="date"
-                            ><span aria-hidden="true">{{ c.day }}</span
-                            ><span class="visually-hidden">{{ longDate(c.iso) }}: </span>
+                      <div class="cell" [style.height.px]="layout().day - 1">
+                        @if (total(c.iso) > 0 || session.canWrite()) {
+                          <!-- The button covers the whole day, below its entries. -->
+                          <button
+                            type="button"
+                            class="date"
+                            data-testid="cell-open"
+                            [class.selected]="selected() === 'day:' + c.iso"
+                            [attr.aria-haspopup]="total(c.iso) > 0 ? 'dialog' : 'menu'"
+                            (focus)="selected.set('day:' + c.iso)"
+                            (click)="
+                              total(c.iso) > 0 ? openDay(c.iso) : menu($event, dayTarget(c.iso))
+                            "
+                            (contextmenu)="menu($event, dayTarget(c.iso))"
+                          >
+                            <span class="number" aria-hidden="true">{{ c.day }}</span><span
+                              class="visually-hidden"
+                              >{{ longDate(c.iso) }}, {{ total(c.iso) }} entries</span
+                            >
                             @if (hidden(c.iso) > 0) {
                               <span class="more" data-testid="cell-more"
                                 >+{{ hidden(c.iso)
                                 }}<span class="visually-hidden"> more</span></span
                               >
                             }
-                          </span>
-                          <span class="chips">
-                            @for (m of shownMilestones(c.iso); track m.id) {
-                              <span
-                                class="chip milestone"
-                                data-testid="calendar-milestone"
-                                [attr.data-state]="m.state"
-                                [class.late]="m.late"
-                              >
-                                <span class="mark" aria-hidden="true">{{
-                                  m.late ? '!' : '◆'
-                                }}</span>
-                                <span class="text">{{ m.name }}</span>
-                                <span class="visually-hidden"
-                                  >, milestone of {{ m.trainName }},
-                                  {{ m.state === 'reached' ? 'Reached' : 'Open' }}
-                                  {{ m.late ? ', Late' : '' }};
-                                </span>
-                              </span>
-                            }
-                            @for (e of shown(c.iso); track e.serviceVersionId + e.stageId) {
-                              <span
-                                [class]="'chip tone-' + tone(e.stageName)"
-                                data-testid="calendar-entry"
-                                [attr.data-kind]="e.state === 'released' ? 'released' : 'planned'"
-                                [class.late]="e.late"
-                              >
-                                <span class="mark" aria-hidden="true">{{ mark(e) }}</span>
-                                <span class="text">{{ e.serviceName }} {{ e.version }}</span>
-                                <span class="visually-hidden"
-                                  >, {{ e.stageName }}, {{ label(e.state) }}
-                                  {{ e.late ? ', Late' : '' }}
-                                  {{
-                                    trainLabel(e.serviceVersionId)
-                                      ? ', ' + trainLabel(e.serviceVersionId)
-                                      : ''
-                                  }};
-                                </span>
-                              </span>
-                            }
-                          </span>
-                        </button>
-                      } @else {
-                        <div class="cell" [style.height.px]="layout().day - 1">
+                          </button>
+                        } @else {
                           <span class="date"
-                            ><span aria-hidden="true">{{ c.day }}</span
+                            ><span class="number" aria-hidden="true">{{ c.day }}</span
                             ><span class="visually-hidden">{{ longDate(c.iso) }}</span></span
                           >
+                        }
+                        <div class="chips">
+                          @for (m of shownMilestones(c.iso); track m.id) {
+                            <button
+                              type="button"
+                              class="chip milestone"
+                              data-testid="calendar-milestone"
+                              [attr.data-state]="m.state"
+                              [class.late]="m.late"
+                              [class.selected]="selected() === 'milestone:' + m.id"
+                              (focus)="selected.set('milestone:' + m.id)"
+                              (click)="openDay(c.iso)"
+                              (contextmenu)="menu($event, { kind: 'milestone', milestone: m })"
+                            >
+                              <span class="mark" aria-hidden="true">{{ m.late ? '!' : '◆' }}</span>
+                              <span class="text">{{ m.name }}</span>
+                              <span class="visually-hidden"
+                                >, milestone of {{ m.trainName }},
+                                {{ m.state === 'reached' ? 'Reached' : 'Open' }}
+                                {{ m.late ? ', Late' : '' }}
+                              </span>
+                            </button>
+                          }
+                          @for (e of shown(c.iso); track e.serviceVersionId + e.stageId) {
+                            <button
+                              type="button"
+                              [class]="'chip tone-' + tone(e.stageName)"
+                              data-testid="calendar-entry"
+                              [attr.data-kind]="e.state === 'released' ? 'released' : 'planned'"
+                              [class.late]="e.late"
+                              [class.selected]="selected() === entryKey(e)"
+                              (focus)="selected.set(entryKey(e))"
+                              (click)="openDay(c.iso)"
+                              (contextmenu)="menu($event, entryTarget(e))"
+                            >
+                              <span class="mark" aria-hidden="true">{{ mark(e) }}</span>
+                              <span class="text">{{ e.serviceName }}</span><span class="version"
+                                >&nbsp;{{ e.version }}</span
+                              >
+                              <span class="visually-hidden"
+                                >, {{ e.stageName }}, {{ label(e.state) }}
+                                {{ e.late ? ', Late' : '' }}
+                                {{
+                                  trainLabel(e.serviceVersionId)
+                                    ? ', ' + trainLabel(e.serviceVersionId)
+                                    : ''
+                                }}
+                              </span>
+                            </button>
+                          }
                         </div>
-                      }
+                      </div>
                     </td>
                   }
                 </tr>
@@ -454,7 +487,13 @@ const MAX_PAGES = 5;
         </div>
       }
       @if (panelId(); as id) {
-        <app-train-panel class="panel" [trainId]="id" [today]="today" (closed)="closePanel()" />
+        <app-train-panel
+          class="panel"
+          [trainId]="id"
+          [today]="today"
+          [revision]="revision()"
+          (closed)="closePanel()"
+        />
       }
     </div>
 
@@ -469,6 +508,9 @@ const MAX_PAGES = 5;
         >
       }
     </ng-template>
+
+    <app-context-menu />
+    <app-calendar-editor [known]="allTrains()" (changed)="refresh()" />
 
     <app-modal #dayDialog data-testid="day-dialog">
       <ix-modal-header>{{ longDate(day()) }}</ix-modal-header>
@@ -486,6 +528,7 @@ const MAX_PAGES = 5;
                   data-testid="day-milestone"
                   [href]="'/projects/' + m.projectId + '/trains/' + m.trainId"
                   (click)="leave($event, ['/projects', m.projectId, 'trains', m.trainId])"
+                  (contextmenu)="menu($event, { kind: 'milestone', milestone: m })"
                   >{{ m.name }}</a
                 >
                 <span class="soft">
@@ -518,10 +561,18 @@ const MAX_PAGES = 5;
                           >{{ v.version }}</a
                         >
                         @for (e of v.stages; track e.stageId) {
-                          <span [class]="'pill tone-' + tone(e.stageName)" data-testid="day-stage"
-                            ><span aria-hidden="true">{{ mark(e) }}</span> {{ e.stageName }} ·
-                            {{ label(e.state) }}{{ e.late ? ' · Late' : '' }}</span
+                          <button
+                            type="button"
+                            [class]="'pill tone-' + tone(e.stageName)"
+                            data-testid="day-stage"
+                            aria-haspopup="menu"
+                            (click)="menu($event, entryTarget(e))"
+                            (contextmenu)="menu($event, entryTarget(e))"
                           >
+                            <span aria-hidden="true">{{ mark(e) }}</span> {{ e.stageName }} ·
+                            {{ label(e.state) }}{{ e.late ? ' · Late' : '' }}
+                            <span aria-hidden="true">▾</span>
+                          </button>
                         }
                         @if (trainLabel(v.id); as name) {
                           <span class="soft"><app-icon name="train" /> {{ name }}</span>
@@ -701,7 +752,7 @@ const MAX_PAGES = 5;
       display: block;
       box-sizing: border-box;
       width: 100%;
-      height: 18px;
+      height: 22px;
       padding: 0 0.5rem;
       overflow: hidden;
       border: 0;
@@ -710,7 +761,7 @@ const MAX_PAGES = 5;
       font: inherit;
       font-size: 0.75rem;
       font-weight: 600;
-      line-height: 18px;
+      line-height: 22px;
       text-align: start;
       text-overflow: ellipsis;
       white-space: nowrap;
@@ -741,19 +792,39 @@ const MAX_PAGES = 5;
       font: inherit;
       text-align: start;
     }
+    .day {
+      position: relative;
+    }
     .busy {
       background: var(--cs-selected);
     }
-    button.cell {
+    button.date {
+      padding: 0;
+      border: 0;
+      background: transparent;
+      color: inherit;
+      font-family: inherit;
       cursor: pointer;
     }
-    button.cell:hover {
+    button.date::after {
+      position: absolute;
+      inset: 0;
+      content: '';
+    }
+    button.date:hover::after {
       box-shadow: inset 0 0 0 1px var(--cs-accent);
     }
-    button.cell:focus-visible,
-    .train:focus-visible {
+    button.date:focus-visible {
+      outline: none;
+    }
+    button.date.selected::after,
+    .chip.selected,
+    .train.selected {
       outline: 2px solid var(--cs-accent-hover);
       outline-offset: -2px;
+    }
+    .train.selected {
+      outline-color: var(--cs-heading);
     }
     .date {
       display: flex;
@@ -769,7 +840,7 @@ const MAX_PAGES = 5;
       color: var(--cs-secondary);
       font-weight: 400;
     }
-    .today .date > span:first-child {
+    .today .number {
       border-radius: 9px;
       background: var(--cs-accent);
       color: var(--cs-on-accent);
@@ -788,22 +859,35 @@ const MAX_PAGES = 5;
       min-width: 0;
     }
     .chip {
+      position: relative;
       display: flex;
       flex: none;
       box-sizing: border-box;
-      height: 18px;
+      height: 23px;
+      padding: 0;
       padding-inline-end: 0.25rem;
       overflow: hidden;
+      border: 0;
       border-inline-start: 3px solid var(--tone-bar);
       border-radius: 4px;
       background: var(--tone-bg);
       color: var(--tone-text);
-      font-size: 0.6875rem;
-      line-height: 18px;
+      font: inherit;
+      font-size: 0.75rem;
+      line-height: 23px;
+      text-align: start;
       white-space: nowrap;
+      cursor: pointer;
     }
     .chip .text {
       min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    /* A long service name is cut, never its version. */
+    .chip .version {
+      flex: none;
+      max-width: 70%;
       overflow: hidden;
       text-overflow: ellipsis;
     }
@@ -852,6 +936,9 @@ const MAX_PAGES = 5;
       list-style: none;
     }
     .pill {
+      border: 0;
+      font: inherit;
+      cursor: pointer;
       display: inline-block;
       margin-inline-start: 0.5rem;
       padding: 0 0.5rem;
@@ -912,7 +999,8 @@ const MAX_PAGES = 5;
       .chip {
         padding: 0;
       }
-      .chip .text {
+      .chip .text,
+      .chip .version {
         display: none;
       }
     }
@@ -924,6 +1012,7 @@ export class ScheduleCalendar implements OnInit, OnDestroy {
   private readonly api = inject(SCHEDULE_API);
   private readonly projects = inject(ProjectsService);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  protected readonly session = inject(SessionService);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
 
@@ -996,17 +1085,20 @@ export class ScheduleCalendar implements OnInit, OnDestroy {
     const chosen = this.query().get('train');
     const trains = this.allTrains().filter((t) => !chosen || t.id === chosen);
     const cells = cellsFor(this.params(), new Date());
-    return Array.from({ length: cells.length / 7 }, (_, i) => {
+    const wanted = MAX_ROWS[view];
+    const weeks = Array.from({ length: cells.length / 7 }, (_, i) => {
       const days = cells.slice(i * 7, i * 7 + 7);
       const [from, to] = [days[0].iso, days[6].iso];
-      return {
-        from,
-        cells: days,
-        number: isoWeek(from),
-        ...weekLanes(trains, from, to, MAX_LANES[view]),
-        sprints: weekSprints(this.schedules(), from, to, MAX_SPRINT_ROWS[view]),
-      };
+      const sprints = weekSprints(this.schedules(), from, to, wanted.sprints);
+      return { from, to, cells: days, number: isoWeek(from), sprints };
     });
+    const most = Math.max(...weeks.map((w) => w.sprints.length));
+    const limits = rowLimits(this.height(), weeks.length, most, wanted);
+    return weeks.map((w) => ({
+      ...w,
+      sprints: w.sprints.slice(0, limits.sprints),
+      ...weekLanes(trains, w.from, w.to, limits.lanes),
+    }));
   });
   private readonly area = viewChild.required<ElementRef<HTMLElement>>('area');
   private readonly dayDialog = viewChild.required<AppModal>('dayDialog');
@@ -1018,6 +1110,12 @@ export class ScheduleCalendar implements OnInit, OnDestroy {
       this.weeks().map((w) => w.sprints.length),
     ),
   );
+  private readonly contextMenu = viewChild.required(ContextMenu);
+  private readonly editor = viewChild.required(CalendarEditor);
+  /** What was picked last, by kind and ID: it is outlined. */
+  protected readonly selected = signal('');
+  /** Counts the changes made here, so the train panel reads its train again. */
+  protected readonly revision = signal(0);
   /** The day the dialog shows. */
   protected readonly day = signal('');
   protected readonly tree = computed(() => dayTree(this.byDay().get(this.day()) ?? []));
@@ -1130,6 +1228,70 @@ export class ScheduleCalendar implements OnInit, OnDestroy {
 
   protected trainTitle(t: CalendarTrain): string {
     return `${t.name}: ${formatDate(t.startDate)} – ${formatDate(t.endDate)}, ${trainPhase(t, this.today)}`;
+  }
+
+  protected entryKey(e: ScheduleEntryInfo): string {
+    return `entry:${e.serviceVersionId}:${e.stageId}`;
+  }
+
+  protected entryTarget(e: ScheduleEntryInfo): CalendarTarget {
+    return { kind: 'entry', entry: e, trains: this.trainsOf().get(e.serviceVersionId) ?? [] };
+  }
+
+  protected dayTarget(day: string): CalendarTarget {
+    const trains = this.allTrains().filter(
+      (t) => !t.archived && t.startDate <= day && t.endDate >= day,
+    );
+    return { kind: 'day', day, entries: this.total(day), trains };
+  }
+
+  private keyOf(target: CalendarTarget): string {
+    switch (target.kind) {
+      case 'day':
+        return `day:${target.day}`;
+      case 'train':
+        return `train:${target.train.id}`;
+      case 'entry':
+        return this.entryKey(target.entry);
+      case 'milestone':
+        return `milestone:${target.milestone.id}`;
+    }
+  }
+
+  /** The menu of a day, bar or entry (REQ-SCH-013), by right click, menu key or Shift+F10. */
+  protected menu(event: MouseEvent, target: CalendarTarget): void {
+    const items = menuFor(target, this.session.canWrite());
+    if (items.length === 0) return;
+    event.preventDefault();
+    const source = event.currentTarget as HTMLElement;
+    const box = source.getBoundingClientRect();
+    // From the keyboard there is no pointer position.
+    const [x, y] =
+      event.clientX || event.clientY ? [event.clientX, event.clientY] : [box.left, box.bottom];
+    this.selected.set(this.keyOf(target));
+    // The dialog keeps the focus inside, the menu is outside: close it first.
+    void this.dayDialog()
+      .dismissModal()
+      .then(() => this.contextMenu().open(x, y, items, (id) => this.choose(id, target)));
+  }
+
+  private choose(id: string, target: CalendarTarget): void {
+    if (id === 'open-day' && target.kind === 'day') this.openDay(target.day);
+    else if (id === 'panel' && target.kind === 'train') this.openPanel(target.train.id);
+    else if (id === 'open-train' && target.kind === 'train') {
+      void this.router.navigate(['/projects', target.train.projectId, 'trains', target.train.id]);
+    } else if (id === 'open-train' && target.kind === 'milestone') {
+      const m = target.milestone;
+      void this.router.navigate(['/projects', m.projectId, 'trains', m.trainId]);
+    } else if (id === 'open-version' && target.kind === 'entry') {
+      const e = target.entry;
+      void this.router.navigate(['/projects', e.projectId, 'versions', e.serviceVersionId]);
+    } else void this.editor().run(id, target);
+  }
+
+  protected refresh(): void {
+    this.revision.update((n) => n + 1);
+    void this.reload();
   }
 
   protected openDay(day: string): void {

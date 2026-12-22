@@ -282,6 +282,8 @@ export class TrainPanel {
   private readonly api = inject(SCHEDULE_API);
   private readonly router = inject(Router);
   readonly trainId = input.required<string>();
+  /** A new number reads the train again after a change. */
+  readonly revision = input(0);
   readonly today = input.required<string>();
   readonly closed = output<void>();
 
@@ -306,6 +308,7 @@ export class TrainPanel {
   constructor() {
     effect((onCleanup) => {
       const id = this.trainId();
+      this.revision();
       let stale = false;
       onCleanup(() => (stale = true));
       this.train.set(null);

@@ -4,6 +4,14 @@ Tracersaurus is an open-source release traceability service. It records what wen
 
 <img src="icon.png" alt="Release Tool Icon" width="200" height="200" />
 
+![Release calendar: weeks with sprints, release trains and the releases of each day, with the menu of a release open](docs/images/calendar.png)
+
+| Dashboard: release trains, stages and versions | Search and commands with Ctrl/⌘+K |
+| --- | --- |
+| ![Dashboard with the timeline of the release trains and the stages of each service version](docs/images/dashboard.png) | ![Search dialog with projects, services, versions and release trains](docs/images/search.png) |
+
+*Screenshots with sample data.*
+
 
 ## The problem
 
