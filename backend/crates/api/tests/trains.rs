@@ -238,21 +238,53 @@ async fn mcp_deletes_milestones_with_rest_roles_and_errors() -> TestResult {
         assert_eq!(denied["error"]["code"], -32003);
         assert_eq!(denied["error"]["data"]["status"], 403);
         let listed = user(&w, "GET", &base, None).await?;
-        assert!(listed.body["items"].as_array().ok_or("items")?.iter().any(|m| m["name"] == name));
+        assert!(
+            listed.body["items"]
+                .as_array()
+                .ok_or("items")?
+                .iter()
+                .any(|m| m["name"] == name)
+        );
         let deleted = mcp(&w, Role::User, delete_milestone_call(&id, name)).await?;
-        assert_eq!(deleted["result"]["structuredContent"], json!({"status":204,"data":null}));
+        assert_eq!(
+            deleted["result"]["structuredContent"],
+            json!({"status":204,"data":null})
+        );
         let repeated = mcp(&w, Role::User, delete_milestone_call(&id, name)).await?;
         assert_eq!(repeated["result"]["structuredContent"]["status"], 404);
     }
 
-    user(&w, "PUT", &format!("{base}/Freeze"), Some(r#"{"plannedDate":"2027-03-01"}"#)).await?;
-    let etag = user(&w, "GET", &format!("/trains/{id}"), None).await?.etag.ok_or("etag")?;
-    let archived = send(&w, Role::User, "PATCH", &format!("/trains/{id}"), &[("if-match", &etag)], Some(r#"{"archived":true}"#)).await?;
+    user(
+        &w,
+        "PUT",
+        &format!("{base}/Freeze"),
+        Some(r#"{"plannedDate":"2027-03-01"}"#),
+    )
+    .await?;
+    let etag = user(&w, "GET", &format!("/trains/{id}"), None)
+        .await?
+        .etag
+        .ok_or("etag")?;
+    let archived = send(
+        &w,
+        Role::User,
+        "PATCH",
+        &format!("/trains/{id}"),
+        &[("if-match", &etag)],
+        Some(r#"{"archived":true}"#),
+    )
+    .await?;
     assert_eq!(archived.status, StatusCode::OK);
     let blocked = mcp(&w, Role::User, delete_milestone_call(&id, "Freeze")).await?;
     assert_eq!(blocked["result"]["structuredContent"]["status"], 409);
     let listed = user(&w, "GET", &base, None).await?;
-    assert!(listed.body["items"].as_array().ok_or("items")?.iter().any(|m| m["name"] == "Freeze"));
+    assert!(
+        listed.body["items"]
+            .as_array()
+            .ok_or("items")?
+            .iter()
+            .any(|m| m["name"] == "Freeze")
+    );
     Ok(())
 }
 

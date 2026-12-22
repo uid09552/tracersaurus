@@ -90,10 +90,23 @@ fn get(address: &str, path: &str) -> Result<(u16, String), Box<dyn Error>> {
     Ok((code, response))
 }
 
+/// `get`, tried again for a short time: the worker starts its metrics listener first, and a
+/// request in the first moments can be reset while the worker is still starting.
+fn get_when_ready(address: &str, path: &str) -> Result<(u16, String), Box<dyn Error>> {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        match get(address, path) {
+            Ok(answer) => return Ok(answer),
+            Err(error) if Instant::now() >= deadline => return Err(error),
+            Err(_) => sleep(Duration::from_millis(50)),
+        }
+    }
+}
+
 #[test]
 fn metrics_are_off_unless_configured() -> TestResult {
     let server = start(&[], false)?;
-    assert_eq!(get(&server.public, "/metrics")?.0, 404);
+    assert_eq!(get_when_ready(&server.public, "/metrics")?.0, 404);
     assert!(
         TcpStream::connect(&server.metrics).is_err(),
         "nothing may listen there"
@@ -104,15 +117,15 @@ fn metrics_are_off_unless_configured() -> TestResult {
 #[test]
 fn metrics_are_served_on_their_own_address_and_count_requests() -> TestResult {
     let server = start(&[], true)?;
-    assert_eq!(get(&server.public, "/healthz")?.0, 200);
-    assert_eq!(get(&server.public, "/no/such/path")?.0, 404);
+    assert_eq!(get_when_ready(&server.public, "/healthz")?.0, 200);
+    assert_eq!(get_when_ready(&server.public, "/no/such/path")?.0, 404);
 
     assert_eq!(
-        get(&server.public, "/metrics")?.0,
+        get_when_ready(&server.public, "/metrics")?.0,
         404,
         "never on the public port"
     );
-    let (status, body) = get(&server.metrics, "/metrics")?;
+    let (status, body) = get_when_ready(&server.metrics, "/metrics")?;
     assert_eq!(status, 200);
     assert!(
         body.contains(r#"route="/healthz",status="200"} 1"#),
@@ -136,7 +149,7 @@ fn pool_saturation_is_exported_when_a_database_is_configured() -> TestResult {
         )],
         true,
     )?;
-    let (_, body) = get(&server.metrics, "/metrics")?;
+    let (_, body) = get_when_ready(&server.metrics, "/metrics")?;
     for name in [
         "db_pool_connections",
         "db_pool_in_use",
@@ -172,7 +185,7 @@ fn the_worker_exports_its_counters_on_the_metrics_address() -> TestResult {
         metrics: metrics.clone(),
     };
     wait_listening(&metrics)?;
-    let (status, body) = get(&metrics, "/metrics")?;
+    let (status, body) = get_when_ready(&metrics, "/metrics")?;
     assert_eq!(status, 200);
     for name in [
         "worker_jobs_parsed_total 0",
