@@ -94,6 +94,8 @@ plugin_configs:
 
 
 routes:
+  # Plain http only redirects to https (public port 443, plugin_attr in config.yaml),
+
 
   # ---------------------------------------------------------
   # Operational endpoints are never public
