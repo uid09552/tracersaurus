@@ -134,7 +134,7 @@ test.describe('release calendar (REQ-SCH-005)', () => {
         return fit > 0 ? fit + Number.parseInt(more.replace('+', ''), 10) : 0;
       })
       .toBe(5);
-    await day.getByRole('button').click();
+    await day.locator('[data-testid=\"cell-open\"]').click();
     await expect(byId(page, 'day-version')).toHaveCount(5);
   });
 
@@ -190,12 +190,10 @@ test.describe('release calendar (REQ-SCH-005)', () => {
     page,
   }) => {
     await open(page, '/calendar?date=2027-01-16', ENTRIES, false, MILESTONES);
-    // A day without anything has nothing to open.
-    await expect(cell(page, '2027-01-05').getByRole('button')).toHaveCount(0);
-    await cell(page, '2027-01-15').getByRole('button').click();
+    await cell(page, '2027-01-15').locator('[data-testid=\"cell-open\"]').click();
     const dialog = page.getByRole('dialog');
     await expect(dialog).toContainText('Friday, 15 January 2027');
-    await expect(dialog.getByRole('button')).toHaveCount(1);
+    await expect(dialog.getByRole('button', { name: /close/i })).toHaveCount(1);
     await expect(byId(page, 'day-sprints')).toContainText('Sprint 21');
     await expect(byId(page, 'day-project')).toContainText('shop');
     await expect(byId(page, 'day-service')).toContainText('payments');
@@ -212,7 +210,7 @@ test.describe('release calendar (REQ-SCH-005)', () => {
 
   test('a day opens with the keyboard and closes with Escape', async ({ page }) => {
     await open(page, '/calendar?date=2027-01-16', ENTRIES, false, MILESTONES);
-    await cell(page, '2027-01-18').getByRole('button').focus();
+    await cell(page, '2027-01-18').locator('[data-testid=\"cell-open\"]').focus();
     await page.keyboard.press('Enter');
     await expect(byId(page, 'day-milestone')).toBeVisible();
     await expect(byId(page, 'day-milestone')).toHaveText('go/no-go');
@@ -250,7 +248,7 @@ test.describe('release calendar (REQ-SCH-005)', () => {
     const late = cell(page, '2027-01-18').locator('[data-testid="calendar-milestone"]');
     await expect(late).toContainText('go/no-go');
     await expect(late).toContainText('Late');
-    await cell(page, '2027-01-18').getByRole('button').click();
+    await cell(page, '2027-01-18').locator('[data-testid=\"cell-open\"]').click();
     expect(await byId(page, 'day-milestone').getAttribute('href')).toBe(
       `/projects/${TRAIN.projectId}/trains/${TRAIN.id}`,
     );
@@ -294,7 +292,7 @@ test.describe('release calendar (REQ-SCH-005)', () => {
       await expect(byId(page, 'calendar-milestone')).toHaveCount(2);
       await expect(byId(page, 'calendar-sprint').first()).toBeVisible();
       expect(await axe()).toEqual([]);
-      await cell(page, '2027-01-15').getByRole('button').click();
+      await cell(page, '2027-01-15').locator('[data-testid=\"cell-open\"]').click();
       await expect(byId(page, 'day-version')).toBeVisible();
       expect(await axe()).toEqual([]);
     });
@@ -386,6 +384,9 @@ test.describe('release calendar with release trains (REQ-SCH-007 to 011)', () =>
       })),
     });
     await page.goto('/calendar?date=2027-01-16');
+    // A low window has room for one bar per week, a high one for two.
+    await expect(byId(page, 'week-more-trains').first()).toHaveText('+2 more release trains');
+    await page.setViewportSize({ width: 1280, height: 1080 });
     await expect(byId(page, 'week-more-trains').first()).toHaveText('+1 more release trains');
     await page.goto('/calendar?view=week&date=2027-01-13');
     await expect(byId(page, 'train-bar')).toHaveCount(3);

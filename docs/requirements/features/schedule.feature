@@ -123,6 +123,36 @@ Feature: Schedule, calendar and table
     When I choose the version "2.4.0"
     Then I see its service version page
 
+  @REQ-SCH-013 @ui
+  Scenario: A user changes a release by right click
+    Given I am a "user" and "payments 2.4.0" is planned for "qa" on "2027-01-15"
+    When I right-click "payments 2.4.0" and choose "Change date or state"
+    And I set the date to "2027-01-22" without a reason
+    Then I am asked for a reason and nothing is saved
+    When I give a reason and save
+    Then a new plan replaces the earlier one and the calendar is read again
+
+  @REQ-SCH-013 @ui
+  Scenario: A user adds a release on an empty day
+    Given I am a "user" and only the train "RT-2027.01" runs on "2027-01-21"
+    When I click 21 January and choose "Add release"
+    And I choose the service "payments", the version "2.5.0" and the stage "prod"
+    Then "payments 2.5.0" is planned for "prod" on "2027-01-21" and is a member of "RT-2027.01"
+
+  @REQ-SCH-013 @ui
+  Scenario: A user removes a release train after a question
+    Given I am a "user" and the train "RT-2027.01" is in the calendar
+    When I right-click its bar and choose "Remove release train"
+    Then nothing changes until I confirm
+    When I confirm
+    Then the train is archived and its releases stay
+
+  @REQ-SCH-013 @ui
+  Scenario: A viewer cannot change the calendar
+    Given I am a "viewer"
+    When I right-click a release in the calendar
+    Then the menu offers only "Open version"
+
   @REQ-SCH-009 @ui
   Scenario: A release train opens beside the calendar
     Given a member of train "RT-2027.01" is planned for "prod" on "2027-01-15" and not released

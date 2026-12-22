@@ -147,12 +147,35 @@ export interface Layout {
 
 const HEAD = 26;
 const SPRINT = 16;
-const LANE = 21;
-const ENTRY = 19;
+/** Bars and entries can be picked: 24 pixels apart is the least for a pointer (WCAG 2.5.8). */
+const LANE = 24;
+const ENTRY = 24;
 /** Padding and border of a day. */
 const FRAME = 5;
-/** Room for two entries: less is of no use, so the page may scroll on very small screens. */
-const MIN_DAY = 44;
+/** Room for one entry: less is of no use, so the page may scroll on very small screens. */
+const MIN_DAY = FRAME + ENTRY;
+/** A day with two entries is worth more than a second row of bars. */
+const GOOD_DAY = FRAME + 2 * ENTRY;
+
+/** How many rows of bars, up to `wanted`, the height has room for in each of the weeks. */
+function rowsFor(height: number, weeks: number, used: number, row: number, wanted: number): number {
+  const room = (height - HEAD) / Math.max(1, weeks) - used - GOOD_DAY;
+  return Math.min(wanted, Math.max(1, Math.floor(room / row)));
+}
+
+/** The rows of sprints and release trains per week that fit; sprints first, they are lower. */
+export function rowLimits(
+  height: number,
+  weeks: number,
+  sprintRows: number,
+  wanted: { sprints: number; lanes: number },
+): { sprints: number; lanes: number } {
+  const sprints = rowsFor(height, weeks, LANE, SPRINT, Math.min(sprintRows, wanted.sprints));
+  return {
+    sprints: Math.min(sprintRows, sprints),
+    lanes: rowsFor(height, weeks, Math.min(sprintRows, sprints) * SPRINT, LANE, wanted.lanes),
+  };
+}
 
 /** Shares the height between the weeks. `lanes` and `sprints` are the rows of each week. */
 export function layoutOf(height: number, lanes: number[], sprints: number[]): Layout {

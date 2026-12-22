@@ -25,9 +25,9 @@ interface Modal extends HTMLElement {
         <ix-button variant="secondary" data-testid="confirm-cancel" (click)="settle(false)"
           >Cancel</ix-button
         >
-        <ix-button variant="danger-primary" data-testid="confirm-ok" (click)="settle(true)"
-          >Delete</ix-button
-        >
+        <ix-button variant="danger-primary" data-testid="confirm-ok" (click)="settle(true)">{{
+          action()
+        }}</ix-button>
       </ix-modal-footer>
     </app-modal>
   `,
@@ -36,12 +36,14 @@ export class ConfirmDialog {
   private readonly modal = viewChild.required<ElementRef<Modal>>('modal');
   protected readonly title = signal('');
   protected readonly text = signal('');
+  protected readonly action = signal('Delete');
   private answer: ((yes: boolean) => void) | null = null;
 
-  ask(title: string, text: string): Promise<boolean> {
+  ask(title: string, text: string, action = 'Delete'): Promise<boolean> {
     this.answer?.(false);
     this.title.set(title);
     this.text.set(text);
+    this.action.set(action);
     return new Promise((resolve) => {
       this.answer = resolve;
       void this.modal().nativeElement.showModal();

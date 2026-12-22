@@ -1,5 +1,12 @@
 import type { SprintSchedule } from '../../api/generated/types.gen';
-import { dayTree, isoWeek, layoutOf, weekLanes, weekSprints } from './calendar-weeks.logic';
+import {
+  dayTree,
+  isoWeek,
+  layoutOf,
+  rowLimits,
+  weekLanes,
+  weekSprints,
+} from './calendar-weeks.logic';
 
 const train = (id: string, startDate: string, endDate: string) => ({
   id,
@@ -125,16 +132,32 @@ describe('dayTree (REQ-SCH-012)', () => {
   });
 });
 
+describe('rowLimits (REQ-SCH-005)', () => {
+  const wanted = { sprints: 2, lanes: 2 };
+
+  it('gives up bars before the days get too low: six weeks fit in a small window', () => {
+    const small = rowLimits(480, 6, 2, wanted);
+    expect(small).toEqual({ sprints: 1, lanes: 1 });
+    const l = layoutOf(480, Array(6).fill(small.lanes), Array(6).fill(small.sprints));
+    expect(l.head + 6 * (l.sprint + l.lane + l.day)).toBeLessThanOrEqual(480);
+  });
+
+  it('shows all rows when there is room, and none for projects without sprints', () => {
+    expect(rowLimits(900, 5, 2, wanted)).toEqual({ sprints: 2, lanes: 2 });
+    expect(rowLimits(900, 5, 0, wanted)).toEqual({ sprints: 0, lanes: 2 });
+  });
+});
+
 describe('layoutOf (REQ-SCH-005)', () => {
   it('shares the height that is left between the weeks and counts the entries that fit', () => {
     const l = layoutOf(500, [2, 1, 0, 1, 2], [1, 1, 1, 0, 0]);
     const bands = 6 * l.lane + 3 * l.sprint;
     expect(l.head + bands + 5 * l.day).toBeLessThanOrEqual(500);
     expect(l.head + bands + 5 * (l.day + 1)).toBeGreaterThan(500);
-    expect(l.entries).toBe(Math.floor((l.day - 5) / 19));
+    expect(l.entries).toBe(Math.floor((l.day - 5) / 24));
   });
 
   it('keeps a day usable when there is almost no room', () => {
-    expect(layoutOf(100, [2, 2], [1, 1])).toMatchObject({ day: 44, entries: 2 });
+    expect(layoutOf(100, [2, 2], [1, 1])).toMatchObject({ day: 29, entries: 1 });
   });
 });
