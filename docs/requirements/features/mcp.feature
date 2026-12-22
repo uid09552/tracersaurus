@@ -65,7 +65,7 @@ Feature: MCP server
   Scenario: Only the permitted delete tools are available
     When "alice" lists the tools
     Then no tool name contains "api_key"
-    And the only tools that remove anything are "remove_dependency" and "delete_milestone"
+    And the only tools that remove anything are "remove_dependency", "delete_milestone" and "remove_train_member"
 
   @REQ-MCP-007
   Scenario: A user deletes a milestone
@@ -101,6 +101,34 @@ Feature: MCP server
   Scenario: Milestone deletion is marked destructive
     When "alice" lists the tools
     Then "delete_milestone" is marked destructive and requires "trainId" and "name"
+
+  @REQ-MCP-008
+  Scenario: A user removes a service version from a train
+    Given "acme" has a train with the member "orders 3.4.0"
+    When "alice" calls "remove_train_member" with the train ID and the ID of "orders 3.4.0"
+    Then the tool result reports REST status 204
+    And the train no longer lists "orders 3.4.0"
+
+  @REQ-MCP-008
+  Scenario: A viewer cannot remove a train member
+    Given "acme" has a train with the member "orders 3.4.0"
+    When "victor" lists the tools
+    Then "remove_train_member" is not in the list
+    When "victor" calls "remove_train_member" with the train ID and the ID of "orders 3.4.0"
+    Then the tool call returns an error naming the missing role
+    And the train still lists "orders 3.4.0"
+
+  @REQ-MCP-008
+  Scenario: A train member in another tenant is not removed
+    Given "globex" has a train with the member "orders 3.4.0"
+    When "alice" calls "remove_train_member" with that train ID and the ID of "orders 3.4.0"
+    Then the tool call returns a not-found error
+    And the train still lists "orders 3.4.0"
+
+  @REQ-MCP-008
+  Scenario: Removing a train member is marked destructive
+    When "alice" lists the tools
+    Then "remove_train_member" is marked destructive and requires "trainId" and "serviceVersionId"
 
   @REQ-MCP-007
   Scenario: A caller without credentials cannot delete a milestone

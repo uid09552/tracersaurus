@@ -425,6 +425,54 @@ async fn a_train_has_one_version_per_service() -> TestResult {
 }
 
 #[tokio::test]
+async fn mcp_removes_train_members_with_rest_roles_and_errors() -> TestResult {
+    let w = world();
+    let (project, id) = train(&w).await?;
+    let v1 = version(&w, &project, "orders", "1.0.0").await?;
+    let added = user(&w, "PUT", &format!("/trains/{id}/members/{v1}"), None).await?;
+    assert_eq!(added.status, StatusCode::CREATED);
+    let call = json!({"jsonrpc":"2.0", "id":1, "method":"tools/call", "params":{
+        "name":"remove_train_member", "arguments":{"trainId":id, "serviceVersionId":v1}
+    }});
+    let list = json!({"jsonrpc":"2.0", "id":1, "method":"tools/list"});
+    let user_tools = mcp(&w, Role::User, list.clone()).await?;
+    let tool = user_tools["result"]["tools"]
+        .as_array()
+        .and_then(|tools| tools.iter().find(|t| t["name"] == "remove_train_member"))
+        .ok_or("remove_train_member not offered")?;
+    assert_eq!(tool["annotations"]["destructiveHint"], true);
+    assert_eq!(
+        tool["inputSchema"]["required"],
+        json!(["trainId", "serviceVersionId"])
+    );
+    let viewer_tools = mcp(&w, Role::Viewer, list).await?;
+    assert!(
+        !viewer_tools["result"]["tools"]
+            .as_array()
+            .ok_or("viewer tools")?
+            .iter()
+            .any(|t| t["name"] == "remove_train_member")
+    );
+
+    let denied = mcp(&w, Role::Viewer, call.clone()).await?;
+    assert_eq!(denied["error"]["code"], -32003);
+    assert_eq!(denied["error"]["data"]["status"], 403);
+    let members = user(&w, "GET", &format!("/trains/{id}/members"), None).await?;
+    assert_eq!(members.body["items"].as_array().map(Vec::len), Some(1));
+
+    let removed = mcp(&w, Role::User, call.clone()).await?;
+    assert_eq!(
+        removed["result"]["structuredContent"],
+        json!({"status":204,"data":null})
+    );
+    let members = user(&w, "GET", &format!("/trains/{id}/members"), None).await?;
+    assert_eq!(members.body["items"].as_array().map(Vec::len), Some(0));
+    let repeated = mcp(&w, Role::User, call).await?;
+    assert_eq!(repeated["result"]["structuredContent"]["status"], 404);
+    Ok(())
+}
+
+#[tokio::test]
 async fn milestones_are_open_late_or_reached_and_a_change_needs_a_reason() -> TestResult {
     let w = world();
     let (_, id) = train(&w).await?;
