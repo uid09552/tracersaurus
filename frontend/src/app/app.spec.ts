@@ -18,6 +18,7 @@ const props = () => shell.last as ShellProps;
 import { routes } from './app.routes';
 import { provideIx } from './shell/ix';
 import { API, Api, ApiError, MeInfo, PROJECTS_API, ProjectInfo, ProjectsApi } from './api/api';
+import { COMMAND_SEARCH_API } from './api/command-search-api';
 import { AuthService } from './auth/auth.service';
 import { SessionService } from './auth/session.service';
 import { RUNTIME_CONFIG } from './runtime-config';
@@ -84,6 +85,7 @@ describe('Cockpit shell', () => {
         { provide: MOUNT_SHELL, useValue: fakeShell },
         { provide: API, useValue: api },
         { provide: PROJECTS_API, useValue: projectsApi },
+        { provide: COMMAND_SEARCH_API, useValue: {} },
         {
           provide: AuthService,
           useValue: { signOut, reauthenticate: () => false },
