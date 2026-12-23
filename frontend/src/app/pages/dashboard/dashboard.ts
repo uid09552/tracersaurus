@@ -1,4 +1,5 @@
 import { AppCheckbox, AppInput, AppTextarea } from '../../shared/fields';
+import { BoardEntry, BoardPanel } from '../../shared/board';
 import { AppModal } from '../../shared/modal';
 import { formatDateTime } from '../../shared/dates';
 import {
@@ -74,6 +75,7 @@ type Failure = { title: string; traceId?: string };
     provideSettingsApi(),
   ],
   imports: [
+    BoardPanel,
     AppCheckbox,
     AppInput,
     AppTextarea,
@@ -150,18 +152,6 @@ type Failure = { title: string; traceId?: string };
           @if (timelineTruncated()) {
             <p role="alert">Some timeline data is omitted. Narrow the date range.</p>
           }
-          <app-train-timeline
-            [trains]="trains()"
-            [schedule]="sprintSchedule()"
-            [windows]="windows()"
-            [milestones]="milestones()"
-            [stageNames]="projectStageNames()"
-            [stageMilestones]="stageMilestones()"
-            (rangeChange)="loadTimeline($event)"
-            [selectedId]="trainId() ?? undefined"
-            (choose)="chooseTrain($event)"
-            (menu)="trainRowMenu($event)"
-          />
         }
 
         <div class="toolbar">
@@ -224,150 +214,169 @@ type Failure = { title: string; traceId?: string };
               (actionClick)="newRelease()"
             ></ix-empty-state>
           }
+        }
 
-          @if (members().length > 0) {
-            <div class="row">
-              <div class="wide">
-                <app-release-grid
-                  [members]="members()"
-                  [stageNames]="stageNames()"
-                  [selected]="selected()"
-                  [trainStart]="window().start"
-                  [trainEnd]="window().end"
-                  [schedule]="sprintSchedule()"
-                  [versionId]="versionId()"
-                  (choose)="selectVersion($event)"
-                  (menu)="rowMenu($event)"
-                />
-              </div>
-              @if (detail(); as d) {
-                <aside
-                  class="card side details"
-                  data-testid="details"
-                  aria-label="Selected service version"
-                >
-                  <div class="dhead">
-                    <app-icon name="cube" [size]="22" class="accent" />
-                    <p class="dlabel">Component Version Details</p>
+        <app-board [entries]="panels()" storageKey="tracersaurus.board.dashboard">
+          <div data-board-item="timeline">
+            @if (projectId()) {
+              <app-train-timeline
+                [trains]="trains()"
+                [schedule]="sprintSchedule()"
+                [windows]="windows()"
+                [milestones]="milestones()"
+                [stageNames]="projectStageNames()"
+                [stageMilestones]="stageMilestones()"
+                (rangeChange)="loadTimeline($event)"
+                [selectedId]="trainId() ?? undefined"
+                (choose)="chooseTrain($event)"
+                (menu)="trainRowMenu($event)"
+              />
+            }
+          </div>
+          <div data-board-item="releases">
+            @if (members().length > 0) {
+              <app-release-grid
+                [members]="members()"
+                [stageNames]="stageNames()"
+                [selected]="selected()"
+                [trainStart]="window().start"
+                [trainEnd]="window().end"
+                [schedule]="sprintSchedule()"
+                [versionId]="versionId()"
+                (choose)="selectVersion($event)"
+                (menu)="rowMenu($event)"
+              />
+            }
+          </div>
+          <div data-board-item="details">
+            @if (detail(); as d) {
+              <aside
+                class="card side details"
+                data-testid="details"
+                aria-label="Selected service version"
+              >
+                <div class="dhead">
+                  <app-icon name="cube" [size]="22" class="accent" />
+                  <p class="dlabel">Component Version Details</p>
+                  <button
+                    type="button"
+                    class="close"
+                    data-testid="details-close"
+                    aria-label="Close the details"
+                    (click)="selectVersion('')"
+                  >
+                    <app-icon name="close" [size]="18" />
+                  </button>
+                </div>
+                <h2 class="dtitle">
+                  {{ d.serviceName }} – {{ d.version }}
+                  @if (d.releasedAt) {
+                    <span class="pill ok" data-testid="details-released">Released</span>
+                  }
+                </h2>
+                @if (tagList(d).length > 0) {
+                  <p class="pills">
+                    @for (tag of tagList(d); track tag) {
+                      <span class="pill tag">{{ tag }}</span>
+                    }
+                  </p>
+                }
+                <div role="tablist" class="tabs" aria-label="Details">
+                  @for (t of tabs; track t.id) {
                     <button
                       type="button"
-                      class="close"
-                      data-testid="details-close"
-                      aria-label="Close the details"
-                      (click)="selectVersion('')"
+                      role="tab"
+                      [attr.data-testid]="'tab-' + t.id"
+                      [attr.aria-selected]="tab() === t.id"
+                      (click)="tab.set(t.id)"
                     >
-                      <app-icon name="close" [size]="18" />
+                      {{ t.label }}
                     </button>
-                  </div>
-                  <h2 class="dtitle">
-                    {{ d.serviceName }} – {{ d.version }}
-                    @if (d.releasedAt) {
-                      <span class="pill ok" data-testid="details-released">Released</span>
-                    }
-                  </h2>
-                  @if (tagList(d).length > 0) {
-                    <p class="pills">
-                      @for (tag of tagList(d); track tag) {
-                        <span class="pill tag">{{ tag }}</span>
-                      }
-                    </p>
                   }
-                  <div role="tablist" class="tabs" aria-label="Details">
-                    @for (t of tabs; track t.id) {
-                      <button
-                        type="button"
-                        role="tab"
-                        [attr.data-testid]="'tab-' + t.id"
-                        [attr.aria-selected]="tab() === t.id"
-                        (click)="tab.set(t.id)"
-                      >
-                        {{ t.label }}
-                      </button>
-                    }
-                  </div>
-                  @if (tab() === 'overview') {
-                    <h3 class="section">General Information</h3>
-                    <dl>
-                      <dt>Version</dt>
-                      <dd>{{ d.version }}</dd>
-                      <dt>Release Train</dt>
-                      <dd>{{ trainName() ?? '—' }}</dd>
-                      <dt>Stages</dt>
-                      <dd>
-                        @for (s of d.stages; track s.stageId) {
-                          <span class="stage"
-                            >{{ s.stageName }}
-                            @if (s.actualAt) {
-                              <app-icon name="check" [size]="14" class="done" />
-                            }
-                          </span>
-                        }
-                      </dd>
-                      <dt>Released On</dt>
-                      <dd [attr.title]="d.releasedAt ?? null">{{ when(d.releasedAt) }}</dd>
-                    </dl>
-                  }
-                  @if (sbom(); as b) {
-                    <section data-testid="sbom-summary" aria-label="SBOM summary">
-                      <div class="sbom-head">
-                        <h3 class="section"><app-icon name="doc" [size]="18" /> SBOM Summary</h3>
-                        <a
-                          class="more"
-                          [href]="'/projects/' + d.projectId + '/versions/' + d.id"
-                          (click)="openVersion($event, d)"
-                          >View full SBOM <app-icon name="arrow" [size]="14"
-                        /></a>
-                      </div>
-                      <dl>
-                        <dt>Components</dt>
-                        <dd>{{ b.componentCount ?? '—' }}</dd>
-                        <dt>Licenses</dt>
-                        <dd data-testid="sbom-licenses">
-                          {{ b.licenses.length ? b.licenses.join(', ') : '—' }}
-                        </dd>
-                        <dt>Status</dt>
-                        <dd>{{ b.status }}</dd>
-                      </dl>
-                    </section>
-                  } @else if (tab() === 'sbom') {
-                    <p class="soft" data-testid="no-sbom">This version has no SBOM yet.</p>
-                  }
-                  <a
-                    class="more"
-                    data-testid="details-version-link"
-                    [href]="'/projects/' + d.projectId + '/versions/' + d.id"
-                    (click)="openVersion($event, d)"
-                    >View version{{ d.currentSbomId ? ' and SBOM' : '' }}</a
-                  >
-                </aside>
-              }
-            </div>
-          }
-
-          @if (projectId() && (members().length > 0 || trainsError() || trains().length > 0)) {
-            <div class="row">
-              @if (members().length > 0) {
-                <div class="wide">
-                  <app-dependency-graph [root]="treeRoot()" />
-                  <app-dependency-tree [root]="treeRoot()" />
                 </div>
-              }
-              <div class="side">
-                <app-train-overview
-                  [trainName]="trainName()"
-                  [progress]="progress()"
-                  [status]="status()"
-                  (viewAll)="viewAllTrains()"
-                  [related]="related()"
-                  [error]="trainsError()"
-                  [trainId]="trainId()"
-                  (choose)="chooseTrain($event)"
-                  (menu)="trainMenu($event)"
-                />
-              </div>
-            </div>
-          }
-        }
+                @if (tab() === 'overview') {
+                  <h3 class="section">General Information</h3>
+                  <dl>
+                    <dt>Version</dt>
+                    <dd>{{ d.version }}</dd>
+                    <dt>Release Train</dt>
+                    <dd>{{ trainName() ?? '—' }}</dd>
+                    <dt>Stages</dt>
+                    <dd>
+                      @for (s of d.stages; track s.stageId) {
+                        <span class="stage"
+                          >{{ s.stageName }}
+                          @if (s.actualAt) {
+                            <app-icon name="check" [size]="14" class="done" />
+                          }
+                        </span>
+                      }
+                    </dd>
+                    <dt>Released On</dt>
+                    <dd [attr.title]="d.releasedAt ?? null">{{ when(d.releasedAt) }}</dd>
+                  </dl>
+                }
+                @if (sbom(); as b) {
+                  <section data-testid="sbom-summary" aria-label="SBOM summary">
+                    <div class="sbom-head">
+                      <h3 class="section"><app-icon name="doc" [size]="18" /> SBOM Summary</h3>
+                      <a
+                        class="more"
+                        [href]="'/projects/' + d.projectId + '/versions/' + d.id"
+                        (click)="openVersion($event, d)"
+                        >View full SBOM <app-icon name="arrow" [size]="14"
+                      /></a>
+                    </div>
+                    <dl>
+                      <dt>Components</dt>
+                      <dd>{{ b.componentCount ?? '—' }}</dd>
+                      <dt>Licenses</dt>
+                      <dd data-testid="sbom-licenses">
+                        {{ b.licenses.length ? b.licenses.join(', ') : '—' }}
+                      </dd>
+                      <dt>Status</dt>
+                      <dd>{{ b.status }}</dd>
+                    </dl>
+                  </section>
+                } @else if (tab() === 'sbom') {
+                  <p class="soft" data-testid="no-sbom">This version has no SBOM yet.</p>
+                }
+                <a
+                  class="more"
+                  data-testid="details-version-link"
+                  [href]="'/projects/' + d.projectId + '/versions/' + d.id"
+                  (click)="openVersion($event, d)"
+                  >View version{{ d.currentSbomId ? ' and SBOM' : '' }}</a
+                >
+              </aside>
+            }
+          </div>
+          <div data-board-item="graph">
+            @if (members().length > 0) {
+              <app-dependency-graph [root]="treeRoot()" />
+            }
+          </div>
+          <div data-board-item="tree">
+            @if (members().length > 0) {
+              <app-dependency-tree [root]="treeRoot()" />
+            }
+          </div>
+          <div data-board-item="overview">
+            @if (projectId()) {
+              <app-train-overview
+                [trainName]="trainName()"
+                [progress]="progress()"
+                [status]="status()"
+                (viewAll)="viewAllTrains()"
+                [related]="related()"
+                [error]="trainsError()"
+                [trainId]="trainId()"
+                (choose)="chooseTrain($event)"
+                (menu)="trainMenu($event)"
+              />
+            }
+          </div>
+        </app-board>
       }
     </div>
     <app-context-menu />
@@ -529,21 +538,6 @@ type Failure = { title: string; traceId?: string };
       align-items: center;
       gap: 0.5rem;
       padding: 0.7rem 1rem;
-    }
-    .row {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 1.25rem;
-      align-items: flex-start;
-      margin-block-end: 1.25rem;
-    }
-    .wide {
-      flex: 999 1 560px;
-      min-width: 0;
-    }
-    .side {
-      flex: 1 1 320px;
-      min-width: 0;
     }
     .card {
       background: var(--cs-container);
@@ -757,6 +751,31 @@ export class Dashboard implements OnInit, OnDestroy {
   protected startDate = '';
   protected endDate = '';
   protected description = '';
+
+  /** The boxes of the page with something to show, in their default places (REQ-NAV-004). */
+  protected readonly panels = computed<BoardEntry[]>(() => {
+    const project = !!this.projectId();
+    const members = this.members().length > 0;
+    const detail = !!this.detail();
+    // As tall as the services need, within limits; a selected version needs room for its facts.
+    const rows = detail ? 5 : Math.min(6, Math.max(3, Math.ceil((this.members().length + 4) / 2)));
+    const trains = !!this.trainsError() || this.trains().length > 0;
+    const box = (id: string, title: string, columnSpan: number, rowSpan: number) => ({
+      id,
+      title,
+      columnSpan,
+      rowSpan,
+      plain: true,
+    });
+    return [
+      ...(project ? [box('timeline', 'Release trains', 4, 5)] : []),
+      ...(members ? [box('releases', 'Releases', detail ? 3 : 4, rows)] : []),
+      ...(members && detail ? [box('details', 'Selected service version', 1, rows)] : []),
+      ...(members ? [box('graph', 'Dependency graph', 3, 5)] : []),
+      ...(project && (members || trains) ? [box('overview', 'Release train overview', 1, 6)] : []),
+      ...(members ? [box('tree', 'Dependencies', 3, 3)] : []),
+    ];
+  });
 
   protected readonly projectId = computed(() =>
     pickId(this.projects.projects(), this.params().get('project') ?? undefined),

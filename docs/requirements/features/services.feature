@@ -66,3 +66,9 @@ Feature: Services and stage rules
     Given the service "orders" exists in "shop"
     When I set the stage rules of "orders" in "shop" to the stage "dev" of "billing" mandatory
     Then the response status is 422
+
+  @REQ-SVC-007 @ui
+  Scenario: The service page shows how to add a version with a pipeline
+    Given I look at a service
+    Then a curl command for a new version of it is shown
+    And the command takes the API key from a placeholder

@@ -87,6 +87,12 @@ Feature: App navigation
     When I close it and reload
     Then it is closed
 
+  @REQ-NAV-004 @ui
+  Scenario: A moved box stays moved
+    Given I look at a service
+    When I move a box and reload
+    Then the box is where I put it
+
   @REQ-NAV-002 @ui
   Scenario: The shortcut leaves an open dialog alone
     Given a dialog is open

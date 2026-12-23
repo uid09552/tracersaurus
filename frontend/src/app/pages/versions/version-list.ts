@@ -41,9 +41,7 @@ import { Icon } from '../dashboard/icon';
       >
     }
     <div class="title-row">
-      @if (embedded()) {
-        <h2 class="ix-text-h4">Versions</h2>
-      } @else {
+      @if (!embedded()) {
         <h1 class="ix-text-h1" data-testid="versions-title">{{ serviceName() }} versions</h1>
       }
       @if (session.canWrite() && !error()) {

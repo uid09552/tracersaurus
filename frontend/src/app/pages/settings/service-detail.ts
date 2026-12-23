@@ -15,11 +15,12 @@ import {
 } from '../../api/api';
 import { SessionService } from '../../auth/session.service';
 import { ErrorState } from '../../states/error-state';
-import { FormCard } from '../../shared/form-card';
+import { BoardEntry, BoardPanel } from '../../shared/board';
 import { PageHeader } from '../../shared/page-header';
 import { fieldErrors } from '../projects/projects.logic';
 import { tagKeysOf } from './settings.logic';
 import { AttributeEditorPanel, AttributesEdit } from '../../shared/attribute-editor';
+import { ServiceSnippets } from './service-snippets';
 
 /**
  * A service (T3.4): its description and purl, its tags (with key suggestions
@@ -39,9 +40,10 @@ import { AttributeEditorPanel, AttributesEdit } from '../../shared/attribute-edi
     HistoryTable,
     Icon,
     ErrorState,
-    FormCard,
+    BoardPanel,
     PageHeader,
     AttributeEditorPanel,
+    ServiceSnippets,
   ],
   template: `
     <a [href]="'/projects/' + projectId" class="back-link" (click)="back($event)"
@@ -58,152 +60,125 @@ import { AttributeEditorPanel, AttributesEdit } from '../../shared/attribute-edi
     @if (error(); as e) {
       <app-error-state [title]="e.title" [traceId]="e.traceId" />
     } @else if (service()) {
-      <div class="layout">
-        <section class="versions" aria-label="Versions">
-          <app-version-list [embedded]="true" />
-        </section>
-        <div class="settings">
-          <app-form-card heading="Details" headingId="details-heading" icon="info" [compact]="true">
-            <div class="form-split">
-              <div>
-                <app-input
-                  data-testid="detail-purl"
-                  label="Package URL"
-                  [disabled]="!session.canWrite()"
-                  [value]="purl"
-                  (valueChange)="purl = $event.detail"
-                  [invalid]="!!messages()['purl']"
-                ></app-input>
-                @if (messages()['purl']; as message) {
-                  <p role="alert" data-testid="error-purl">{{ message }}</p>
-                }
-              </div>
-              <div>
-                <app-textarea
-                  data-testid="detail-description"
-                  label="Description"
-                  [disabled]="!session.canWrite()"
-                  [value]="description"
-                  (valueChange)="description = $event.detail"
-                ></app-textarea>
-              </div>
-              @if (session.canWrite()) {
-                <div class="form-actions">
-                  <ix-button data-testid="save-service-details" (click)="saveDetails()"
-                    ><app-icon class="btn-icon" name="save" />Save details</ix-button
-                  >
-                </div>
+      <app-board [entries]="boardEntries" storageKey="tracersaurus.board.service">
+        <div data-board-item="versions"><app-version-list [embedded]="true" /></div>
+        <div data-board-item="details">
+          <div class="form-split">
+            <div>
+              <app-input
+                data-testid="detail-purl"
+                label="Package URL"
+                [disabled]="!session.canWrite()"
+                [value]="purl"
+                (valueChange)="purl = $event.detail"
+                [invalid]="!!messages()['purl']"
+              ></app-input>
+              @if (messages()['purl']; as message) {
+                <p role="alert" data-testid="error-purl">{{ message }}</p>
               }
             </div>
-            @if (messages()['details']; as message) {
-              <p role="alert" data-testid="error-details">{{ message }}</p>
-            }
-          </app-form-card>
-
-          <app-form-card heading="Tags" headingId="tags-heading" icon="tag" [compact]="true">
-            @if (!session.canWrite()) {
-              <ul class="list" data-testid="tag-list">
-                @for (t of tagEntries(); track t[0]) {
-                  <li class="row" data-testid="tag-row">
-                    <span
-                      ><strong data-testid="tag-key-text">{{ t[0] }}</strong> =
-                      <span data-testid="tag-value-text">{{ t[1] }}</span></span
-                    >
-                  </li>
-                }
-              </ul>
-            }
+            <div>
+              <app-textarea
+                data-testid="detail-description"
+                label="Description"
+                [disabled]="!session.canWrite()"
+                [value]="description"
+                (valueChange)="description = $event.detail"
+              ></app-textarea>
+            </div>
             @if (session.canWrite()) {
-              <app-attribute-editor
-                [value]="tags()"
-                [suggestions]="known()"
-                (edited)="editTags($event)"
-              />
-              <ix-button
-                data-testid="save-tags"
-                [disabled]="!tagsChanged() || !tagsValid()"
-                (click)="saveTags()"
-                ><app-icon class="btn-icon" name="save" />Save tags</ix-button
-              >
-              @if (messages()['tags']; as message) {
-                <p role="alert" data-testid="error-tags">{{ message }}</p>
-              }
-              @if (saved() === 'tags') {
-                <p role="status" data-testid="saved-tags">Tags saved.</p>
-              }
+              <div class="form-actions">
+                <ix-button data-testid="save-service-details" (click)="saveDetails()"
+                  ><app-icon class="btn-icon" name="save" />Save details</ix-button
+                >
+              </div>
             }
-          </app-form-card>
-
-          <app-form-card
-            heading="Stage rules"
-            headingId="rules-heading"
-            icon="rules"
-            [compact]="true"
-          >
-            <p class="hint">A stage without a rule is optional.</p>
-            <ul class="list" data-testid="rule-list">
-              @for (s of stages(); track s.id) {
-                <li class="row" data-testid="rule-row">
-                  <app-checkbox
-                    [attr.data-testid]="'rule-mandatory-' + s.name"
-                    [label]="s.name + ' is mandatory'"
-                    [disabled]="!session.canWrite()"
-                    [checked]="mandatory().has(s.id)"
-                    (checkedChange)="setMandatory(s.id, $event.detail)"
-                  ></app-checkbox>
+          </div>
+          @if (messages()['details']; as message) {
+            <p role="alert" data-testid="error-details">{{ message }}</p>
+          }
+        </div>
+        <div data-board-item="tags">
+          @if (!session.canWrite()) {
+            <ul class="list" data-testid="tag-list">
+              @for (t of tagEntries(); track t[0]) {
+                <li class="row" data-testid="tag-row">
+                  <span
+                    ><strong data-testid="tag-key-text">{{ t[0] }}</strong> =
+                    <span data-testid="tag-value-text">{{ t[1] }}</span></span
+                  >
                 </li>
               }
             </ul>
-            @if (session.canWrite()) {
-              <ix-button data-testid="save-rules" (click)="saveRules()"
-                ><app-icon class="btn-icon" name="save" />Save rules</ix-button
-              >
-              @if (messages()['rules']; as message) {
-                <p role="alert" data-testid="error-rules">{{ message }}</p>
-              }
-              @if (saved() === 'rules') {
-                <p role="status" data-testid="saved-rules">Rules saved.</p>
-              }
+          }
+          @if (session.canWrite()) {
+            <app-attribute-editor
+              [value]="tags()"
+              [suggestions]="known()"
+              (edited)="editTags($event)"
+            />
+            <ix-button
+              data-testid="save-tags"
+              [disabled]="!tagsChanged() || !tagsValid()"
+              (click)="saveTags()"
+              ><app-icon class="btn-icon" name="save" />Save tags</ix-button
+            >
+            @if (messages()['tags']; as message) {
+              <p role="alert" data-testid="error-tags">{{ message }}</p>
             }
-          </app-form-card>
+            @if (saved() === 'tags') {
+              <p role="status" data-testid="saved-tags">Tags saved.</p>
+            }
+          }
         </div>
-      </div>
-      <app-form-card heading="History" headingId="history-heading" icon="history">
-        <app-history [filter]="{ serviceId: serviceId }" />
-      </app-form-card>
+        <div data-board-item="rules">
+          <p class="hint">A stage without a rule is optional.</p>
+          <ul class="list" data-testid="rule-list">
+            @for (s of stages(); track s.id) {
+              <li class="row" data-testid="rule-row">
+                <app-checkbox
+                  [attr.data-testid]="'rule-mandatory-' + s.name"
+                  [label]="s.name + ' is mandatory'"
+                  [disabled]="!session.canWrite()"
+                  [checked]="mandatory().has(s.id)"
+                  (checkedChange)="setMandatory(s.id, $event.detail)"
+                ></app-checkbox>
+              </li>
+            }
+          </ul>
+          @if (session.canWrite()) {
+            <ix-button data-testid="save-rules" (click)="saveRules()"
+              ><app-icon class="btn-icon" name="save" />Save rules</ix-button
+            >
+            @if (messages()['rules']; as message) {
+              <p role="alert" data-testid="error-rules">{{ message }}</p>
+            }
+            @if (saved() === 'rules') {
+              <p role="status" data-testid="saved-rules">Rules saved.</p>
+            }
+          }
+        </div>
+        <div data-board-item="snippets">
+          <app-service-snippets [serviceId]="serviceId" [stages]="stages()" />
+        </div>
+        <div data-board-item="history"><app-history [filter]="{ serviceId: serviceId }" /></div>
+      </app-board>
     }
   `,
   styles: `
-    .layout {
-      display: grid;
-      grid-template-columns: minmax(0, 3fr) minmax(20rem, 2fr);
-      gap: var(--theme-space-4, 1rem);
-      align-items: start;
-    }
-    .versions {
-      margin-block: var(--theme-space-2, 0.5rem);
-    }
-    @media (max-width: 56rem) {
-      .layout {
-        grid-template-columns: minmax(0, 1fr);
-      }
-    }
     .hint {
       color: var(--theme-color-soft-text);
     }
-    .settings {
-      min-width: 0;
-    }
-    .settings .form-split {
+    .form-split {
       grid-template-columns: minmax(0, 1fr);
       gap: var(--theme-space-3, 0.75rem);
     }
-    .settings .form-split > :last-child {
+    .form-split > :last-child {
       padding-inline-start: 0;
       border-inline-start: 0;
     }
-    .settings .form-split ix-input,
-    .settings .form-split ix-textarea {
+    .form-split ix-input,
+    .form-split ix-textarea {
       display: block;
       width: 100%;
     }
@@ -252,6 +227,15 @@ export class ServiceDetail implements OnInit {
   protected readonly tags = signal<Record<string, string>>({});
   protected readonly mandatory = signal<Set<string>>(new Set());
   protected readonly known = signal<string[]>([]);
+
+  protected readonly boardEntries: readonly BoardEntry[] = [
+    { id: 'versions', title: 'Versions', columnSpan: 2, rowSpan: 4 },
+    { id: 'details', title: 'Details', columnSpan: 2, rowSpan: 4 },
+    { id: 'tags', title: 'Tags', columnSpan: 2, rowSpan: 3 },
+    { id: 'rules', title: 'Stage rules', columnSpan: 2, rowSpan: 3 },
+    { id: 'history', title: 'History', columnSpan: 2, rowSpan: 4 },
+    { id: 'snippets', title: 'API snippets', columnSpan: 2, rowSpan: 4 },
+  ];
 
   protected purl = '';
   protected description = '';
