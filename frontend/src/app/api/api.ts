@@ -6,6 +6,7 @@ import {
   getMe,
   listLabels,
   listProjects,
+  deleteProject,
   updateProject,
 } from './generated/sdk.gen';
 import type {
@@ -60,6 +61,7 @@ export interface ProjectSearch {
   labels?: string[];
   sort?: string;
   cursor?: string;
+  archived?: boolean;
 }
 
 /** The project screens' calls (T2.3). Separate from `Api` so the shell's fakes stay small. */
@@ -69,6 +71,7 @@ export interface ProjectsApi {
   create(body: ProjectCreate): Promise<ProjectInfo>;
   update(id: string, etag: string, body: ProjectUpdate): Promise<ProjectInfo>;
   labels(): Promise<LabelInfo[]>;
+  delete(id: string, etag: string): Promise<void>;
 }
 export const PROJECTS_API = new InjectionToken<ProjectsApi>('PROJECTS_API');
 
@@ -139,7 +142,7 @@ export function createProjectsApi(
 ): ProjectsApi {
   const client = makeClient(config, onUnauthorized);
   return {
-    async search({ q, labels, sort, cursor }) {
+    async search({ q, labels, sort, cursor, archived }) {
       const { data, error, response } = await listProjects({
         client,
         query: {
@@ -147,6 +150,7 @@ export function createProjectsApi(
           label: labels?.length ? labels : undefined,
           sort: sort as 'name' | undefined,
           cursor,
+          archived: archived || undefined,
           limit: 50,
         },
         querySerializer: { array: { explode: true, style: 'form' } },
@@ -173,6 +177,14 @@ export function createProjectsApi(
       });
       if (data === undefined) throw toError(error, response);
       return data;
+    },
+    async delete(id, etag) {
+      const { error, response } = await deleteProject({
+        client,
+        path: { projectId: id },
+        headers: { 'If-Match': etag },
+      });
+      if (!response?.ok) throw toError(error, response);
     },
     async labels() {
       const { data, error, response } = await listLabels({ client, query: { limit: 200 } });

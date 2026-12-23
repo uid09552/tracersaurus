@@ -81,6 +81,7 @@ fn fixtures() -> Vec<(&'static str, Fixture)> {
         ("createProject", Project),
         ("getProject", Project),
         ("updateProject", Project),
+        ("deleteProject", Project),
         ("getSprintSchedule", Project),
         ("changeSprintSchedule", Project),
         ("listStages", Project),
@@ -669,6 +670,9 @@ async fn project_operations_never_reach_another_tenants_project() -> TestResult 
         Some(r#"{"name":"Mine"}"#),
     )
     .await?;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    // deleteProject: even with the right ETag
+    let (status, _, _) = send(&app, "other", "DELETE", &path, Some(&etag), None).await?;
     assert_eq!(status, StatusCode::NOT_FOUND);
     // createProject: the same name is free in another tenant and touches nothing of acme's
     let (status, _, theirs) = send(

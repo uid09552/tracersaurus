@@ -26,23 +26,33 @@ describe('project form logic', () => {
   });
 
   it('keeps search and label filters in the URL query and reads them back', () => {
-    expect(queryFor({ q: 'sho', labels: ['web', 'internal'], sort: 'name' })).toEqual({
+    expect(
+      queryFor({ q: 'sho', labels: ['web', 'internal'], sort: 'name', archived: false }),
+    ).toEqual({
       q: 'sho',
       label: ['web', 'internal'],
       sort: null,
+      archived: null,
     });
-    expect(queryFor({ q: '', labels: [], sort: '-createdAt' })).toEqual({
+    expect(queryFor({ q: '', labels: [], sort: '-createdAt', archived: false })).toEqual({
       q: null,
       label: null,
       sort: '-createdAt',
+      archived: null,
     });
     const params = new URLSearchParams('q=sho&label=web&label=internal');
     expect(readQuery(params)).toEqual({
       q: 'sho',
       labels: ['web', 'internal'],
       sort: 'name',
+      archived: false,
     });
-    expect(readQuery(new URLSearchParams(''))).toEqual({ q: '', labels: [], sort: 'name' });
+    expect(readQuery(new URLSearchParams(''))).toEqual({
+      q: '',
+      labels: [],
+      sort: 'name',
+      archived: false,
+    });
     expect(readQuery(new URLSearchParams('sort=-createdAt')).sort).toBe('-createdAt');
     expect(readQuery(new URLSearchParams('sort=bogus')).sort).toBe('name');
   });
@@ -53,5 +63,13 @@ describe('project form logic', () => {
     expect(nextSort('name', 'createdAt')).toBe('createdAt');
     expect(ariaSort('-createdAt', 'createdAt')).toBe('descending');
     expect(ariaSort('name', 'createdAt')).toBe('none');
+  });
+});
+
+describe('the archive filter (REQ-PROJ-010)', () => {
+  it('is read from and written to the URL', () => {
+    expect(readQuery(new URLSearchParams('archived=true')).archived).toBe(true);
+    expect(queryFor({ q: '', labels: [], sort: 'name', archived: true }).archived).toBe('true');
+    expect(queryFor({ q: '', labels: [], sort: 'name', archived: false }).archived).toBeNull();
   });
 });

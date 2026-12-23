@@ -46,6 +46,12 @@ interface Modal {
         [value]="filters().q"
         (valueChange)="search($event.detail)"
       ></app-input>
+      <app-checkbox
+        data-testid="show-archived"
+        label="Show archived"
+        [checked]="filters().archived"
+        (checkedChange)="showArchived($event.detail)"
+      ></app-checkbox>
       @if (session.canWrite()) {
         <ix-button data-testid="create-project" icon="plus" (click)="openCreate()"
           >New project</ix-button
@@ -53,7 +59,7 @@ interface Modal {
       }
     </div>
 
-    @if (labels().length > 0) {
+    @if (labels().length > 0 && !filters().archived) {
       <div class="chips" role="group" aria-label="Filter by label">
         @for (l of labels(); track l.label) {
           <ix-toggle-button
@@ -71,7 +77,13 @@ interface Modal {
     } @else if (!loading() && items().length === 0) {
       <ix-empty-state
         data-testid="empty-state"
-        [header]="hasFilters() ? 'No project matches' : 'No projects yet'"
+        [header]="
+          hasFilters()
+            ? 'No project matches'
+            : filters().archived
+              ? 'No archived projects'
+              : 'No projects yet'
+        "
       ></ix-empty-state>
     } @else {
       <app-data-table
@@ -151,10 +163,62 @@ interface Modal {
         >
       </ix-modal-footer>
     </app-modal>
+
+    <app-modal
+      size="720"
+      #remover
+      data-testid="delete-dialog"
+      (dialogClose)="removing.set(null)"
+      (dialogDismiss)="removing.set(null)"
+    >
+      <ix-modal-header>Delete {{ removing()?.name }}</ix-modal-header>
+      <ix-modal-content>
+        <div class="project-fields">
+          <p>
+            Deleting removes the project with its services, versions, release history, release
+            trains and SBOMs. This cannot be undone.
+            @if (removing() && !removing()!.archived) {
+              Archiving only hides it and can be restored.
+            }
+          </p>
+          <app-input
+            data-testid="delete-name"
+            label="Type the project name to confirm"
+            [value]="typed()"
+            (valueChange)="typed.set($event.detail)"
+          ></app-input>
+          @if (removeError(); as message) {
+            <p role="alert" data-testid="delete-error">{{ message }}</p>
+          }
+        </div>
+      </ix-modal-content>
+      <ix-modal-footer>
+        <ix-button variant="secondary" data-testid="delete-cancel" (click)="closeRemover()"
+          >Cancel</ix-button
+        >
+        @if (removing() && !removing()!.archived) {
+          <ix-button
+            variant="secondary"
+            data-testid="archive-instead"
+            [disabled]="saving()"
+            (click)="archiveInstead()"
+            >Archive instead</ix-button
+          >
+        }
+        <ix-button
+          variant="danger-primary"
+          data-testid="confirm-delete"
+          [disabled]="saving() || typed() !== removing()?.name"
+          (click)="remove()"
+          >Delete permanently</ix-button
+        >
+      </ix-modal-footer>
+    </app-modal>
   `,
   styles: `
     .toolbar {
       display: flex;
+      flex-wrap: wrap;
       align-items: flex-end;
       gap: var(--theme-space-4, 1rem);
       margin-block: var(--theme-space-4, 1rem);
@@ -209,9 +273,20 @@ export class Projects implements OnInit {
 
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly dialogRef = () =>
-    this.host.nativeElement.querySelector('app-modal') as unknown as Modal;
+    this.host.nativeElement.querySelector('[data-modal-id="project-dialog"]') as unknown as Modal;
+  private readonly removerRef = () =>
+    this.host.nativeElement.querySelector('[data-modal-id="delete-dialog"]') as unknown as Modal;
 
-  protected readonly filters = signal<Filters>({ q: '', labels: [], sort: 'name' });
+  protected readonly removing = signal<ProjectInfo | null>(null);
+  protected readonly typed = signal('');
+  protected readonly removeError = signal('');
+
+  protected readonly filters = signal<Filters>({
+    q: '',
+    labels: [],
+    sort: 'name',
+    archived: false,
+  });
   protected readonly items = signal<ProjectInfo[]>([]);
   protected readonly labels = signal<LabelInfo[]>([]);
   protected readonly next = signal<string | undefined>(undefined);
@@ -269,30 +344,54 @@ export class Projects implements OnInit {
       value: (p) => formatDate(p.audit.createdAt),
     },
   ];
-  protected readonly actions = computed<TableAction<ProjectInfo>[]>(() => [
-    {
-      id: 'open-project',
-      label: 'Open dashboard',
-      icon: 'angle-right',
-      name: (p) => `Open ${p.name} dashboard`,
-    },
-    {
-      id: 'project-settings',
-      label: 'Stages and services',
-      icon: 'settings',
-      name: (p) => `Stages and services for ${p.name}`,
-    },
-    ...(this.session.canWrite()
-      ? [
-          {
-            id: 'edit-project',
-            label: 'Edit',
-            icon: 'edit',
-            name: (p: ProjectInfo) => `Edit ${p.name}`,
-          },
-        ]
-      : []),
-  ]);
+  protected readonly actions = computed<TableAction<ProjectInfo>[]>(() => {
+    if (this.filters().archived) return this.archiveActions();
+    return [
+      {
+        id: 'open-project',
+        label: 'Open dashboard',
+        icon: 'angle-right',
+        name: (p) => `Open ${p.name} dashboard`,
+      },
+      {
+        id: 'project-settings',
+        label: 'Stages and services',
+        icon: 'settings',
+        name: (p) => `Stages and services for ${p.name}`,
+      },
+      ...(this.session.canWrite()
+        ? [
+            {
+              id: 'edit-project',
+              label: 'Edit',
+              icon: 'edit',
+              name: (p: ProjectInfo) => `Edit ${p.name}`,
+            },
+            this.deleteAction(),
+          ]
+        : []),
+    ];
+  });
+
+  private deleteAction(): TableAction<ProjectInfo> {
+    return {
+      id: 'delete-project',
+      label: 'Delete',
+      icon: 'remove',
+      name: (p) => `Delete ${p.name}`,
+    };
+  }
+
+  private archiveActions(): TableAction<ProjectInfo>[] {
+    if (!this.session.canWrite()) return [];
+    const restore: TableAction<ProjectInfo> = {
+      id: 'restore-project',
+      label: 'Restore',
+      icon: 'undo',
+      name: (p) => `Restore ${p.name}`,
+    };
+    return [restore, this.deleteAction()];
+  }
   protected readonly sortColumn = computed(() => this.filters().sort.replace(/^-/, ''));
   protected readonly sortDescending = computed(() => this.filters().sort.startsWith('-'));
 
@@ -307,7 +406,76 @@ export class Projects implements OnInit {
   protected act(project: ProjectInfo, action: string): void {
     if (action === 'open-project') this.open(project);
     else if (action === 'project-settings') this.settings(project);
+    else if (action === 'delete-project') this.openRemover(project);
+    else if (action === 'restore-project') void this.setArchived(project, false);
     else void this.openEdit(project);
+  }
+
+  protected showArchived(archived: boolean): void {
+    if (archived !== this.filters().archived) void this.apply({ ...this.filters(), archived });
+  }
+
+  private async setArchived(project: ProjectInfo, archived: boolean): Promise<boolean> {
+    try {
+      const { etag } = await this.api.get(project.id);
+      await this.api.update(project.id, etag, { archived });
+      await this.refresh();
+      return true;
+    } catch (e) {
+      this.error.set(e instanceof ApiError ? e : new ApiError(0, 'Request failed'));
+      return false;
+    }
+  }
+
+  private async refresh(): Promise<void> {
+    await Promise.all([this.reload(), this.loadLabels(), this.shared.load()]);
+  }
+
+  private openRemover(project: ProjectInfo): void {
+    this.removing.set(project);
+    this.typed.set('');
+    this.removeError.set('');
+    void this.removerRef().showModal();
+  }
+
+  protected closeRemover(): void {
+    void this.removerRef().dismissModal();
+    this.removing.set(null);
+  }
+
+  protected async archiveInstead(): Promise<void> {
+    const project = this.removing();
+    if (!project) return;
+    this.saving.set(true);
+    this.closeRemover();
+    await this.setArchived(project, true);
+    this.saving.set(false);
+  }
+
+  /** The API only deletes archived projects, so an active one is archived first. */
+  protected async remove(): Promise<void> {
+    const project = this.removing();
+    if (!project || this.typed() !== project.name) return;
+    this.saving.set(true);
+    this.removeError.set('');
+    try {
+      let { etag, project: fresh } = await this.api.get(project.id);
+      if (!fresh.archived) {
+        await this.api.update(project.id, etag, { archived: true });
+        ({ etag, project: fresh } = await this.api.get(project.id));
+        this.removing.set(fresh);
+      }
+      await this.api.delete(project.id, etag);
+      this.closeRemover();
+    } catch (e) {
+      const problem = e instanceof ApiError ? e : new ApiError(0, 'Request failed');
+      this.removeError.set(
+        `${problem.detail ?? problem.title}${this.removing()?.archived ? '. The project is archived.' : ''}`,
+      );
+    } finally {
+      await this.refresh();
+      this.saving.set(false);
+    }
   }
 
   private async loadLabels(): Promise<void> {
@@ -368,6 +536,7 @@ export class Projects implements OnInit {
   }
 
   protected open(project: ProjectInfo): void {
+    if (project.archived) return;
     void this.router.navigate(['/'], {
       queryParams: { project: project.id },
     });
@@ -427,7 +596,7 @@ export class Projects implements OnInit {
         await this.api.create(body);
       }
       await this.dialogRef().dismissModal();
-      await Promise.all([this.reload(), this.loadLabels(), this.shared.load()]);
+      await this.refresh();
     } catch (e) {
       const problem = e instanceof ApiError ? e : new ApiError(0, 'Request failed');
       const fields: FieldProblem[] = problem.errors.length

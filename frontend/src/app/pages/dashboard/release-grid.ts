@@ -9,6 +9,9 @@ import {
   input,
   output,
   signal,
+  ElementRef,
+  afterRenderEffect,
+  untracked,
 } from '@angular/core';
 import { Icon } from './icon';
 import { DEPENDENCIES_API, DependencyInfo } from '../../api/dependencies-api';
@@ -16,6 +19,7 @@ import type { MemberInfo } from '../../api/trains-api';
 import { stageCell, type StageCell } from './dashboard.logic';
 import { collapse, insertChildren, serviceRefOf } from './dependency-tree.logic';
 import { GridRow, childRow, memberRow, serviceDependencies } from './release-grid.logic';
+import { focusToday } from '../../shared/focus-today';
 import { Bar, bandsOf, barsOf, todayPosition, weeksOf, type StageLike } from './timeline.logic';
 import { isoWeek, type Week } from './timeline.logic';
 import type { SprintSchedule } from '../../api/generated/types.gen';
@@ -56,7 +60,7 @@ interface BandSegment {
         <thead>
           @for (band of bandRows(); track band.stage) {
             <tr class="band-row">
-              <td colspan="2"></td>
+              <td colspan="2" class="lead"></td>
               @for (seg of band.segments; track $index) {
                 @if (seg.stage) {
                   <th
@@ -77,7 +81,7 @@ interface BandSegment {
           }
           @if (schedule(); as s) {
             <tr class="sprint-row" data-testid="stage-sprint-row">
-              <td colspan="2"></td>
+              <td colspan="2" class="lead"></td>
               @for (w of weeks(); track w.index) {
                 <td class="sprint-cell">
                   <span class="sprint-bands">
@@ -100,7 +104,7 @@ interface BandSegment {
           }
           <tr>
             <th scope="col" class="name-head">Service / Component</th>
-            <th scope="col">Version</th>
+            <th scope="col" class="version">Version</th>
             @for (w of weeks(); track w.index) {
               <th scope="col" class="week" [attr.data-week]="w.index">
                 {{ w.label }}
@@ -133,40 +137,42 @@ interface BandSegment {
               (contextmenu)="menuAt($event, v.row)"
             >
               <td class="name" [style.--depth]="v.row.depth">
-                @if (v.row.expandable) {
+                <div class="name-cell">
+                  @if (v.row.expandable) {
+                    <button
+                      type="button"
+                      class="toggle"
+                      data-testid="row-toggle"
+                      [attr.aria-expanded]="v.row.expanded"
+                      [attr.aria-label]="(v.row.expanded ? 'Collapse ' : 'Expand ') + v.row.service"
+                      (click)="toggle(v.row)"
+                    >
+                      <app-icon [name]="v.row.expanded ? 'down' : 'right'" [size]="14" />
+                    </button>
+                  } @else {
+                    <span class="spacer"></span>
+                  }
+                  <app-icon
+                    name="cube"
+                    [size]="18"
+                    [class]="v.row.depth === 0 ? 'cube root' : 'cube'"
+                  />
                   <button
                     type="button"
-                    class="toggle"
-                    data-testid="row-toggle"
-                    [attr.aria-expanded]="v.row.expanded"
-                    [attr.aria-label]="(v.row.expanded ? 'Collapse ' : 'Expand ') + v.row.service"
-                    (click)="toggle(v.row)"
+                    class="select"
+                    data-testid="row-select"
+                    [attr.aria-pressed]="v.row.id === versionId()"
+                    (click)="choose.emit(v.row.id)"
+                    (keydown)="menuKey($event, v.row)"
                   >
-                    <app-icon [name]="v.row.expanded ? 'down' : 'right'" [size]="14" />
+                    {{ v.row.service }}
                   </button>
-                } @else {
-                  <span class="spacer"></span>
-                }
-                <app-icon
-                  name="cube"
-                  [size]="18"
-                  [class]="v.row.depth === 0 ? 'cube root' : 'cube'"
-                />
-                <button
-                  type="button"
-                  class="select"
-                  data-testid="row-select"
-                  [attr.aria-pressed]="v.row.id === versionId()"
-                  (click)="choose.emit(v.row.id)"
-                  (keydown)="menuKey($event, v.row)"
-                >
-                  {{ v.row.service }}
-                </button>
-                @if (v.row.cycle) {
-                  <em data-testid="row-cycle">already shown</em>
-                }
+                  @if (v.row.cycle) {
+                    <em data-testid="row-cycle">already shown</em>
+                  }
+                </div>
               </td>
-              <td data-testid="row-version">{{ v.row.version }}</td>
+              <td class="version" data-testid="row-version">{{ v.row.version }}</td>
               @for (w of weeks(); track w.index) {
                 <td class="week">
                   @if (today()?.week === w.index) {
@@ -241,7 +247,7 @@ interface BandSegment {
       box-shadow:
         0 2px 10px rgb(20 40 80 / 8%),
         0 0 1px rgb(20 40 80 / 12%);
-      padding: 0.25rem 0.25rem 0.5rem;
+      padding: 0.25rem 0.25rem 0.5rem 0;
     }
     .grid,
     .dates-table {
@@ -265,7 +271,28 @@ interface BandSegment {
     }
     .name-head,
     .name {
+      width: 16rem;
       min-width: 16rem;
+      max-width: 16rem;
+      box-sizing: border-box;
+      overflow: hidden;
+    }
+    /* The names and versions stay while the weeks scroll (REQ-DSH-046). */
+    .grid .name-head,
+    .grid .name,
+    .grid .version,
+    .grid .lead {
+      position: sticky;
+      left: 0;
+      z-index: 2;
+      background: var(--cs-container);
+    }
+    .grid .version {
+      left: 16rem;
+    }
+    .grid tbody tr:hover .name,
+    .grid tbody tr:hover .version {
+      background: var(--cs-raised);
     }
     .name-head,
     th[scope='col'] {
@@ -276,10 +303,12 @@ interface BandSegment {
       font-size: 0.9rem;
     }
     .name {
+      padding-inline-start: calc(0.75rem + var(--depth, 0) * 1.4rem);
+    }
+    .name-cell {
       display: flex;
       align-items: center;
       gap: 0.5rem;
-      padding-inline-start: calc(0.75rem + var(--depth, 0) * 1.4rem);
     }
     .cube {
       color: var(--cs-secondary);
@@ -585,6 +614,28 @@ export class ReleaseGrid implements OnChanges {
     if (cursor < count) segments.push({ span: count - cursor });
     return [{ stage: 'all', segments }];
   });
+
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+
+  constructor() {
+    // Each new range of weeks starts at today (REQ-DSH-046).
+    const range = computed(() => `${this.trainStart()} ${this.trainEnd()}`);
+    afterRenderEffect(() => {
+      range();
+      if (this.view().length === 0) return;
+      untracked(() => {
+        if (this.focused === range()) return;
+        const root = this.host.nativeElement;
+        const scroller = root.querySelector<HTMLElement>('.scroll');
+        const marker = root.querySelector('[data-testid="today-marker"]');
+        if (!scroller || !marker) return;
+        focusToday(scroller, marker, root.querySelector('thead th.version'));
+        this.focused = range();
+      });
+    });
+  }
+
+  private focused = '';
 
   ngOnChanges(changes: SimpleChanges): void {
     if (changes['members']) void this.load();

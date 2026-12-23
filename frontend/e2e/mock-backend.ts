@@ -7,7 +7,7 @@ export interface Scenario {
   /** Answer `GET /me` with a problem response instead. */
   meError?: { status: number; title: string; traceId: string };
   /** The projects the API starts with. Default: two, for the shell tests. */
-  projects?: { name: string; labels: string[] }[];
+  projects?: { name: string; labels: string[]; archived?: boolean }[];
   /** Answer `GET /projects` with a problem response instead. */
   listError?: { status: number; title: string; traceId: string };
 }
@@ -152,7 +152,7 @@ export async function mockBackend(page: Page, scenario: Scenario): Promise<Seen>
     const q = url.searchParams.get('q')?.toLowerCase();
     const labels = url.searchParams.getAll('label');
     const items = store
-      .filter((p) => !p.archived)
+      .filter((p) => p.archived === (url.searchParams.get('archived') === 'true'))
       .filter((p) => !q || p.name.toLowerCase().includes(q))
       .filter((p) => labels.every((l) => p.labels.includes(l)))
       .map((p) => ({ p, at: store.indexOf(p) }));
@@ -168,6 +168,14 @@ export async function mockBackend(page: Page, scenario: Scenario): Promise<Seen>
     const id = request.url().split('/').pop();
     const found = store.find((p) => p.id === id);
     if (!found) return route.fulfill(problem(404, 'Not found'));
+    if (request.method() === 'DELETE') {
+      if (request.headers()['if-match'] !== `"${found.version}"`) {
+        return route.fulfill(problem(412, 'Precondition failed'));
+      }
+      if (!found.archived) return route.fulfill(problem(409, 'Conflict'));
+      store.splice(store.indexOf(found), 1);
+      return route.fulfill({ status: 204 });
+    }
     if (request.method() === 'PATCH') {
       if (request.headers()['if-match'] !== `"${found.version}"`) {
         return route.fulfill(problem(412, 'Precondition failed'));

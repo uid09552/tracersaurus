@@ -383,3 +383,11 @@ Feature: Main dashboard: release train status by stage
     When every stage has an actual date
     Then the overview shows the status "Released"
 
+  @REQ-DSH-046 @ui
+  Scenario: The time views start at today and keep their names
+    Given a release train whose weeks do not fit the window and include today
+    When I open its dashboard
+    Then today is in view in the release trains and in the services
+    When I scroll the days
+    Then the train names, service names and versions stay in place
+

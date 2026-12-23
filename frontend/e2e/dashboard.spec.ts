@@ -938,3 +938,60 @@ test.describe('context menus (REQ-DSH-029 to 031)', () => {
     await expect(page).toHaveURL(new RegExp(`/projects/${PROJECT_ID}/trains/${TRAIN_NOV}$`));
   });
 });
+
+test.describe('REQ-DSH-046: the time views start at today and keep their names', () => {
+  test.use({ viewport: { width: 900, height: 900 } });
+
+  for (const view of [
+    {
+      name: 'release trains',
+      scroller: 'app-train-timeline .card',
+      today: '.today-pill',
+      fixed: '[data-testid="train-row"] .name',
+    },
+    {
+      name: 'services',
+      scroller: 'app-release-grid .scroll',
+      today: '[data-testid="today-marker"]',
+      fixed: '[data-testid="dashboard-row"] td.name',
+    },
+  ]) {
+    test(view.name, async ({ page }) => {
+      await page.clock.setFixedTime(new Date('2027-01-20T10:00:00Z'));
+      await mockBackend(page, user);
+      await mockDashboard(page, {});
+      await page.route(/\/api\/v1\/projects\/[^/]+\/sprint-schedule$/, (route) =>
+        route.fulfill({
+          headers: { ETag: '"1"' },
+          json: {
+            endExclusive: '2027-06-01',
+            segments: [{ startDate: '2026-11-02', startNumber: 20, cycleWeeks: 2 }],
+          },
+        }),
+      );
+      await page.goto(dashboard(TRAIN));
+      await expect(byId(page, 'train-sprint-band').first()).toBeVisible();
+      const scroller = page.locator(view.scroller);
+      const fixed = page.locator(view.fixed).first();
+      await expect(fixed).toBeVisible();
+      // Today is in view without scrolling.
+      await expect
+        .poll(async () => {
+          const box = await scroller.boundingBox();
+          const mark = await page.locator(view.today).first().boundingBox();
+          const name = await fixed.boundingBox();
+          if (!box || !mark || !name) return false;
+          return mark.x >= name.x + name.width && mark.x <= box.x + box.width;
+        })
+        .toBe(true);
+      expect(await scroller.evaluate((e) => e.scrollWidth > e.clientWidth)).toBe(true);
+      // The names stay where they are while the days move.
+      const before = (await fixed.boundingBox())?.x;
+      await scroller.evaluate((e) => (e.scrollLeft = 0));
+      const start = (await fixed.boundingBox())?.x;
+      await scroller.evaluate((e) => (e.scrollLeft = e.scrollWidth));
+      expect((await fixed.boundingBox())?.x).toBeCloseTo(start ?? -1, 0);
+      expect(before).toBeCloseTo(start ?? -1, 0);
+    });
+  }
+});

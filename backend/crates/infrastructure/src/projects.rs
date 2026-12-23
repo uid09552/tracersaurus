@@ -12,6 +12,7 @@ use std::{
 use diesel::{
     dsl::sql,
     prelude::*,
+    sql_query,
     sql_types::{Array, BigInt, Bool, Nullable, Text},
 };
 use diesel_async::RunQueryDsl;
@@ -231,7 +232,7 @@ impl ProjectRepository for PgProjectRepository {
                 async move {
                     let mut select = projects::table
                         .select(columns!())
-                        .filter(projects::archived.eq(false))
+                        .filter(projects::archived.eq(query.archived))
                         .into_boxed();
                     if let Some(q) = &query.q {
                         let escaped = q
@@ -427,6 +428,57 @@ impl ProjectRepository for PgProjectRepository {
             }
         })
     }
+
+    fn delete<'a>(
+        &'a self,
+        tenant: &'a TenantId,
+        id: &'a str,
+        expected_etag: &'a str,
+    ) -> Fut<'a, Result<(), ProjectError>> {
+        Box::pin(async move {
+            let Some(expected) = etag_time(expected_etag) else {
+                return Err(ProjectError::PreconditionFailed);
+            };
+            // Not an ID: there is no such project.
+            if TenantId::new(id).is_err() {
+                return Err(ProjectError::NotFound);
+            }
+            let id = id.to_owned();
+            let outcome: Purged = db::with_tenant(&self.pool, tenant, move |conn| {
+                async move {
+                    sql_query(
+                        "SELECT purge_project($1::uuid, \
+                             $2 * INTERVAL '1 microsecond' + TIMESTAMPTZ 'epoch') AS outcome",
+                    )
+                    .bind::<Text, _>(id)
+                    .bind::<BigInt, _>(micros(expected))
+                    .get_result(conn)
+                    .await
+                }
+                .boxed()
+            })
+            .await
+            .map_err(|e| match e {
+                // A dependency on one of its versions was added meanwhile.
+                DbError::Conflict => ProjectError::DependedOn,
+                other => error(other),
+            })?;
+            match outcome.outcome.as_str() {
+                "deleted" => Ok(()),
+                "missing" => Err(ProjectError::NotFound),
+                "stale" => Err(ProjectError::PreconditionFailed),
+                "not_archived" => Err(ProjectError::NotArchived),
+                "depended_on" => Err(ProjectError::DependedOn),
+                _ => Err(ProjectError::Unavailable),
+            }
+        })
+    }
+}
+
+#[derive(QueryableByName)]
+struct Purged {
+    #[diesel(sql_type = Text)]
+    outcome: String,
 }
 
 enum Outcome {

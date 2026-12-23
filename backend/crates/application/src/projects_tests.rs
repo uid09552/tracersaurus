@@ -453,6 +453,7 @@ fn query() -> ProjectQuery {
         q: None,
         name: None,
         labels: vec![],
+        archived: false,
         sort: SortField::Name,
         descending: false,
         limit: 50,
@@ -491,6 +492,7 @@ async fn req_proj_006_projects_are_found_by_name_and_label() {
         q: q.map(str::to_owned),
         name: name.map(str::to_owned),
         labels: labels.iter().map(|l| (*l).to_owned()).collect(),
+        archived: false,
         ..query()
     };
     assert_eq!(
@@ -648,5 +650,61 @@ async fn labels_are_counted_over_active_projects_with_a_prefix() {
             .await
             .expect("labels")
             .is_empty()
+    );
+}
+
+#[tokio::test]
+async fn req_proj_009_only_an_archived_project_is_deleted_and_the_deletion_is_audited() {
+    let w = world();
+    let acme = context(ACME, "acme");
+    let created = w
+        .projects
+        .create(&acme, new("shop"))
+        .await
+        .expect("create")
+        .project;
+    let etag = created.etag();
+    assert_eq!(
+        w.projects.delete(&acme, &created.id, None).await,
+        Err(ProjectError::PreconditionRequired)
+    );
+    assert_eq!(
+        w.projects.delete(&acme, &created.id, Some("*")).await,
+        Err(ProjectError::BadIfMatch)
+    );
+    assert_eq!(
+        w.projects.delete(&acme, &created.id, Some("\"0\"")).await,
+        Err(ProjectError::PreconditionFailed)
+    );
+    assert_eq!(
+        w.projects.delete(&acme, &created.id, Some(&etag)).await,
+        Err(ProjectError::NotArchived)
+    );
+    let archive = ProjectPatch {
+        archived: Some(true),
+        ..ProjectPatch::default()
+    };
+    let archived = w
+        .projects
+        .update(&acme, &created.id, Some(&etag), archive)
+        .await
+        .expect("archive");
+    // Another tenant does not see it.
+    let globex = context(OTHER, "globex");
+    assert_eq!(
+        w.projects
+            .delete(&globex, &created.id, Some(&archived.etag()))
+            .await,
+        Err(ProjectError::NotFound)
+    );
+    let before = w.events.0.lock().expect("lock").len();
+    w.projects
+        .delete(&acme, &created.id, Some(&archived.etag()))
+        .await
+        .expect("delete");
+    assert_eq!(w.events.0.lock().expect("lock").len(), before + 1);
+    assert_eq!(
+        w.projects.get(&acme, &created.id).await,
+        Err(ProjectError::NotFound)
     );
 }

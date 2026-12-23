@@ -43,5 +43,6 @@ An ADR records one decision: context, options, the decision, and consequences. I
 | [0019](0019-calendar-without-library.md) | The release calendar without a calendar library | T5.2 | Accepted |
 | [0020](0020-gateway-oidc-login.md) | OIDC login at the gateway (confidential client, session cookie, token forwarded) | — | Accepted |
 | [0021](0021-tenant-name-characters.md) | Tenant names with uppercase letters and underscores | — | Accepted |
+| [0022](0022-permanent-project-deletion.md) | Permanent deletion of an archived project | — | Proposed |
 
 Thirteen topics (a) to (m) need numbers 0002 to 0014; the earlier plan's range 0002 to 0013 was one short.

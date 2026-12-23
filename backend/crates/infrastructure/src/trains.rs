@@ -874,6 +874,8 @@ impl TrainRepository for PgTrainRepository {
                     let trains: Vec<TrainRow> = sql_query(format!(
                         "SELECT {TRAIN} FROM release_trains t \
                          WHERE t.start_date <= $2::date AND t.end_date >= $1::date \
+                           AND EXISTS (SELECT 1 FROM projects p \
+                                 WHERE p.id = t.project_id AND NOT p.archived) \
                            AND ($3 OR NOT t.archived) \
                            AND ($4::text IS NULL OR t.project_id = $4::uuid) \
                            AND ($5::text IS NULL OR t.id = $5::uuid) \

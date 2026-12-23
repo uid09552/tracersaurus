@@ -142,6 +142,10 @@ pub enum ProjectError {
     NotFound,
     /// The name is taken (409).
     Conflict,
+    /// Only an archived project can be deleted (409).
+    NotArchived,
+    /// Another project depends on one of its versions (409).
+    DependedOn,
     /// `If-Match` is missing (428).
     PreconditionRequired,
     /// `If-Match` is not a strong, quoted validator (400).
@@ -169,7 +173,7 @@ pub enum SortField {
     CreatedAt,
 }
 
-/// A search over the active projects of one tenant (REQ-PROJ-006).
+/// A search over the projects of one tenant (REQ-PROJ-006, 010).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProjectQuery {
     /// Case-insensitive substring of the name.
@@ -178,6 +182,8 @@ pub struct ProjectQuery {
     pub name: Option<String>,
     /// All of these labels.
     pub labels: Vec<String>,
+    /// Only archived projects instead of only active ones.
+    pub archived: bool,
     pub sort: SortField,
     pub descending: bool,
     /// Page size; the repository returns up to `limit + 1` rows.
@@ -236,7 +242,7 @@ pub trait ProjectRepository: Send + Sync {
         id: &'a str,
     ) -> Fut<'a, Result<Option<Project>, ProjectError>>;
 
-    /// Active projects matching `query`, in its order, at most `limit + 1`.
+    /// Projects matching `query`, in its order, at most `limit + 1`.
     fn list<'a>(
         &'a self,
         tenant: &'a TenantId,
@@ -262,6 +268,15 @@ pub trait ProjectRepository: Send + Sync {
         expected_etag: &'a str,
         change: ProjectChange,
     ) -> Fut<'a, Result<Project, ProjectError>>;
+
+    /// Removes an archived project with everything it holds, if its ETag is
+    /// still `expected_etag`, in one step (ADR 0022).
+    fn delete<'a>(
+        &'a self,
+        tenant: &'a TenantId,
+        id: &'a str,
+        expected_etag: &'a str,
+    ) -> Fut<'a, Result<(), ProjectError>>;
 }
 
 /// The project use cases.
@@ -431,6 +446,31 @@ impl Projects {
             .await?;
         self.audited(context, &updated.id);
         Ok(updated)
+    }
+
+    /// Deletes an archived project and its history for good (REQ-PROJ-009).
+    pub async fn delete(
+        &self,
+        context: &AuthContext,
+        id: &str,
+        if_match: Option<&str>,
+    ) -> Result<(), ProjectError> {
+        let current = self.get(context, id).await?;
+        let expected = if_match.ok_or(ProjectError::PreconditionRequired)?;
+        if !well_formed(expected) {
+            return Err(ProjectError::BadIfMatch);
+        }
+        if expected != current.etag() {
+            return Err(ProjectError::PreconditionFailed);
+        }
+        if !current.archived {
+            return Err(ProjectError::NotArchived);
+        }
+        self.repository
+            .delete(&context.tenant_id, id, expected)
+            .await?;
+        self.audited(context, &current.id);
+        Ok(())
     }
 
     /// One page of a project search (the caller passes `limit + 1` rows' worth).
