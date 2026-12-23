@@ -1,0 +1,15 @@
+DROP TRIGGER projects_history ON projects;
+DROP TRIGGER stages_history ON stages;
+DROP TRIGGER services_history ON services;
+DROP TRIGGER stage_rules_history ON stage_rules;
+DROP TRIGGER service_versions_history ON service_versions;
+DROP TRIGGER stage_events_history ON stage_events;
+DROP TRIGGER release_trains_history ON release_trains;
+DROP TRIGGER train_members_history ON train_members;
+DROP TRIGGER train_milestones_history ON train_milestones;
+DROP TRIGGER dependencies_history ON dependencies;
+DROP TRIGGER sboms_history ON sboms;
+DROP TRIGGER project_sprint_segments_history ON project_sprint_segments;
+DROP FUNCTION record_change();
+DROP FUNCTION change_fields(jsonb);
+DROP TABLE change_log;

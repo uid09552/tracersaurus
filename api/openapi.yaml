@@ -54,8 +54,53 @@ tags:
   - name: trains
   - name: timeline
   - name: api-keys
+  - name: history
 
 paths:
+  /changes:
+    get:
+      tags: [history]
+      operationId: listChanges
+      summary: Who changed what and when, with old and new values; newest first
+      x-roles: [viewer, user]
+      parameters:
+        - name: q
+          in: query
+          description: Part of the record's name, the person's name or a changed value.
+          schema: { type: string, maxLength: 200 }
+        - name: entity
+          in: query
+          schema: { $ref: '#/components/schemas/ChangeEntity' }
+        - name: projectId
+          in: query
+          schema: { type: string, format: uuid }
+        - name: serviceId
+          in: query
+          description: Changes of the service, its versions and their stage events.
+          schema: { type: string, format: uuid }
+        - name: serviceVersionId
+          in: query
+          schema: { type: string, format: uuid }
+        - name: from
+          in: query
+          description: Changes at or after this time.
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          description: Changes before this time.
+          schema: { type: string, format: date-time }
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: A page of changes
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ChangePage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+
   /me:
     get:
       tags: [me]
@@ -2138,6 +2183,56 @@ components:
         description: { type: string, maxLength: 2000 }
         labels: { $ref: '#/components/schemas/Labels' }
         archived: { type: boolean }
+    ChangeEntity:
+      type: string
+      enum: [project, stage, service, stageRule, serviceVersion, stageEvent, releaseTrain, trainMember, milestone, dependency, sbom, sprint]
+
+    ChangeActor:
+      type: object
+      additionalProperties: false
+      required: [kind, id, displayName]
+      properties:
+        kind: { type: string, description: 'user, apiKey or system' }
+        id: { type: string }
+        displayName: { type: string }
+
+    FieldChange:
+      type: object
+      additionalProperties: false
+      required: [field, from, to]
+      properties:
+        field: { type: string }
+        from: { description: The value before; null if there was none. }
+        to: { description: The value after; null if there is none. }
+
+    Change:
+      type: object
+      additionalProperties: false
+      required: [id, at, actor, entity, operation, subject, changes]
+      properties:
+        id: { type: string }
+        at: { type: string, format: date-time }
+        actor: { $ref: '#/components/schemas/ChangeActor' }
+        entity: { type: string }
+        operation: { type: string, description: 'create, update or delete' }
+        projectId: { type: string, format: uuid }
+        serviceId: { type: string, format: uuid }
+        serviceVersionId: { type: string, format: uuid }
+        subject: { type: string, description: Name of the record when it was changed. }
+        changes:
+          type: array
+          items: { $ref: '#/components/schemas/FieldChange' }
+
+    ChangePage:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/Change' }
+        nextCursor: { type: string }
+
     ProjectPage:
       type: object
       additionalProperties: false

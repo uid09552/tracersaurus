@@ -57,6 +57,7 @@ use crate::{
         crate::versions::get_version,
         crate::versions::update_version,
         crate::versions::list_versions,
+        crate::history::list_changes,
         crate::stage_rules::get_stage_rules,
         crate::stage_rules::set_stage_rules,
         crate::stage_events::record_event,

@@ -22,6 +22,7 @@ What Tracersaurus does for users and API clients, as identified requirements (`R
 | SCH | [schedule.md](schedule.md) | [schedule.feature](features/schedule.feature) |
 | SPR | [sprints.md](sprints.md) | [sprints.feature](features/sprints.feature) |
 | KEY | [api-keys.md](api-keys.md) | [api-keys.feature](features/api-keys.feature) |
+| AUD | [audit.md](audit.md) | [audit.feature](features/audit.feature) |
 | DEP | [dependencies.md](dependencies.md) | [dependencies.feature](features/dependencies.feature) |
 | SBOM | [sboms.md](sboms.md) | [sboms.feature](features/sboms.feature) |
 | PKG, PURL | [packages.md](packages.md), case tables in the [glossary](00-glossary.md#4-purl-normalization-and-package-identity) | [packages.feature](features/packages.feature) |

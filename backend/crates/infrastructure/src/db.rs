@@ -7,6 +7,7 @@
 
 use std::{future::Future, pin::Pin, time::Duration};
 
+use tracersaurus_application::acting;
 use tracersaurus_domain::TenantId;
 
 use bb8::Pool as Bb8Pool;
@@ -282,11 +283,24 @@ where
         DbError::Unavailable
     })?;
     let tenant = tenant.as_str().to_owned();
+    // Recorded with every change (ADR 0023). Read here, while the request is polled.
+    let actor = acting::current();
     connection
         .transaction(async |connection| {
             diesel::select(set_config("app.tenant_id", tenant.as_str(), true))
                 .execute(connection)
                 .await?;
+            if let Some(actor) = &actor {
+                for (name, value) in [
+                    ("app.actor_kind", actor.kind.as_str()),
+                    ("app.actor_id", actor.id.as_str()),
+                    ("app.actor_name", actor.display_name.as_str()),
+                ] {
+                    diesel::select(set_config(name, value, true))
+                        .execute(connection)
+                        .await?;
+                }
+            }
             work(connection).await
         })
         .await

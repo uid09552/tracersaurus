@@ -1,5 +1,6 @@
 import { AppCheckbox, AppInput, AppTextarea } from '../../shared/fields';
 import { VersionList } from '../versions/version-list';
+import { HistoryTable } from '../../shared/history-table';
 import { Icon } from '../dashboard/icon';
 import { CUSTOM_ELEMENTS_SCHEMA, Component, OnInit, inject, signal } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
@@ -35,6 +36,7 @@ import { AttributeEditorPanel, AttributesEdit } from '../../shared/attribute-edi
     AppInput,
     AppTextarea,
     VersionList,
+    HistoryTable,
     Icon,
     ErrorState,
     FormCard,
@@ -166,6 +168,9 @@ import { AttributeEditorPanel, AttributesEdit } from '../../shared/attribute-edi
           </app-form-card>
         </div>
       </div>
+      <app-form-card heading="History" headingId="history-heading" icon="history">
+        <app-history [filter]="{ serviceId: serviceId }" />
+      </app-form-card>
     }
   `,
   styles: `

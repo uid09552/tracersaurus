@@ -26,13 +26,15 @@ use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use tower::ServiceExt;
 use tracersaurus_api::{
-    Authentication, Limits, Metrics, TrainApi, api_key_routes, builtin_operations, project_routes,
-    router_observed, schedule_routes, service_routes, sprint_routes, stage_event_routes,
-    stage_routes, stage_rule_routes, staging_routes, train_routes, v1, v1_with_mcp, version_routes,
+    Authentication, Limits, Metrics, TrainApi, api_key_routes, builtin_operations, history_routes,
+    project_routes, router_observed, schedule_routes, service_routes, sprint_routes,
+    stage_event_routes, stage_routes, stage_rule_routes, staging_routes, train_routes, v1,
+    v1_with_mcp, version_routes,
 };
 use tracersaurus_application::{
     api_keys::ApiKeys,
     auth::{AuthError, Authenticator, ClaimSettings, Principal, UserDirectory},
+    history::{ChangeItem, ChangeQuery, History, HistoryError, HistoryRepository},
     ports::{AuditEvent, AuditLog, FixedClock, Readiness, TokenVerifier},
     projects::{Actor, ProjectRepository, Projects},
     schedule::Schedule,
@@ -119,6 +121,7 @@ fn fixtures() -> Vec<(&'static str, Fixture)> {
         ("listDependencies", Pending("T6.2")),
         ("getDependencyGraph", Pending("T6.3")),
         ("getSchedule", Own),
+        ("listChanges", Own),
         ("createApiKey", Own),
         ("listApiKeys", Own),
         ("revokeApiKey", Own),
@@ -226,6 +229,7 @@ fn pending_means_no_route_and_a_checked_operation_has_one() -> TestResult {
                 .iter()
                 .cloned(),
         )
+        .chain(history_routes(history()).operations().iter().cloned())
         .map(|o| (o.method.to_owned(), o.path))
         .collect();
     let operations = spec_operations()?;
@@ -1561,7 +1565,8 @@ async fn mcp_tools_never_reach_another_tenants_data() -> TestResult {
     .merge(stage_event_routes(stage_events))
     .merge(schedule_routes(schedule_over(store.clone())))
     .merge(sprint_routes(sprints_over(store.clone())))
-    .merge(staging_routes(board_over(store)));
+    .merge(staging_routes(board_over(store)))
+    .merge(history_routes(history()));
     let authentication = Authentication::Tokens(Arc::new(Authenticator::new(
         Arc::new(Verifier),
         Arc::new(Directory),
@@ -1705,6 +1710,7 @@ async fn mcp_tools_never_reach_another_tenants_data() -> TestResult {
         stage_rule_routes(rules()).operations().to_vec(),
         version_routes(versions(), events()).operations().to_vec(),
         stage_event_routes(events()).operations().to_vec(),
+        history_routes(history()).operations().to_vec(),
         train_routes(train_api()).operations().to_vec(),
         schedule_routes(schedule_over(Arc::new(InMemoryProjects::default())))
             .operations()
@@ -1828,4 +1834,58 @@ async fn mcp_call(
         .await?;
     let bytes = response.into_body().collect().await?.to_bytes();
     Ok(serde_json::from_slice(&bytes).unwrap_or(Value::Null))
+}
+
+/// A history with one entry of acme's, kept apart by tenant as RLS does
+/// (the database side is in `infrastructure/tests/history.rs`).
+struct AcmeHistory;
+
+impl HistoryRepository for AcmeHistory {
+    fn list<'a>(
+        &'a self,
+        tenant: &'a TenantId,
+        _: &'a ChangeQuery,
+    ) -> std::pin::Pin<
+        Box<dyn std::future::Future<Output = Result<Vec<ChangeItem>, HistoryError>> + Send + 'a>,
+    > {
+        let rows = (tenant.as_str() == ACME).then(|| ChangeItem {
+            id: 1,
+            at: std::time::SystemTime::UNIX_EPOCH,
+            actor_kind: "user".to_owned(),
+            actor_id: "acme-user".to_owned(),
+            actor_name: "Ada".to_owned(),
+            entity: "project".to_owned(),
+            operation: "create".to_owned(),
+            project_id: None,
+            service_id: None,
+            service_version_id: None,
+            subject: "shop".to_owned(),
+            changes: json!({ "release_notes": [null, "secret"] }),
+        });
+        Box::pin(async move { Ok(rows.into_iter().collect()) })
+    }
+}
+
+fn history() -> Arc<History> {
+    Arc::new(History::new(Arc::new(AcmeHistory)))
+}
+
+#[tokio::test]
+async fn req_aud_005_changes_of_another_tenant_are_never_listed() -> TestResult {
+    for (token, expected) in [("acme", 1), ("other", 0)] {
+        let app = app_with_routes(history_routes(history()));
+        let (status, _, body) = send(&app, token, "GET", "/changes", None, None).await?;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["items"].as_array().map(Vec::len), Some(expected));
+        if token == "acme" {
+            assert_eq!(body["items"][0]["changes"][0]["field"], "releaseNotes");
+        }
+    }
+    let app = app_with_routes(history_routes(history()));
+    for bad in ["sort=at", "entity=apiKey", "from=yesterday", "projectId=1"] {
+        let (status, _, body) =
+            send(&app, "acme", "GET", &format!("/changes?{bad}"), None, None).await?;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{bad}: {body}");
+    }
+    Ok(())
 }

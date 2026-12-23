@@ -13,10 +13,10 @@ use axum::{Router, extract::connect_info::IntoMakeServiceWithConnectInfo};
 use tokio::{net::TcpListener, signal, sync::oneshot};
 use tracersaurus_api::{
     Limits, McpOptions, Metrics, Secured, TrainApi, api_key_routes, dependency_graph_routes,
-    dependency_routes, dependents_routes, metrics_router, package_routes, package_tag_routes,
-    project_routes, router_dev_mode, router_observed, sbom_routes, schedule_routes, service_routes,
-    sprint_routes, stage_event_routes, stage_routes, stage_rule_routes, staging_routes,
-    train_routes, v1_with_mcp_options, version_routes,
+    dependency_routes, dependents_routes, history_routes, metrics_router, package_routes,
+    package_tag_routes, project_routes, router_dev_mode, router_observed, sbom_routes,
+    schedule_routes, service_routes, sprint_routes, stage_event_routes, stage_routes,
+    stage_rule_routes, staging_routes, train_routes, v1_with_mcp_options, version_routes,
 };
 
 use tracersaurus_application::{
@@ -24,6 +24,7 @@ use tracersaurus_application::{
     dependencies::Dependencies,
     dependency_graph::DependencyGraphs,
     dependents::Dependents,
+    history::History,
     package_search::PackageSearch,
     package_tags::PackageTags,
     packages::Packages,
@@ -43,10 +44,10 @@ use tracersaurus_application::{
 use tracersaurus_domain::Role;
 use tracersaurus_infrastructure::{
     OsKeyGenerator, PgApiKeyRepository, PgDependencyRepository, PgDependentRepository,
-    PgGraphRepository, PgPackageRepository, PgPackageSearchRepository, PgProjectRepository,
-    PgQuotaUsage, PgSbomRepository, PgScheduleRepository, PgServiceRepository, PgSprintRepository,
-    PgStageEventRepository, PgStageRepository, PgStageRuleRepository, PgStagingBoardRepository,
-    PgTrainRepository, PgVersionRepository, SystemClock, TracingAuditLog,
+    PgGraphRepository, PgHistoryRepository, PgPackageRepository, PgPackageSearchRepository,
+    PgProjectRepository, PgQuotaUsage, PgSbomRepository, PgScheduleRepository, PgServiceRepository,
+    PgSprintRepository, PgStageEventRepository, PgStageRepository, PgStageRuleRepository,
+    PgStagingBoardRepository, PgTrainRepository, PgVersionRepository, SystemClock, TracingAuditLog,
 };
 
 use crate::{auth, config::Config, database, devmode};
@@ -150,6 +151,9 @@ pub async fn serve(config: Config, dev: Option<Role>) -> anyhow::Result<()> {
                 )
                 .with_quotas(quotas.clone()),
             )))
+            .merge(history_routes(Arc::new(History::new(Arc::new(
+                PgHistoryRepository::new(pool.clone()),
+            )))))
             .merge(version_routes(versions.clone(), events.clone()))
             .merge(train_routes(TrainApi {
                 trains,

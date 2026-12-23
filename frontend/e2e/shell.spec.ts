@@ -106,6 +106,7 @@ test.describe('navigation (REQ-NAV-001)', () => {
       'Releases',
       'Calendar',
       'Search',
+      'Audit log',
     ]);
     await expect(sideNav(page).getByText('Workspace', { exact: true })).toBeVisible();
     await expect(sideNav(page).getByText('Release Management', { exact: true })).toBeVisible();
