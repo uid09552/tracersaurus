@@ -277,6 +277,31 @@ async fn reads_stay_fast_with_very_many_versions() -> TestResult {
             500,
         ),
         (
+            "audit log searched for a word that is not there",
+            ChangeQuery {
+                q: Some("nowhere-to-be-found".to_owned()),
+                ..all.clone()
+            },
+            500,
+        ),
+        (
+            "audit log searched for a frequent word",
+            ChangeQuery {
+                q: Some("planned".to_owned()),
+                ..all.clone()
+            },
+            500,
+        ),
+        (
+            "history of a service searched",
+            ChangeQuery {
+                q: Some(format!("1.{middle}.0")),
+                service_id: Some(service.id.clone()),
+                ..all.clone()
+            },
+            500,
+        ),
+        (
             "audit log of one kind",
             ChangeQuery {
                 entity: Some("stage".to_owned()),

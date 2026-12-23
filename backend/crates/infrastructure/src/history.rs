@@ -62,22 +62,33 @@ fn contains(text: &str) -> String {
     format!("%{escaped}%")
 }
 
-const LIST: &str = "
+/// The columns of a [`Row`]; `$1` to `$9` mean the same in both filters below.
+const COLUMNS: &str = "
     SELECT id, (extract(epoch FROM at) * 1000000)::bigint AS at, actor_kind, actor_id, actor_name,
            entity, operation, project_id::text AS project_id, service_id::text AS service_id,
            service_version_id::text AS service_version_id, subject, changes::text AS changes
       FROM change_log
-     WHERE tenant_id = current_tenant_id()
+     WHERE tenant_id = current_tenant_id()";
+
+const WITHOUT_TEXT: &str = "
        AND ($1 IS NULL OR id < $1)
        AND ($2 IS NULL OR entity = $2)
        AND ($3 IS NULL OR project_id = $3::uuid)
        AND ($4 IS NULL OR service_id = $4::uuid)
        AND ($5 IS NULL OR service_version_id = $5::uuid)
-       AND ($6 IS NULL OR search LIKE lower($6))
+       AND $6 IS NULL
        AND ($7 IS NULL OR at >= TIMESTAMPTZ 'epoch' + $7 * INTERVAL '1 microsecond')
        AND ($8 IS NULL OR at < TIMESTAMPTZ 'epoch' + $8 * INTERVAL '1 microsecond')
      ORDER BY id DESC
      LIMIT $9";
+
+/// Row-level security keeps `LIKE` from using an index, so a database function
+/// finds the IDs (ADR 0025). The entries are read here, under the policy.
+const WITH_TEXT: &str = "
+       AND id IN (SELECT search_change_log(lower($6), $1, $2, $3::uuid, $4::uuid, $5::uuid,
+             TIMESTAMPTZ 'epoch' + $7 * INTERVAL '1 microsecond',
+             TIMESTAMPTZ 'epoch' + $8 * INTERVAL '1 microsecond', $9))
+     ORDER BY id DESC";
 
 impl HistoryRepository for PgHistoryRepository {
     fn list<'a>(
@@ -87,9 +98,15 @@ impl HistoryRepository for PgHistoryRepository {
     ) -> Pin<Box<dyn Future<Output = Result<Vec<ChangeItem>, HistoryError>> + Send + 'a>> {
         Box::pin(async move {
             let query = query.clone();
+            let filter = if query.q.is_some() {
+                WITH_TEXT
+            } else {
+                WITHOUT_TEXT
+            };
+            let list = format!("{COLUMNS}{filter}");
             let rows: Vec<Row> = db::with_tenant(&self.pool, tenant, move |conn| {
                 async move {
-                    sql_query(LIST)
+                    sql_query(list)
                         .bind::<Nullable<BigInt>, _>(query.before)
                         .bind::<Nullable<Text>, _>(query.entity)
                         .bind::<Nullable<Text>, _>(query.project_id)
