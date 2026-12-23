@@ -47,5 +47,6 @@ An ADR records one decision: context, options, the decision, and consequences. I
 | [0023](0023-change-history.md) | Change history recorded by the database | — | Proposed |
 | [0024](0024-current-stage-status.md) | Current stage status for reads at large scale | — | Proposed |
 | [0025](0025-audit-log-search.md) | Text search in the audit log through a narrow database function | — | Proposed |
+| [0026](0026-swagger-ui.md) | Swagger UI for the API contract, served by the backend | — | Proposed |
 
 Thirteen topics (a) to (m) need numbers 0002 to 0014; the earlier plan's range 0002 to 0013 was one short.

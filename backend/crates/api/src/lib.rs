@@ -12,6 +12,7 @@ mod dependencies;
 mod dependency_graph;
 mod dependents;
 mod dev;
+mod docs;
 mod failed_keys;
 mod history;
 mod json;
@@ -58,6 +59,7 @@ pub use auth::{
 pub use dependencies::routes as dependency_routes;
 pub use dependency_graph::routes as dependency_graph_routes;
 pub use dependents::routes as dependents_routes;
+pub use docs::routes as docs_routes;
 pub use history::routes as history_routes;
 pub use json::ValidJson;
 pub use mcp::contract as mcp_contract;

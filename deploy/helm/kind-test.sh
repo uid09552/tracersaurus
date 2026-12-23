@@ -56,7 +56,7 @@ kind create cluster --name "$cluster" --image "$NODE_IMAGE" --wait 180s
 kubectl create namespace "$ns"
 
 # ---- images: the real ones, built from this checkout
-docker build -q -t tracersaurus-backend:ci "$repo/backend"
+docker build -q --build-context api="$repo/api" -t tracersaurus-backend:ci "$repo/backend"
 docker build -q --build-context api="$repo/api" -t tracersaurus-ui:ci "$repo/frontend"
 kind load docker-image --name "$cluster" tracersaurus-backend:ci tracersaurus-ui:ci
 

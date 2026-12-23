@@ -72,6 +72,7 @@ describe('searchItems (REQ-NAV-002)', () => {
       'New project',
       'New service',
       'New release train',
+      'Guided tour',
       'Show late releases',
       'Explore dependencies',
       'Log out',

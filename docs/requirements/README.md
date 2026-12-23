@@ -30,6 +30,7 @@ What Tracersaurus does for users and API clients, as identified requirements (`R
 | DEV | [dev-mode.md](dev-mode.md) | [dev-mode.feature](features/dev-mode.feature) |
 | NAV | [navigation.md](navigation.md) | [navigation.feature](features/navigation.feature) |
 | SCOPE | [scope.md](scope.md) | [scope.feature](features/scope.feature) |
+| DOC | [api-docs.md](api-docs.md) | [api-docs.feature](features/api-docs.feature) |
 
 ## Traceability: README feature to requirements
 

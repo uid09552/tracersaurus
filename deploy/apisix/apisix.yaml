@@ -317,6 +317,65 @@ routes:
             Content-Type: application/problem+json
           body: '{"type":"https://tracersaurus.dev/problems/csrf","title":"Forbidden","status":403,"detail":"A write of a browser session needs the header X-Tracersaurus-CSRF: 1 and the UI origin.","traceId":"$http_x_request_id"}'
 
+  # ---- Swagger UI and the API contract (ADR 0026): served by the backend, behind
+  # the same browser login as the UI.
+  - id: api-docs
+    name: api-docs
+    priority: 14
+    uris: ["/swagger", "/swagger/*"]
+    methods: [GET, HEAD]
+    upstream_id: backend
+    plugin_config_id: backend-common
+    plugins:
+      limit-req:
+        rate: 50
+        burst: 100
+        key_type: var
+        key: remote_addr
+        rejected_code: 429
+      # Swagger UI needs its own scripts and styles: the backend sends the
+      # policy for that, so the API's "default-src 'none'" is not set here.
+      response-rewrite:
+        headers:
+          set:
+            Strict-Transport-Security: "max-age=31536000; includeSubDomains"
+            X-Content-Type-Options: nosniff
+            Referrer-Policy: no-referrer
+            Cache-Control: "no-store"
+      openid-connect:
+        discovery: "${{OIDC_DISCOVERY_URL}}"
+        client_id: "${{OIDC_CLIENT_ID}}"
+        client_secret: "${{OIDC_CLIENT_SECRET}}"
+        bearer_only: false
+        use_pkce: true
+        use_nonce: true
+        accept_unsupported_alg: false
+        scope: "${{OIDC_SCOPE}}"
+        # Auth0 issues an access token for the API only when asked for its audience.
+        authorization_params: { audience: "${{OIDC_AUDIENCE}}" }
+        redirect_uri: "${{OIDC_REDIRECT_URI}}"
+        logout_path: /logout
+        post_logout_redirect_uri: "${{OIDC_POST_LOGOUT_REDIRECT_URI}}"
+        revoke_tokens_on_logout: true
+        renew_access_token_on_expiry: true
+        access_token_expires_leeway: 30
+        ssl_verify: true
+        timeout: 3
+        unauth_action: auth
+        set_access_token_header: false
+        set_id_token_header: false
+        set_userinfo_header: false
+        set_refresh_token_header: false
+        session:
+          secret: "${{OIDC_SESSION_SECRET}}"
+          cookie_name: __Host-tracersaurus
+          cookie_secure: true
+          cookie_http_only: true
+          cookie_same_site: Lax
+          idling_timeout: 1800
+          rolling_timeout: 3600
+          absolute_timeout: 28800
+
   # ---- the UI without a session: the Signed-out page and the files it needs
   # (the build's scripts and styles at the root, fonts under media/). They hold
   # no data; everything else of the UI, index.html included, is behind the login.

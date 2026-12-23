@@ -58,6 +58,8 @@ services:
     image: ${BACKEND_IMAGE:-tracersaurus:local}
     build:
       context: ../../backend
+      additional_contexts:
+        api: ../../api
     command: ["migrate"]
     environment:
       TRACERSAURUS_DATABASE_URL: postgres://tracersaurus:tracersaurus-local-only@postgres:5432/tracersaurus

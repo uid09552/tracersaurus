@@ -27,6 +27,8 @@ export interface SearchItem {
 
 /** The one command that is not a page. */
 export const LOGOUT = 'action:logout';
+/** Opens the guided tour (REQ-NAV-005); not a page either. */
+export const TOUR = 'action:tour';
 
 export interface SearchContext {
   canWrite: boolean;
@@ -76,6 +78,9 @@ function commands({ canWrite, project }: SearchContext): SearchItem[] {
             description: 'Create a release train in the selected project',
           },
         ]
+      : []),
+    ...(canWrite
+      ? [{ label: 'Guided tour', href: TOUR, description: 'Set up a project step by step' }]
       : []),
     {
       label: 'Show late releases',

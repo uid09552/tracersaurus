@@ -179,7 +179,7 @@ verify-frontend: check-frontend-tools
 
 docker-build-backend: ## Build the backend image (BACKEND_IMAGE, default tracersaurus:local)
 	$(call need,docker,Install Docker: https://docs.docker.com/get-docker/)
-	docker build -t $(BACKEND_IMAGE) $(BACKEND)
+	docker build --build-context api=api -t $(BACKEND_IMAGE) $(BACKEND)
 
 docker-test-backend: docker-build-backend ## Test the backend image: non-root, no shell, no --dev-mode, serve answers /healthz
 	$(BACKEND)/scripts/test-image.sh $(BACKEND_IMAGE)

@@ -59,7 +59,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Build the images
         run: |
-          docker build -q -t tracersaurus-backend:scan backend
+          docker build -q --build-context api=api -t tracersaurus-backend:scan backend
           docker build -q --build-context api=api -t tracersaurus-ui:scan frontend
       - name: Trivy (HIGH and CRITICAL, fixable)
         run: |

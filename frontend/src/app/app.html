@@ -18,3 +18,8 @@
     }
   }
 </div>
+@if (session.state() === 'ready' && tour.open()) {
+  @defer (on immediate) {
+    <app-tour />
+  }
+}

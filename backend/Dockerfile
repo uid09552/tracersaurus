@@ -1,5 +1,5 @@
 # Tracersaurus backend image (T1.16). Build context: backend/.
-#   docker build -t tracersaurus backend
+#   docker build --build-context api=api -t tracersaurus backend
 # One binary, `tracersaurus`; its subcommands (`serve`, and later `migrate` and
 # `worker`) are chosen by the container's arguments. Base images are pinned by
 # digest; update the tag and the digest together.
@@ -9,6 +9,9 @@
 FROM rust:1.94.1-slim-trixie@sha256:cf09adf8c3ebaba10779e5c23ff7fe4df4cccdab8a91f199b0c142c53fef3e1a AS build
 WORKDIR /src
 COPY . .
+# The contract, embedded for /swagger. It lies beside backend/, so it comes from
+# a second build context: --build-context api=api.
+COPY --from=api openapi.yaml /api/openapi.yaml
 # Cache mounts keep the registry and compiled dependencies between builds
 # without putting them in a layer.
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
