@@ -24,6 +24,17 @@ CREATE ROLE tracersaurus LOGIN PASSWORD '...' IN ROLE tracersaurus_app;
 
 Policies call `current_tenant_id()`, which returns `NULL` when no tenant is set. A comparison with `NULL` matches no row, so a query with no tenant returns zero rows and a write fails its `WITH CHECK`; nothing raises an error that could leak.
 
+## Exceptions
+
+Two tables have a second policy that reads past the tenant. Both name one role, never the application role.
+
+| Table | Policy | Role | Why |
+| --- | --- | --- | --- |
+| `jobs` | `worker_claim` | `tracersaurus_worker` | the worker claims jobs of every tenant ([ADR 0006](../decisions/0006-job-queue.md)) |
+| `change_log` | `owner_search` (`SELECT` only) | the owner that ran the migration | `search_change_log` uses the text index; it filters by `current_tenant_id()` and returns only IDs ([ADR 0025](../decisions/0025-audit-log-search.md)) |
+
+If `change_log` gets another owner, run `ALTER POLICY owner_search ON change_log TO <new owner>`. Without it the search stays correct but reads every entry.
+
 ## Adding a tenant table
 
 In its own migration, right after `CREATE TABLE`:

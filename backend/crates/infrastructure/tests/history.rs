@@ -289,3 +289,127 @@ async fn req_aud_006_a_purged_project_leaves_only_the_record_of_its_deletion() -
     f.db.drop().await?;
     Ok(())
 }
+
+#[derive(diesel::QueryableByName)]
+struct Line {
+    #[diesel(sql_type = diesel::sql_types::Text)]
+    line: String,
+}
+
+/// The IDs the search function gives for `pattern`, called directly.
+async fn ids(f: &Fixture, tenant: &TenantId, pattern: &str) -> Result<i64, db::DbError> {
+    let pattern = pattern.to_owned();
+    let count: Count = db::with_tenant(&f.pool, tenant, move |conn| {
+        async move {
+            diesel_async::RunQueryDsl::get_result(
+                sql_query(
+                    "SELECT count(*) AS n FROM search_change_log($1, NULL, NULL, NULL, NULL, \
+                     NULL, NULL, NULL, 100)",
+                )
+                .bind::<diesel::sql_types::Text, _>(pattern),
+                conn,
+            )
+            .await
+        }
+        .boxed()
+    })
+    .await?;
+    Ok(count.n)
+}
+
+#[tokio::test]
+async fn req_aud_005_the_search_function_stays_in_the_tenant() -> TestResult {
+    let f = Fixture::new().await?;
+    f.seed().await?;
+    assert_eq!(ids(&f, &f.acme, "%orders%").await?, 3);
+    assert_eq!(ids(&f, &f.globex, "%orders%").await?, 0);
+    let found = f
+        .list(
+            &f.globex,
+            ChangeQuery {
+                q: Some("orders".to_owned()),
+                ..ChangeQuery::default()
+            },
+        )
+        .await?;
+    assert!(found.is_empty(), "{found:?}");
+
+    // Without a tenant it finds nothing, even for a role that sees every row.
+    let mut owner = f.db.owner().await?;
+    let none: Count = diesel_async::RunQueryDsl::get_result(
+        sql_query(
+            "SELECT count(*) AS n FROM search_change_log('%', NULL, NULL, NULL, NULL, NULL, \
+             NULL, NULL, 100)",
+        ),
+        &mut owner,
+    )
+    .await?;
+    assert_eq!(none.n, 0);
+    f.db.drop().await?;
+    Ok(())
+}
+
+/// The other tests migrate as a superuser, whom row-level security never
+/// binds. In production the owner is an ordinary role.
+#[tokio::test]
+async fn an_ordinary_owner_can_use_the_search_index() -> TestResult {
+    let database = TestDb::create().await?;
+    let role = format!("owner_{}", database.name);
+    let mut admin = database.owner().await?;
+    admin
+        .batch_execute(&format!(
+            "CREATE ROLE {role} LOGIN PASSWORD 'test' NOSUPERUSER CREATEROLE;
+             ALTER DATABASE {} OWNER TO {role};",
+            database.name
+        ))
+        .await?;
+    let (_, host_and_db) = database.url.rsplit_once('@').ok_or("no user in the URL")?;
+    let url = format!("postgres://{role}:test@{host_and_db}");
+    db::migrate(&url).await?;
+
+    admin
+        .batch_execute(&format!("SET ROLE {role}; SET enable_seqscan = off;"))
+        .await?;
+    let plan: Vec<Line> = diesel_async::RunQueryDsl::load(
+        sql_query(
+            "SELECT policyname || ' ' || cmd || ' ' || roles::text AS line FROM pg_policies \
+             WHERE tablename = 'change_log' ORDER BY 1",
+        ),
+        &mut admin,
+    )
+    .await?;
+    let policies: Vec<&str> = plan.iter().map(|l| l.line.as_str()).collect();
+    let search = format!("owner_search SELECT {{{role}}}");
+    assert_eq!(policies, [search.as_str(), "tenant_isolation ALL {public}"]);
+
+    let plan = explain(&mut admin).await?;
+    assert!(plan.contains("change_log_search_idx"), "{plan}");
+    // The same statement as the application role must not get past the policy.
+    admin
+        .batch_execute("RESET ROLE; SET ROLE tracersaurus_app;")
+        .await?;
+    let plan = explain(&mut admin).await?;
+    assert!(plan.contains("app.tenant_id"), "{plan}");
+    drop(admin);
+    database.drop().await
+}
+
+async fn explain(
+    conn: &mut diesel_async::AsyncPgConnection,
+) -> Result<String, Box<dyn std::error::Error>> {
+    #[derive(diesel::QueryableByName)]
+    struct Plan {
+        #[diesel(sql_type = diesel::sql_types::Text, column_name = "QUERY PLAN")]
+        line: String,
+    }
+    let lines: Vec<Plan> = diesel_async::RunQueryDsl::load(
+        sql_query("EXPLAIN SELECT id FROM change_log WHERE search LIKE '%orders%'"),
+        conn,
+    )
+    .await?;
+    Ok(lines
+        .into_iter()
+        .map(|l| l.line)
+        .collect::<Vec<_>>()
+        .join("\n"))
+}
