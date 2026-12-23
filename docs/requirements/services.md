@@ -14,3 +14,4 @@
 | REQ-SVC-004 | Tags follow the glossary: lowercase keys, values up to 256 characters, at most 50 per item; anything else gets 422. |
 | REQ-SVC-005 | `getStageRules` returns one rule per active stage. A stage without a stored rule is `optional`. |
 | REQ-SVC-006 | `setStageRules` replaces the service's rules. A stage of another project, or an unknown requirement value, gets 422. |
+| REQ-SVC-007 | The service page shows curl commands for this service: list, add, update and get a version, record a release, upload an SBOM, archive and restore a version. Each sends the API key from a placeholder in the `X-API-Key` header and can be copied. |

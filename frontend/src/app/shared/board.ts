@@ -22,31 +22,56 @@ export const MOUNT_BOARD = new InjectionToken<(host: HTMLElement) => Promise<Boa
   },
 );
 
-function load(key: string | undefined, defaults: readonly BoardEntry[]): BoardEntry[] {
-  if (!key) return [...defaults];
+type Stored = Omit<BoardEntry, 'title'>;
+
+const isStored = (x: unknown): x is Stored =>
+  typeof x === 'object' && x !== null && typeof (x as Stored).id === 'string';
+
+/**
+ * The panels to show, placed as stored. A panel without a stored place keeps
+ * its default one; a stored panel that is not shown is left out.
+ */
+export function arrange(defaults: readonly BoardEntry[], stored: unknown): BoardEntry[] {
+  const known = new Map(defaults.map((d) => [d.id, d]));
+  const layout = (Array.isArray(stored) ? stored.filter(isStored) : [])
+    .filter((s) => known.has(s.id))
+    .map((s): BoardEntry => ({ ...known.get(s.id)!, ...s, title: known.get(s.id)!.title }));
+  defaults.forEach((d, i) => {
+    if (!layout.some((l) => l.id === d.id)) layout.splice(i, 0, { ...d });
+  });
+  return layout;
+}
+
+/** What to store after `shown` changed: panels hidden right now keep their place. */
+export function remember(stored: unknown, shown: readonly BoardEntry[]): Stored[] {
+  const next: Stored[] = shown.map(({ id, columnSpan, rowSpan, columnOffset }) => ({
+    id,
+    columnSpan,
+    rowSpan,
+    ...(columnOffset ? { columnOffset } : {}),
+  }));
+  (Array.isArray(stored) ? stored.filter(isStored) : []).forEach((s, i) => {
+    if (!next.some((n) => n.id === s.id)) next.splice(i, 0, s);
+  });
+  return next;
+}
+
+/** Storage can be blocked or hold something else: then there is no stored layout. */
+function read(key: string | undefined): unknown {
+  if (!key) return null;
   try {
-    const saved = JSON.parse(localStorage.getItem(key) ?? 'null') as BoardEntry[] | null;
-    if (!Array.isArray(saved)) return [...defaults];
-    const known = new Map(defaults.map((d) => [d.id, d]));
-    const kept = saved
-      .filter((s) => known.has(s.id))
-      .map((s) => ({ ...known.get(s.id)!, columnSpan: s.columnSpan, rowSpan: s.rowSpan }));
-    const missing = defaults.filter((d) => !kept.some((k) => k.id === d.id));
-    return [...kept, ...missing];
+    return JSON.parse(localStorage.getItem(key) ?? 'null');
   } catch {
-    return [...defaults]; // Storage can be blocked or hold something else: use the default layout.
+    return null;
   }
 }
 
-function save(key: string | undefined, entries: readonly BoardEntry[]): void {
+function write(key: string | undefined, layout: Stored[]): void {
   if (!key) return;
   try {
-    localStorage.setItem(
-      key,
-      JSON.stringify(entries.map(({ id, columnSpan, rowSpan }) => ({ id, columnSpan, rowSpan }))),
-    );
+    localStorage.setItem(key, JSON.stringify(layout));
   } catch {
-    // See load().
+    // See read().
   }
 }
 
@@ -70,7 +95,7 @@ function save(key: string | undefined, entries: readonly BoardEntry[]): void {
   `,
 })
 export class BoardPanel implements OnDestroy {
-  /** The panels in their default order and size. */
+  /** The panels to show, in their default order and size. */
   readonly entries = input.required<readonly BoardEntry[]>();
   readonly storageKey = input<string>();
 
@@ -78,7 +103,8 @@ export class BoardPanel implements OnDestroy {
   private readonly boardHost = viewChild.required<ElementRef<HTMLElement>>('board');
   private readonly stash = viewChild.required<ElementRef<HTMLElement>>('stash');
   private readonly handle = signal<BoardHandle | null>(null);
-  private readonly layout = signal<BoardEntry[] | null>(null);
+  /** The layout as stored, also held here in case the storage is blocked. */
+  private readonly stored = signal<unknown>(null);
   private readonly content = new Map<string, HTMLElement>();
   private readonly actions = new Map<string, HTMLElement>();
 
@@ -86,14 +112,15 @@ export class BoardPanel implements OnDestroy {
     effect(() => {
       const handle = this.handle();
       if (!handle) return;
-      const entries = this.layout() ?? load(this.storageKey(), this.entries());
+      const entries = arrange(this.entries(), this.stored() ?? read(this.storageKey()));
       handle.render({
         entries,
         onContentHost: (id, el) => this.place(this.content, id, el),
         onActionsHost: (id, el) => this.place(this.actions, id, el),
         onChange: (next) => {
-          this.layout.set(next);
-          save(this.storageKey(), next);
+          const layout = remember(this.stored() ?? read(this.storageKey()), next);
+          this.stored.set(layout);
+          write(this.storageKey(), layout);
         },
       });
     });

@@ -10,6 +10,10 @@ export interface BoardEntry {
   title: string;
   columnSpan: number;
   rowSpan: number;
+  /** The column the panel was put in, per number of columns of the board. */
+  columnOffset?: Record<number, number>;
+  /** The content brings its own heading: the panel shows none, `title` names it for readers. */
+  plain?: boolean;
 }
 
 export interface BoardViewProps {
@@ -20,7 +24,8 @@ export interface BoardViewProps {
   onChange: (entries: BoardEntry[]) => void;
 }
 
-type Item = BoardProps.Item<{ title: string }>;
+type Data = { title: string; plain: boolean };
+type Item = BoardProps.Item<Data>;
 
 const ITEM_STRINGS = {
   dragHandleAriaLabel: 'Drag handle',
@@ -38,7 +43,7 @@ function announce(operation: string, conflicts: readonly Item[], disturbed: read
   return [operation, c, d].filter(Boolean).join(' ');
 }
 
-const BOARD_STRINGS: BoardProps.I18nStrings<{ title: string }> = {
+const BOARD_STRINGS: BoardProps.I18nStrings<Data> = {
   liveAnnouncementDndStarted: (type) => (type === 'resize' ? 'Resizing' : 'Dragging'),
   liveAnnouncementDndItemReordered: (op) =>
     announce(
@@ -78,9 +83,10 @@ function tree(p: BoardViewProps): ReactNode {
     id: e.id,
     columnSpan: e.columnSpan,
     rowSpan: e.rowSpan,
-    data: { title: e.title },
+    columnOffset: e.columnOffset,
+    data: { title: e.title, plain: e.plain ?? false },
   }));
-  return h(Board<{ title: string }>, {
+  return h(Board<Data>, {
     items,
     empty: 'No sections',
     i18nStrings: BOARD_STRINGS,
@@ -91,22 +97,25 @@ function tree(p: BoardViewProps): ReactNode {
           title: i.data.title,
           columnSpan: i.columnSpan ?? 2,
           rowSpan: i.rowSpan ?? 3,
+          columnOffset: i.columnOffset,
         })),
       ),
     renderItem: (item) =>
       h(
         BoardItem,
         {
-          header: h(
-            Header,
-            {
-              variant: 'h2',
-              actions: h('div', {
-                ref: (el: HTMLDivElement | null) => p.onActionsHost(item.id, el),
-              }),
-            },
-            item.data.title,
-          ),
+          header: item.data.plain
+            ? undefined
+            : h(
+                Header,
+                {
+                  variant: 'h2',
+                  actions: h('div', {
+                    ref: (el: HTMLDivElement | null) => p.onActionsHost(item.id, el),
+                  }),
+                },
+                item.data.title,
+              ),
           i18nStrings: ITEM_STRINGS,
         },
         h('div', { ref: (el: HTMLDivElement | null) => p.onContentHost(item.id, el) }),
