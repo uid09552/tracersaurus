@@ -53,5 +53,6 @@ The main dashboard is the first page after login. It shows the service versions 
 | REQ-DSH-044 | A milestone may match several stages; a single matching milestone gives a one-day span. Unmatched stages retain their member-derived spans. Stage names inside longer words or followed by underscore do not match. |
 | REQ-DSH-045 | Overlapping stage spans remain separately visible with accessible full dates and source and a train-stage text table. Failed or loading sources are identified rather than treated as empty; retry and trace IDs are provided. Timeline truncation is disclosed, and stale project responses never appear in the current project. |
 | REQ-DSH-046 | The release trains above and the services below start scrolled so that today is in view. While the days scroll horizontally, the train name and status, and the service and version columns, stay in place. A range without today starts at its beginning. |
+| REQ-DSH-047 | The main view uses the whole width of the window next to the navigation. |
 | REQ-DSH-033 | Each stage bar on the timeline shows its date (day-month): the actual date, else the planned one. |
 | REQ-DSH-032 | **Proposed, not yet approved.** The overview names the train's status next to its name: "Released" when every stage is done, "Delayed" when a stage is still expected on a date before today, otherwise "On Track". |

@@ -391,3 +391,9 @@ Feature: Main dashboard: release train status by stage
     When I scroll the days
     Then the train names, service names and versions stay in place
 
+  @REQ-DSH-047 @ui
+  Scenario: A wide window is used
+    Given a window 2560 pixels wide
+    When I open the dashboard
+    Then the page is as wide as the window next to the navigation
+

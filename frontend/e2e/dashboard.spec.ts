@@ -995,3 +995,15 @@ test.describe('REQ-DSH-046: the time views start at today and keep their names',
     });
   }
 });
+
+test.describe('REQ-DSH-047: the main view uses the width of a wide window', () => {
+  test.use({ viewport: { width: 2560, height: 1200 } });
+
+  test('leaves no wide empty margins', async ({ page }) => {
+    await open(page, user, dashboard(TRAIN));
+    await expect(byId(page, 'release-grid')).toBeVisible();
+    const box = await byId(page, 'dashboard-page').boundingBox();
+    // The side navigation is about 280 px wide; the rest belongs to the page.
+    expect(box?.width).toBeGreaterThan(2100);
+  });
+});
