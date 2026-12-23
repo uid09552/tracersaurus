@@ -1,5 +1,5 @@
 //! The project operations (task T2.1): `createProject`, `getProject` and
-//! `updateProject`. Handlers only translate HTTP; the rules live in the
+//! `updateProject` and `deleteProject`. Handlers only translate HTTP; the rules live in the
 //! application's [`Projects`] use case.
 //!
 //! The body is read as bytes and checked inside the handler, not by an
@@ -32,7 +32,12 @@ use crate::{ApiError, Cursor, FieldError, Page, QuerySpec, Secured};
 const PROJECT_QUERY: QuerySpec = QuerySpec {
     sorts: &["name", "createdAt"],
     default_sort: "name",
-    filters: &[("q", false), ("name", false), ("label", true)],
+    filters: &[
+        ("q", false),
+        ("name", false),
+        ("label", true),
+        ("archived", false),
+    ],
 };
 
 const LABEL_QUERY: QuerySpec = QuerySpec {
@@ -44,9 +49,10 @@ const LABEL_QUERY: QuerySpec = QuerySpec {
 const READ: &[Role] = &[Role::Viewer, Role::User];
 const WRITE: &[Role] = &[Role::User];
 
-/// The three project routes, wired to `projects`.
+/// The project routes, wired to `projects`.
 pub fn routes(projects: Arc<Projects>) -> Secured {
     let (for_create, for_get, for_update) = (projects.clone(), projects.clone(), projects.clone());
+    let for_delete = projects.clone();
     let (for_list, for_labels) = (projects.clone(), projects);
     Secured::new()
         .route(
@@ -96,6 +102,17 @@ pub fn routes(projects: Arc<Projects>) -> Secured {
                   body: Bytes| {
                 let projects = for_update.clone();
                 async move { update_project(&projects, &context, &id, &headers, &body).await }
+            },
+        )
+        .route(
+            MethodFilter::DELETE,
+            "/projects/{projectId}",
+            WRITE,
+            move |Extension(context): Extension<AuthContext>,
+                  axum::extract::Path(id): axum::extract::Path<String>,
+                  headers: HeaderMap| {
+                let projects = for_delete.clone();
+                async move { delete_project(&projects, &context, &id, &headers).await }
             },
         )
 }
@@ -216,6 +233,10 @@ fn problem(error: ProjectError) -> ApiError {
         ),
         ProjectError::NotFound => ApiError::not_found(),
         ProjectError::Conflict => ApiError::conflict("a project with this name already exists"),
+        ProjectError::NotArchived => ApiError::conflict("only an archived project can be deleted"),
+        ProjectError::DependedOn => {
+            ApiError::conflict("another project depends on a version of this project")
+        }
         ProjectError::PreconditionRequired => ApiError::precondition_required(),
         ProjectError::BadIfMatch => ApiError::bad_request(
             "If-Match must be one strong, quoted ETag; * and W/ are not accepted",
@@ -385,6 +406,40 @@ async fn update_project(
     Ok(with_etag(StatusCode::OK, &project))
 }
 
+/// `DELETE /projects/{projectId}`: for good, only when archived (ADR 0022).
+#[utoipa::path(
+    delete,
+    path = "/projects/{projectId}",
+    operation_id = "deleteProject",
+    params(("projectId" = String, Path)),
+    responses(
+        (status = 204, description = "Deleted"),
+        (status = 400, description = "Bad request"),
+        (status = 401, description = "Unauthorized"),
+        (status = 403, description = "Forbidden"),
+        (status = 404, description = "Not found"),
+        (status = 409, description = "Not archived, or another project depends on it"),
+        (status = 412, description = "Precondition failed"),
+        (status = 428, description = "Precondition required"),
+        (status = 429, description = "Too many requests"),
+    )
+)]
+async fn delete_project(
+    projects: &Projects,
+    context: &AuthContext,
+    id: &str,
+    headers: &HeaderMap,
+) -> Result<StatusCode, ApiError> {
+    let if_match = headers
+        .get(header::IF_MATCH)
+        .and_then(|value| value.to_str().ok());
+    projects
+        .delete(context, id, if_match)
+        .await
+        .map_err(problem)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 #[derive(Serialize, ToSchema)]
 pub(crate) struct ProjectPage {
     items: Vec<ProjectView>,
@@ -466,6 +521,16 @@ async fn list_projects(
         descending: parsed.sort.descending,
         limit: parsed.limit,
         after,
+        archived: match parsed.filter_value("archived") {
+            None | Some("false") => false,
+            Some("true") => true,
+            Some(_) => {
+                return Err(ApiError::validation(vec![FieldError::new(
+                    "#/query/archived".to_owned(),
+                    "true or false".to_owned(),
+                )]));
+            }
+        },
     };
     let rows = projects.list(context, query).await.map_err(query_problem)?;
     let page = Page::from_rows(rows, parsed.limit, |p| {

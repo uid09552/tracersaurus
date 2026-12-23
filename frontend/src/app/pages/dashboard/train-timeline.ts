@@ -12,11 +12,14 @@ import {
   output,
   signal,
   viewChild,
+  afterRenderEffect,
+  untracked,
 } from '@angular/core';
 import type { TrainInfo } from '../../api/trains-api';
 import type { SprintSchedule } from '../../api/generated/types.gen';
 import { sprintBands, sprintWeekText } from '../../shared/sprints';
 import { Icon } from './icon';
+import { focusToday } from '../../shared/focus-today';
 import {
   DateRange,
   StageWindowLike,
@@ -151,7 +154,7 @@ function readHidden(): boolean {
             aria-label="Release trains by date"
           >
             <div class="row dates" role="presentation">
-              <span></span><span></span>
+              <span class="lead name"></span><span class="lead state"></span>
               <span class="scale" #scale>
                 @if (schedule(); as s) {
                   <span class="sprint-strip" data-testid="train-sprint-strip">
@@ -506,6 +509,29 @@ function readHidden(): boolean {
     .row.selected {
       background: var(--cs-selected);
     }
+    /* The train and its state stay while the days scroll (REQ-DSH-046). */
+    .row > .name,
+    .row > .state,
+    .row > .lead {
+      position: sticky;
+      left: 0;
+      z-index: 2;
+      align-self: stretch;
+      display: flex;
+      align-items: center;
+      background: var(--cs-container);
+    }
+    .row > .state {
+      left: 13rem;
+    }
+    .row:not(.head):not(.dates):hover > .name,
+    .row:not(.head):not(.dates):hover > .state {
+      background: var(--cs-raised);
+    }
+    .row.selected > .name,
+    .row.selected > .state {
+      background: var(--cs-selected) !important;
+    }
     .row.head {
       font-size: 0.8rem;
       color: var(--cs-secondary);
@@ -760,17 +786,36 @@ export class TrainTimeline implements OnInit {
   protected readonly todayText = computed(() => dayMonth(this.today().toISOString()));
   protected readonly rangeText = rangeText;
 
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private focused = '';
+
   private readonly scale = viewChild<ElementRef<HTMLElement>>('scale');
   /** Width of the date scale in pixels: how many bubbles fit side by side depends on it. */
   private readonly laneWidth = signal(800);
 
   constructor() {
     // A click anywhere on the row of a train chooses it. The name button is the keyboard way.
-    inject<ElementRef<HTMLElement>>(ElementRef).nativeElement.addEventListener('click', (event) => {
+    this.host.nativeElement.addEventListener('click', (event) => {
       const row = (event.target as Element | null)?.closest<HTMLElement>(
         '[data-testid="train-row"]',
       );
       if (row?.dataset['train']) this.choose.emit(row.dataset['train']);
+    });
+    // Each new date range starts at today (REQ-DSH-046). The sprint strip makes
+    // the table wider than its card, so it takes part in the key.
+    afterRenderEffect(() => {
+      const range = this.range();
+      const key = `${range.from} ${range.to} ${this.schedule()?.segments?.length ?? 0}`;
+      if (this.hidden() || this.trains().length === 0) return;
+      untracked(() => {
+        if (this.focused === key) return;
+        const root = this.host.nativeElement;
+        const scroller = root.querySelector<HTMLElement>('.card');
+        const marker = root.querySelector('.today-pill');
+        if (!scroller || !marker) return;
+        focusToday(scroller, marker, root.querySelector('.row.head .state'));
+        this.focused = key;
+      });
     });
     effect((onCleanup) => {
       const element = this.scale()?.nativeElement;

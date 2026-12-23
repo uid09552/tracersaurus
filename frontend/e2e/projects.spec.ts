@@ -282,3 +282,65 @@ test.describe('projects', () => {
     expect(page.url()).not.toContain('new=1');
   });
 });
+
+test.describe('archived projects', () => {
+  const projects = [
+    { name: 'shop', labels: [] },
+    { name: 'legacy', labels: [], archived: true },
+    { name: 'old', labels: [], archived: true },
+  ];
+
+  test('REQ-PROJ-010: are shown on request and restored', async ({ page }) => {
+    await open(page, { roles: ['user'], projects });
+    await expect(rows(page)).toHaveCount(1);
+    await byId(page, 'show-archived').getByRole('checkbox').click();
+    await expect(rows(page)).toHaveCount(2);
+    await expect(page).toHaveURL(/archived=true/);
+    expect(await axe(page)).toEqual([]);
+
+    await rows(page).filter({ hasText: 'legacy' }).getByTestId('restore-project').click();
+    await expect(rows(page)).toHaveCount(1);
+    await byId(page, 'show-archived').getByRole('checkbox').click();
+    await expect(rows(page).filter({ hasText: 'legacy' })).toHaveCount(1);
+  });
+
+  test('REQ-PROJ-009: are deleted for good after typing the name', async ({ page }) => {
+    await open(page, { roles: ['user'], projects }, '/projects?archived=true');
+    await rows(page).filter({ hasText: 'legacy' }).getByTestId('delete-project').click();
+    const confirm = byId(page, 'confirm-delete').locator('button');
+    await expect(confirm).toBeDisabled();
+    await page.locator('[data-testid="delete-name"] input').fill('lega');
+    await expect(confirm).toBeDisabled();
+    await page.locator('[data-testid="delete-name"] input').fill('legacy');
+    expect(await axe(page)).toEqual([]);
+    await confirm.click();
+    await expect(rows(page)).toHaveCount(1);
+    await expect(rows(page).first()).toContainText('old');
+  });
+
+  test('a viewer sees the archive without restore or delete', async ({ page }) => {
+    await open(page, { roles: ['viewer'], projects }, '/projects?archived=true');
+    await expect(rows(page)).toHaveCount(2);
+    await expect(byId(page, 'restore-project')).toHaveCount(0);
+    await expect(byId(page, 'delete-project')).toHaveCount(0);
+  });
+});
+
+test('REQ-PROJ-009: an active project can be deleted from the list, or archived instead', async ({
+  page,
+}) => {
+  await open(page, {
+    roles: ['user'],
+    projects: [
+      { name: 'shop', labels: [] },
+      { name: 'legacy', labels: [] },
+    ],
+  });
+  await rows(page).filter({ hasText: 'legacy' }).getByTestId('delete-project').click();
+  await byId(page, 'archive-instead').click();
+  await expect(rows(page)).toHaveCount(1);
+  await rows(page).first().getByTestId('delete-project').click();
+  await page.locator('[data-testid="delete-name"] input').fill('shop');
+  await byId(page, 'confirm-delete').locator('button').click();
+  await expect(byId(page, 'empty-state')).toBeVisible();
+});

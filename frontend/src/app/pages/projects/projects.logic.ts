@@ -21,6 +21,8 @@ export interface Filters {
   q: string;
   labels: string[];
   sort: SortKey;
+  /** Show the archived projects instead of the active ones. */
+  archived: boolean;
 }
 
 /** Router query params for the filters; `null` removes a parameter. */
@@ -28,11 +30,13 @@ export function queryFor(filters: Filters): {
   q: string | null;
   label: string[] | null;
   sort: string | null;
+  archived: string | null;
 } {
   return {
     q: filters.q || null,
     label: filters.labels.length > 0 ? filters.labels : null,
     sort: filters.sort === 'name' ? null : filters.sort,
+    archived: filters.archived ? 'true' : null,
   };
 }
 
@@ -44,7 +48,12 @@ export function readQuery(params: {
   getAll(name: string): string[];
 }): Filters {
   const sort = SORTS.find((s) => s === params.get('sort')) ?? 'name';
-  return { q: params.get('q') ?? '', labels: params.getAll('label'), sort };
+  return {
+    q: params.get('q') ?? '',
+    labels: params.getAll('label'),
+    sort,
+    archived: params.get('archived') === 'true',
+  };
 }
 
 /** The sort after a click on a column: the same column flips direction, a new one starts ascending. */

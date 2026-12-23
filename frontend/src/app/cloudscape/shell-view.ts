@@ -158,6 +158,8 @@ function Shell(p: ShellProps): ReactNode {
     h(AppLayout, {
       headerSelector: '#top-nav',
       toolsHide: true,
+      // Timelines and tables use the whole window (REQ-DSH-047).
+      maxContentWidth: Number.MAX_VALUE,
       ariaLabels: {
         navigation: 'Main navigation',
         navigationClose: 'Close navigation',

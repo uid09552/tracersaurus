@@ -353,6 +353,7 @@ fn query() -> ProjectQuery {
         q: None,
         name: None,
         labels: vec![],
+        archived: false,
         sort: SortField::Name,
         descending: false,
         limit: 50,
@@ -395,6 +396,7 @@ async fn projects_are_found_by_name_substring_exact_name_and_labels() -> TestRes
         q: q.map(str::to_owned),
         name: name.map(str::to_owned),
         labels: labels.iter().map(|l| (*l).to_owned()).collect(),
+        archived: false,
         ..query()
     };
     assert_eq!(

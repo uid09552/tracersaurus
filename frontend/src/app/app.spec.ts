@@ -71,6 +71,7 @@ describe('Cockpit shell', () => {
       projects: () => Promise.resolve(projects),
     };
     const projectsApi: ProjectsApi = {
+      delete: () => Promise.resolve(),
       search: () => Promise.resolve({ items: projects }),
       get: () => Promise.reject(new Error('not used')),
       create: () => Promise.reject(new Error('not used')),

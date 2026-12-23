@@ -39,6 +39,7 @@ type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 struct Fixture {
     db: TestDb,
+    pool: db::Pool,
     trains: Trains,
     events: StageEvents,
     acme: AuthContext,
@@ -170,7 +171,7 @@ async fn fixture() -> Result<Fixture, Box<dyn std::error::Error>> {
     let clock = Arc::new(FixedClock(UNIX_EPOCH + Duration::from_secs(1_802_217_600)));
     Ok(Fixture {
         trains: Trains::new(
-            Arc::new(PgTrainRepository::new(pool)),
+            Arc::new(PgTrainRepository::new(pool.clone())),
             events.clone(),
             clock.clone(),
             Arc::new(TracingAuditLog),
@@ -187,6 +188,7 @@ async fn fixture() -> Result<Fixture, Box<dyn std::error::Error>> {
         acme: context(acme, "acme")?,
         globex: context(globex, "globex")?,
         db,
+        pool,
     })
 }
 
@@ -603,6 +605,54 @@ async fn the_timeline_reads_trains_milestones_and_stage_windows() -> TestResult 
         .await
         .map_err(|e| format!("{e:?}"))?;
     assert_eq!(wide.items.len(), 2);
+    f.db.drop().await
+}
+
+/// REQ-SCH-014: archiving a project takes its trains off the calendar.
+#[tokio::test]
+async fn the_timeline_leaves_out_trains_of_archived_projects() -> TestResult {
+    let f = fixture().await?;
+    train(&f, "t", "2027-02-01", "2027-03-31")
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    let range = TimelineQuery {
+        from: "2027-02-01".to_owned(),
+        to: "2027-03-31".to_owned(),
+        project_id: None,
+        train_id: None,
+        service_id: None,
+        include_archived: false,
+        limit: 0,
+    };
+    let count = async |query: TimelineQuery| {
+        f.trains
+            .timeline(&f.acme, query)
+            .await
+            .map(|t| t.items.len())
+            .map_err(|e| format!("{e:?}"))
+    };
+    assert_eq!(count(range.clone()).await?, 1);
+
+    let id = f.project.clone();
+    db::with_tenant(&f.pool, &f.acme.tenant_id, move |conn| {
+        Box::pin(async move {
+            sql_query("UPDATE projects SET archived = true WHERE id = $1::uuid")
+                .bind::<diesel::sql_types::Text, _>(id)
+                .execute(conn)
+                .await
+        })
+    })
+    .await
+    .map_err(|e| format!("{e:?}"))?;
+
+    assert_eq!(count(range.clone()).await?, 0);
+    // Not even when archived versions and trains are asked for.
+    let with_archived = TimelineQuery {
+        include_archived: true,
+        project_id: Some(f.project.clone()),
+        ..range
+    };
+    assert_eq!(count(with_archived).await?, 0);
     f.db.drop().await
 }
 

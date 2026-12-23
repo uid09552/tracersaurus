@@ -12,6 +12,28 @@ Feature: Projects, labels and search
     And the project "shop" has stages "dev", "qa", "prod" in that order
     And "prod" is the release-of-record stage
 
+  @REQ-PROJ-009
+  Scenario: An archived project is deleted for good
+    Given the archived project "shop" with releases and release trains
+    When I delete "shop" with its current ETag
+    Then the response status is 204
+    And "shop", its services, versions, stage events and release trains are gone
+    And other projects are unchanged
+
+  @REQ-PROJ-009
+  Scenario: A project that is in use is not deleted
+    Given a project that is not archived, or that another project depends on
+    When I delete it
+    Then the response status is 409
+    And nothing is removed
+
+  @REQ-PROJ-010 @ui
+  Scenario: Archived projects are shown, restored or deleted
+    Given the archived project "shop"
+    When I switch on "Show archived"
+    Then I see "shop" with the actions "Restore" and "Delete permanently"
+    And "Delete permanently" works only after I typed "shop"
+
   @REQ-PROJ-002
   Scenario: A project gets the stages given at creation
     When I create a project "billing" with stages "int", "alpha", "live"

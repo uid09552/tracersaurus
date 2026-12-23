@@ -206,7 +206,7 @@ impl ProjectRepository for InMemoryProjects {
                 .iter()
                 .filter(|(t, p)| {
                     t == tenant.as_str()
-                        && !p.archived
+                        && p.archived == query.archived
                         && needle
                             .as_ref()
                             .is_none_or(|n| p.name.to_lowercase().contains(n))
@@ -276,6 +276,29 @@ impl ProjectRepository for InMemoryProjects {
                 .take(limit as usize + 1)
                 .map(|((_, label), count)| LabelUsage { label, count })
                 .collect())
+        })
+    }
+
+    fn delete<'a>(
+        &'a self,
+        tenant: &'a TenantId,
+        id: &'a str,
+        expected_etag: &'a str,
+    ) -> Fut<'a, Result<(), ProjectError>> {
+        Box::pin(async move {
+            let mut rows = self
+                .rows
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let position = rows
+                .iter()
+                .position(|(t, p)| t == tenant.as_str() && p.id == id)
+                .ok_or(ProjectError::NotFound)?;
+            if rows[position].1.etag() != expected_etag {
+                return Err(ProjectError::PreconditionFailed);
+            }
+            rows.remove(position);
+            Ok(())
         })
     }
 

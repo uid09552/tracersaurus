@@ -178,3 +178,9 @@ Feature: Schedule, calendar and table
     Given a service named "=cmd" has a shown entry
     When I export the calendar
     Then I get a CSV file in which that service name starts with "'="
+
+  @REQ-SCH-014
+  Scenario: An archived project leaves the calendar
+    Given a project with a release train and a milestone
+    When the project is archived
+    Then getTimeline no longer returns that train

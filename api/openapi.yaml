@@ -105,6 +105,10 @@ paths:
         - name: sort
           in: query
           schema: { type: string, enum: [name, -name, createdAt, -createdAt], default: name }
+        - name: archived
+          in: query
+          description: Only archived projects instead of only active ones.
+          schema: { type: boolean, default: false }
         - $ref: '#/components/parameters/Limit'
         - $ref: '#/components/parameters/Cursor'
       responses:
@@ -166,7 +170,7 @@ paths:
       tags: [projects]
       operationId: updateProject
       summary: Rename, relabel or archive a project
-      description: Projects are archived, never deleted, so release history stays intact.
+      description: Archiving keeps the release history; `archived false` restores the project.
       x-roles: [user]
       parameters:
         - $ref: '#/components/parameters/IfMatch'
@@ -190,6 +194,30 @@ paths:
         '409': { $ref: '#/components/responses/Conflict' }
         '412': { $ref: '#/components/responses/PreconditionFailed' }
         '422': { $ref: '#/components/responses/Unprocessable' }
+        '428': { $ref: '#/components/responses/PreconditionRequired' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+
+    delete:
+      tags: [projects]
+      operationId: deleteProject
+      summary: Permanently delete an archived project
+      description: >-
+        Removes the project with its stages, services, versions, stage events, release
+        trains, sprint schedule, dependencies and SBOMs. It cannot be undone. Refused
+        (409) while the project is not archived, or while another project depends on one
+        of its versions.
+      x-roles: [user]
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      responses:
+        '204':
+          description: Deleted
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
         '428': { $ref: '#/components/responses/PreconditionRequired' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
 

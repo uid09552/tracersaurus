@@ -162,6 +162,7 @@ async fn a_dump_restores_into_a_working_database() -> TestResult {
         q: None,
         name: None,
         labels: vec![],
+        archived: false,
         sort: SortField::Name,
         descending: false,
         limit: 50,

@@ -40,6 +40,7 @@ use crate::{
         crate::projects::create_project,
         crate::projects::get_project,
         crate::projects::update_project,
+        crate::projects::delete_project,
         crate::projects::list_projects,
         crate::projects::list_labels,
         crate::stages::list_stages,
