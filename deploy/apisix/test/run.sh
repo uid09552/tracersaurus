@@ -173,6 +173,8 @@ check "the runtime configuration needs no session" 200 "$(status "$GW/config.jso
 check "a build file needs no session" 200 "$(status "$GW/main-ABCDEFGH.js")"
 check "a lazy chunk needs no session" 200 "$(status "$GW/chunk--LNGnW3j.js")"
 check "another file is behind the login" 302 "$(status "$GW/index.html")"
+check "the API documentation is behind the login" 302 "$(status "$GW/swagger/")"
+check "and so is the contract" 302 "$(status "$GW/swagger/openapi.yaml")"
 for path in /healthz /readyz /metrics; do
   check "$path is not public" 404 "$(status "$GW$path")"
 done

@@ -713,3 +713,10 @@ ix-pill {
     display: none;
   }
 }
+
+/* What the guided tour points at (REQ-NAV-005). */
+.tour-target {
+  outline: 3px solid var(--cs-accent);
+  outline-offset: 3px;
+  border-radius: 0.25rem;
+}

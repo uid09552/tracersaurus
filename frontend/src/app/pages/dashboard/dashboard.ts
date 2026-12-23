@@ -1,3 +1,4 @@
+import { TourState } from '../../shell/tour-state';
 import { AppCheckbox, AppInput, AppTextarea } from '../../shared/fields';
 import { BoardEntry, BoardPanel } from '../../shared/board';
 import { AppModal } from '../../shared/modal';
@@ -178,6 +179,9 @@ type Failure = { title: string; traceId?: string };
           }
           <span class="grow"></span>
           @if (session.canWrite() && projectId()) {
+            <ix-button variant="tertiary" data-testid="start-tour" (click)="tour.set(true)"
+              >Guided tour</ix-button
+            >
             <ix-button variant="secondary" data-testid="new-train" (click)="openCreate()"
               >New release train</ix-button
             >
@@ -716,6 +720,7 @@ export class Dashboard implements OnInit, OnDestroy {
   private readonly router = inject(Router);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private sub?: Subscription;
+  protected readonly tour = inject(TourState);
   protected readonly session = inject(SessionService);
   protected readonly projects = inject(ProjectsService);
   protected readonly askAUser = 'Ask a user of your tenant to create one';

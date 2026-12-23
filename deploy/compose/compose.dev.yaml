@@ -39,6 +39,8 @@ services:
     image: ${BACKEND_IMAGE:-tracersaurus:local}
     build:
       context: ../../backend
+      additional_contexts:
+        api: ../../api
     command: ["migrate"]
     environment: *database_url
     network_mode: host

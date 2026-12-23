@@ -13,9 +13,9 @@ use axum::{Router, extract::connect_info::IntoMakeServiceWithConnectInfo};
 use tokio::{net::TcpListener, signal, sync::oneshot};
 use tracersaurus_api::{
     Limits, McpOptions, Metrics, Secured, TrainApi, api_key_routes, dependency_graph_routes,
-    dependency_routes, dependents_routes, history_routes, metrics_router, package_routes,
-    package_tag_routes, project_routes, router_dev_mode, router_observed, sbom_routes,
-    schedule_routes, service_routes, sprint_routes, stage_event_routes, stage_routes,
+    dependency_routes, dependents_routes, docs_routes, history_routes, metrics_router,
+    package_routes, package_tag_routes, project_routes, router_dev_mode, router_observed,
+    sbom_routes, schedule_routes, service_routes, sprint_routes, stage_event_routes, stage_routes,
     stage_rule_routes, staging_routes, train_routes, v1_with_mcp_options, version_routes,
 };
 
@@ -216,6 +216,7 @@ pub async fn serve(config: Config, dev: Option<Role>) -> anyhow::Result<()> {
             rate_per_minute: config.mcp_rate_per_minute,
         },
     );
+    let routes = routes.merge(docs_routes());
     let router = if dev_mode {
         router_dev_mode(limits, database.readiness, routes, metrics)
     } else {

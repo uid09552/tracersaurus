@@ -18,3 +18,13 @@
     }
   }
 </div>
+@if (session.state() === 'ready' && tour.open()) {
+  @defer (on immediate) {
+    <app-tour />
+  }
+}
+@if (session.state() === 'ready' && game()) {
+  @defer (on immediate) {
+    <app-snake (closed)="game.set(false)" />
+  }
+}
