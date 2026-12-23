@@ -62,6 +62,11 @@ export const routes: Routes = [
     title: 'Releases',
   },
   {
+    path: 'audit',
+    loadComponent: () => import('./audit/audit-log').then((m) => m.AuditLog),
+    title: 'Audit log',
+  },
+  {
     path: 'settings',
     loadComponent: () => import('./settings/personal-settings').then((m) => m.PersonalSettings),
     title: 'Settings',

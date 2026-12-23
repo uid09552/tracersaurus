@@ -9,6 +9,10 @@ const sideNav = (page: Page) => page.getByRole('navigation', { name: 'Main navig
 const link = (page: Page, name: string) => sideNav(page).getByRole('link', { name, exact: true });
 const writeControl = (page: Page) => topNav(page).getByRole('button', { name: 'New project' });
 
+/** The side navigation is closed until the reader opens it (REQ-NAV-003). */
+const openNavigation = (page: Page) =>
+  page.addInitScript(() => localStorage.setItem('tracersaurus.navigation-open', '1'));
+
 async function open(page: Page, scenario: Scenario, path = '/') {
   const seen = await mockBackend(page, scenario);
   await page.goto(path);
@@ -77,6 +81,8 @@ test.describe('sign-in and roles', () => {
 });
 
 test.describe('dev mode', () => {
+  test.beforeEach(({ page }) => openNavigation(page));
+
   test('shows the banner on every page and sends no token', async ({ page }) => {
     const seen = await open(page, { roles: ['user'], devMode: true });
     await expect(page.getByText('Dev mode: authorization is disabled')).toBeVisible();
@@ -88,6 +94,8 @@ test.describe('dev mode', () => {
 });
 
 test.describe('navigation (REQ-NAV-001)', () => {
+  test.beforeEach(({ page }) => openNavigation(page));
+
   test('groups related routes and navigates to a workspace view', async ({ page }) => {
     await open(page, { roles: ['user'] });
     await expect(sideNav(page).getByRole('link')).toHaveText([
@@ -98,6 +106,7 @@ test.describe('navigation (REQ-NAV-001)', () => {
       'Releases',
       'Calendar',
       'Search',
+      'Audit log',
     ]);
     await expect(sideNav(page).getByText('Workspace', { exact: true })).toBeVisible();
     await expect(sideNav(page).getByText('Release Management', { exact: true })).toBeVisible();
@@ -158,4 +167,25 @@ test.describe('accessibility (axe, WCAG 2.2 AA)', () => {
       expect(await axe(page)).toEqual([]);
     });
   }
+});
+
+test.describe('REQ-NAV-003: the side navigation', () => {
+  const opener = (page: Page) => page.getByRole('button', { name: 'Open navigation' });
+
+  test('is closed at first and stays as it was left', async ({ page }) => {
+    await open(page, { roles: ['user'] });
+    await expect(opener(page)).toBeVisible();
+    await expect(link(page, 'Projects')).toBeHidden();
+
+    await opener(page).click();
+    await expect(link(page, 'Projects')).toBeVisible();
+    await page.reload();
+    await expect(link(page, 'Projects')).toBeVisible();
+
+    await page.getByRole('button', { name: 'Close navigation' }).click();
+    await expect(link(page, 'Projects')).toBeHidden();
+    await page.reload();
+    await expect(opener(page)).toBeVisible();
+    await expect(link(page, 'Projects')).toBeHidden();
+  });
 });

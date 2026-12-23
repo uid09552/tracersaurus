@@ -28,6 +28,7 @@ import { fieldErrors } from '../projects/projects.logic';
 import { AttributeEditorPanel, AttributesEdit } from '../../shared/attribute-editor';
 import { MarkdownView } from './markdown-view';
 import { DependentsPanel } from './dependents-panel';
+import { HistoryTable } from '../../shared/history-table';
 import { SbomPanel } from './sbom-panel';
 import { ComponentsPanel } from './components-panel';
 import {
@@ -76,6 +77,7 @@ function cameFrom(router: Router): { url: string; label: string } | null {
     BoardPanel,
     AttributeEditorPanel,
     DependentsPanel,
+    HistoryTable,
     ErrorState,
     MarkdownView,
     SbomPanel,
@@ -309,6 +311,9 @@ function cameFrom(router: Router): { url: string; label: string } | null {
         </div>
         <div data-board-item="sboms"><app-sbom-panel [versionId]="v.id" /></div>
         <div data-board-item="dependents"><app-dependents-panel [versionId]="v.id" /></div>
+        <div data-board-item="history">
+          <app-history [filter]="{ serviceVersionId: v.id }" />
+        </div>
       </app-board>
     }
 
@@ -671,6 +676,7 @@ export class VersionDetail implements OnInit {
     { id: 'components', title: 'Components', columnSpan: 4, rowSpan: 4 },
     { id: 'sboms', title: 'SBOMs', columnSpan: 2, rowSpan: 4 },
     { id: 'dependents', title: 'Used by', columnSpan: 2, rowSpan: 4 },
+    { id: 'history', title: 'History', columnSpan: 4, rowSpan: 4 },
   ];
 
   protected readonly status = computed(() => {

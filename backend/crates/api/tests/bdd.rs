@@ -10,8 +10,8 @@ use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use tower::ServiceExt;
 use tracersaurus_api::{
-    Authentication, Limits, Metrics, project_routes, router_observed, service_routes, stage_routes,
-    stage_rule_routes, v1, version_routes,
+    Authentication, Limits, Metrics, TrainApi, project_routes, router_observed, service_routes,
+    stage_event_routes, stage_routes, stage_rule_routes, train_routes, v1, version_routes,
 };
 use tracersaurus_application::{
     auth::{AuthContext, AuthMethod},
@@ -22,6 +22,7 @@ use tracersaurus_application::{
     stage_rules::StageRules,
     stages::Stages,
     testing::InMemoryProjects,
+    trains::Trains,
     versions::Versions,
 };
 use tracersaurus_domain::{Role, TenantId, TenantName};
@@ -56,6 +57,9 @@ struct Scenario {
     rules: Arc<StageRules>,
     versions: Arc<Versions>,
     events: Arc<StageEvents>,
+    trains: Arc<Trains>,
+    /// (project name, what) to the path that reads it back.
+    records: Vec<(String, String)>,
     role: Role,
     tenant: &'static str,
     /// The project the last scenario step created or read.
@@ -93,7 +97,13 @@ impl Scenario {
             stages: Arc::new(Stages::new(store.clone(), clock.clone(), Arc::new(Quiet))),
             rules: Arc::new(StageRules::new(store.clone(), Arc::new(Quiet))),
             versions: Arc::new(Versions::new(store.clone(), clock.clone(), Arc::new(Quiet))),
-            events: Arc::new(StageEvents::new(store, clock, Arc::new(Quiet))),
+            events: Arc::new(StageEvents::new(
+                store.clone(),
+                clock.clone(),
+                Arc::new(Quiet),
+            )),
+            trains: Arc::new(Trains::new(store.clone(), store, clock, Arc::new(Quiet))),
+            records: Vec::new(),
             role: Role::User,
             tenant: "acme",
             last_project: String::new(),
@@ -131,7 +141,13 @@ impl Scenario {
                     .merge(service_routes(self.services.clone()))
                     .merge(stage_routes(self.stages.clone()))
                     .merge(stage_rule_routes(self.rules.clone()))
-                    .merge(version_routes(self.versions.clone(), self.events.clone())),
+                    .merge(version_routes(self.versions.clone(), self.events.clone()))
+                    .merge(stage_event_routes(self.events.clone()))
+                    .merge(train_routes(TrainApi {
+                        trains: self.trains.clone(),
+                        versions: self.versions.clone(),
+                        events: self.events.clone(),
+                    })),
             ),
             Arc::new(Metrics::new()),
         )
@@ -150,6 +166,9 @@ impl Scenario {
             .uri(format!("/api/v1{path}"));
         if body.is_some() {
             request = request.header("content-type", "application/json");
+        }
+        if path.ends_with("/stage-events") {
+            request = request.header("idempotency-key", format!("bdd-{path}").replace('/', "-"));
         }
         if let Some(tag) = if_match {
             request = request.header("if-match", tag);
@@ -747,13 +766,114 @@ fn sees_last_page(world: &mut Scenario, count: usize) {
     assert!(world.body.get("nextCursor").is_none());
 }
 
+impl Scenario {
+    /// A project with a service, a released version and a release train holding it;
+    /// remembers the paths that read them back.
+    async fn project_with_releases(&mut self, name: &str) {
+        self.create_project(name, json!({})).await;
+        let service = format!("orders-of-{name}");
+        self.register(name, &service, json!({})).await;
+        let project = self.project(name);
+        let path = format!("/services/{}/versions/1.0.0", self.service(&service));
+        self.call("PUT", &path, None, Some(json!({}))).await;
+        assert_eq!(self.status, 201, "{:?}", self.body);
+        let version = self.body["id"].as_str().unwrap_or_default().to_owned();
+        let stage = self.stages_of(name).await[0]["id"].clone();
+        let events = format!("/service-versions/{version}/stage-events");
+        let planned = json!({ "stageId": stage, "kind": "planned", "plannedDate": "2027-02-01" });
+        self.call("POST", &events, None, Some(planned)).await;
+        assert_eq!(self.status, 201, "{:?}", self.body);
+        let train = format!("/projects/{project}/trains/r1");
+        let dates = json!({ "startDate": "2027-02-01", "endDate": "2027-02-28" });
+        self.call("PUT", &train, None, Some(dates)).await;
+        assert_eq!(self.status, 201, "{:?}", self.body);
+        let id = self.body["id"].as_str().unwrap_or_default().to_owned();
+        let member = format!("/trains/{id}/members/{version}");
+        self.call("PUT", &member, None, None).await;
+        assert!(self.status < 300, "{:?}", self.body);
+        for path in [
+            format!("/projects/{project}"),
+            format!("/services/{}", self.service(&service)),
+            format!("/service-versions/{version}"),
+            events,
+            format!("/trains/{id}"),
+        ] {
+            self.records.push((name.to_owned(), path));
+        }
+    }
+
+    async fn delete_project(&mut self, name: &str) {
+        let path = format!("/projects/{}", self.project(name));
+        let etag = self.call("GET", &path, None, None).await;
+        self.call("DELETE", &path, etag.as_deref(), None).await;
+    }
+
+    /// The status of every remembered path of a project (or of the others).
+    async fn read_back(&mut self, name: &str, of_that: bool) -> Vec<(String, u16)> {
+        let mut statuses = Vec::new();
+        for (project, path) in self.records.clone() {
+            if (project == name) == of_that {
+                self.call("GET", &path, None, None).await;
+                statuses.push((path, self.status));
+            }
+        }
+        assert!(!statuses.is_empty(), "nothing was recorded for {name}");
+        statuses
+    }
+}
+
+#[given(regex = r#"^the archived project "([^"]+)" with releases and release trains$"#)]
+async fn archived_with_releases(world: &mut Scenario, name: String) {
+    world.project_with_releases("other").await;
+    world.project_with_releases(&name).await;
+    archive_project(world, name).await;
+    assert_eq!(world.status, 200, "{:?}", world.body);
+}
+
+#[given(regex = r"^a project that is not archived, or that another project depends on$")]
+async fn project_in_use(world: &mut Scenario) {
+    // A dependency from another project is checked against Postgres (tests/purge.rs).
+    world.project_with_releases("shop").await;
+}
+
+#[when(regex = r#"^I delete "([^"]+)" with its current ETag$"#)]
+async fn delete_named(world: &mut Scenario, name: String) {
+    world.delete_project(&name).await;
+}
+
+#[when(regex = r"^I delete it$")]
+async fn delete_it(world: &mut Scenario) {
+    world.delete_project("shop").await;
+}
+
+#[then(regex = r#"^"([^"]+)", its services, versions, stage events and release trains are gone$"#)]
+async fn all_gone(world: &mut Scenario, name: String) {
+    for (path, status) in world.read_back(&name, true).await {
+        assert_eq!(status, 404, "{path}");
+    }
+}
+
+#[then(regex = r"^other projects are unchanged$")]
+async fn others_stay(world: &mut Scenario) {
+    for (path, status) in world.read_back("shop", false).await {
+        assert_eq!(status, 200, "{path}");
+    }
+}
+
+#[then(regex = r"^nothing is removed$")]
+async fn nothing_removed(world: &mut Scenario) {
+    for (path, status) in world.read_back("shop", true).await {
+        assert_eq!(status, 200, "{path}");
+    }
+}
+
 #[tokio::main]
 async fn main() {
     for feature in FEATURES {
         // `@ui` scenarios run in Playwright, not here.
         Scenario::cucumber()
             .fail_on_skipped()
-            .filter_run(*feature, |_, _, scenario| {
+            .filter_run_and_exit(*feature, |_, _, scenario| {
                 !scenario.tags.iter().any(|t| t == "ui")
             })
             .await;

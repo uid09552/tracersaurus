@@ -463,3 +463,90 @@ async fn another_tenant_sees_and_changes_nothing() -> TestResult {
     );
     f.db.drop().await
 }
+
+#[derive(QueryableByName)]
+struct Stored {
+    #[diesel(sql_type = diesel::sql_types::Text)]
+    cell: String,
+}
+
+/// What `stage_status` holds for the version, as `stage=state` pairs by stage.
+async fn stored(f: &Fixture) -> Result<Vec<String>, Box<dyn std::error::Error>> {
+    let mut owner = f.db.owner().await?;
+    let rows: Vec<Stored> = sql_query(format!(
+        "SELECT stage_id::text || '=' || state || coalesce('@' || planned_date::text, '') AS cell \
+         FROM stage_status WHERE service_version_id = '{}' ORDER BY 1",
+        f.version
+    ))
+    .load(&mut owner)
+    .await?;
+    Ok(rows.into_iter().map(|r| r.cell).collect())
+}
+
+/// The same, as the domain derives it from the events.
+async fn derived(f: &Fixture) -> Result<Vec<String>, Box<dyn std::error::Error>> {
+    let (status, _) = f
+        .events
+        .status(&f.acme, &f.version)
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    let mut cells: Vec<String> = status
+        .iter()
+        .filter_map(|s| {
+            let state = match s.state {
+                StageState::NotPlanned => return None,
+                StageState::Planned => "planned",
+                StageState::Released => "released",
+                StageState::Skipped => "skipped",
+            };
+            let date = s.planned_date.as_ref().map(|d| format!("@{d}"));
+            Some(format!(
+                "{}={state}{}",
+                s.stage_id,
+                date.unwrap_or_default()
+            ))
+        })
+        .collect();
+    cells.sort();
+    Ok(cells)
+}
+
+#[tokio::test]
+async fn the_stored_stage_status_follows_the_derivation_rules() -> TestResult {
+    let f = fixture().await?;
+    let steps = [
+        planned(&f.dev, "2026-12-01"),
+        planned(&f.dev, "2026-12-09"),
+        planned(&f.prod, "2026-12-20"),
+        released(&f.dev, Some("2026-12-05T08:00:00Z")),
+        planned(&f.dev, "2026-12-30"),
+    ];
+    let mut release = String::new();
+    for (n, step) in steps.into_iter().enumerate() {
+        let is_release = step.kind == EventKind::Released;
+        let recorded = f
+            .events
+            .record(&f.acme, &f.version, Some(&format!("key-0000001{n}")), step)
+            .await
+            .map_err(|e| format!("{e:?}"))?;
+        if is_release {
+            release = recorded.event.id;
+        }
+        assert_eq!(stored(&f).await?, derived(&f).await?, "after step {n}");
+    }
+    // Correcting the release into a plan takes the release back.
+    let mut correction = planned(&f.dev, "2027-01-15");
+    correction.supersedes = Some(release);
+    correction.reason = Some("not out yet".to_owned());
+    f.events
+        .record(&f.acme, &f.version, Some("key-00000020"), correction)
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    assert_eq!(
+        stored(&f).await?,
+        derived(&f).await?,
+        "after the correction"
+    );
+    assert_eq!(stored(&f).await?.len(), 2);
+    f.db.drop().await
+}

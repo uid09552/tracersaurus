@@ -66,6 +66,10 @@ test.describe('personal settings: API keys', () => {
     await expect(row.locator('[data-testid="key-prefix"]')).toHaveText('trsk_abcdefghij01');
     await expect(row.locator('[data-testid="key-last-used"]')).toHaveText('Never');
     await expect(row.locator('[data-testid="key-state"]')).toHaveText('Active');
+    // The MCP card keeps the key until the page is left (REQ-KEY-009).
+    await expect(byId(page, 'mcp-config')).toContainText(secret);
+    await page.reload();
+    await expect(byId(page, 'keys-table')).toBeVisible();
     expect(await page.content()).not.toContain(secret);
 
     // Opening the dialog again does not bring the secret back.
@@ -148,5 +152,50 @@ test.describe('personal settings: API keys', () => {
     await expect(byId(page, 'save-key')).toBeVisible();
     // The dialog fades in; colors are only final after that.
     await expect.poll(() => axe(page)).toEqual([]);
+  });
+});
+
+test.describe('REQ-KEY-009: MCP configuration', () => {
+  const config = async (page: Page, id: string) =>
+    JSON.parse((await byId(page, id).textContent()) ?? '') as unknown;
+  const expected = (page: Page, key: string) => ({
+    mcpServers: {
+      tracersaurus: {
+        type: 'http',
+        url: `${new URL(page.url()).origin}/mcp`,
+        headers: { 'X-API-Key': key },
+      },
+    },
+  });
+
+  test('shows the JSON with a placeholder, then with the new key, and copies it', async ({
+    page,
+    context,
+  }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    const keys = await open(page, user);
+    expect(await config(page, 'mcp-config')).toEqual(expected(page, '${TRACERSAURUS_KEY}'));
+
+    await byId(page, 'create-key').click();
+    await input(page, 'new-key-name').fill('assistant');
+    await byId(page, 'save-key').click();
+    await expect(byId(page, 'dialog-mcp-config')).toBeVisible();
+    const secret = [...keys.secrets.values()][0];
+    expect(await config(page, 'dialog-mcp-config')).toEqual(expected(page, secret));
+    expect(await axe(page)).toEqual([]);
+
+    await byId(page, 'done-secret').click();
+    await closed(page, 'key-dialog');
+    await byId(page, 'copy-mcp').click();
+    const copied = await page.evaluate(() => navigator.clipboard.readText());
+    expect(JSON.parse(copied)).toEqual(expected(page, secret));
+    const stored = await page.evaluate(() =>
+      JSON.stringify({ ...localStorage, ...sessionStorage }),
+    );
+    expect(stored).not.toContain(secret);
+
+    await byId(page, 'keys-table').getByRole('button', { name: 'Revoke assistant' }).click();
+    await byId(page, 'confirm-revoke').click();
+    await expect(byId(page, 'mcp-config')).not.toContainText(secret);
   });
 });

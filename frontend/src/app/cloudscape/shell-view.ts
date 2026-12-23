@@ -21,6 +21,7 @@ import {
 } from './command-search-view';
 
 import { LOGOUT, type SearchItem } from '../shell/command-search';
+import { readNavOpen, storeNavOpen } from '../shell/nav-state';
 
 /** What the Angular shell tells the Cloudscape layout. */
 export interface ShellProps {
@@ -56,6 +57,7 @@ function follow(go: (href: string) => void) {
 
 function Shell(p: ShellProps): ReactNode {
   const [searching, setSearching] = useState(false);
+  const [navOpen, setNavOpen] = useState(readNavOpen);
   const openSearch = () => {
     setSearching(true);
     p.search?.onOpen();
@@ -158,6 +160,11 @@ function Shell(p: ShellProps): ReactNode {
     h(AppLayout, {
       headerSelector: '#top-nav',
       toolsHide: true,
+      navigationOpen: navOpen,
+      onNavigationChange: (e: { detail: { open: boolean } }) => {
+        setNavOpen(e.detail.open);
+        storeNavOpen(e.detail.open);
+      },
       // Timelines and tables use the whole window (REQ-DSH-047).
       maxContentWidth: Number.MAX_VALUE,
       ariaLabels: {

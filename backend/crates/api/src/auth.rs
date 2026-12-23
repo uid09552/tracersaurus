@@ -21,6 +21,7 @@ use axum::{
     routing::{MethodFilter, on},
 };
 use serde::Serialize;
+use tracersaurus_application::{acting::acting, projects::Actor};
 use tracersaurus_application::{
     api_keys::KeyAuthenticator,
     auth::{AuthContext, AuthError, AuthMethod, Authenticator},
@@ -313,8 +314,9 @@ async fn authenticate(
         tenant_id: context.tenant_id.to_string(),
         user: context.user_id.clone(),
     };
+    let actor = Actor::of(&context);
     request.extensions_mut().insert(context);
-    let mut response = next.run(request).await;
+    let mut response = acting(actor, next.run(request)).await;
     // For the request log: who, never the token or the key.
     response.extensions_mut().insert(identity);
     response

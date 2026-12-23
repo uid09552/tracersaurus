@@ -55,7 +55,7 @@ test.describe('release calendar (REQ-SCH-005)', () => {
     const schedule = await open(page, '/calendar?date=2027-01-16');
     await expect(byId(page, 'calendar-title')).toHaveText('January 2027');
     await expect(byId(page, 'calendar-cell')).toHaveCount(35);
-    expect(last(schedule).get('from')).toBe('2026-12-28');
+    await expect.poll(() => last(schedule)?.get('from')).toBe('2026-12-28');
     expect(last(schedule).get('to')).toBe('2027-01-31');
 
     const released = cell(page, '2027-01-10').locator('[data-testid="calendar-entry"]');
@@ -74,7 +74,7 @@ test.describe('release calendar (REQ-SCH-005)', () => {
   test('week view shows seven days and asks for exactly that week', async ({ page }) => {
     const schedule = await open(page, '/calendar?view=week&date=2027-01-16');
     await expect(byId(page, 'calendar-cell')).toHaveCount(7);
-    expect(last(schedule).get('from')).toBe('2027-01-11');
+    await expect.poll(() => last(schedule)?.get('from')).toBe('2027-01-11');
     expect(last(schedule).get('to')).toBe('2027-01-17');
     await expect(cell(page, '2027-01-15')).toContainText('payments 2.4.0');
     await expect(byId(page, 'calendar-title')).toHaveText('Jan 11 – Jan 17, 2027');

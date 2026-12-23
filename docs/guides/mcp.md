@@ -4,7 +4,7 @@ Tracersaurus serves the Model Context Protocol at `POST /mcp` on the same host a
 
 ## 1. Create an API key
 
-Assistants should not use a person's login. Create a key for the assistant in the web UI (Settings, "Create key"), or with REST `createApiKey` (`POST /api/v1/me/api-keys`). Creating a key needs a signed-in person (a login token, or dev mode); a request that itself uses an API key is refused with 403.
+Assistants should not use a person's login. The settings page shows the client configuration as JSON, with the new key filled in right after you create it. Create a key for the assistant in the web UI (Settings, "Create key"), or with REST `createApiKey` (`POST /api/v1/me/api-keys`). Creating a key needs a signed-in person (a login token, or dev mode); a request that itself uses an API key is refused with 403.
 
 * **Read only** (recommended for assistants): `{"name": "assistant-readonly", "role": "viewer", "expiresAt": "<a date in the future>"}`. The tool list then has no write tools, and a direct call of one is refused.
 * **Read and write**: `"role": "user"`. A key never has more rights than the person who created it; a `viewer` can create only `viewer` keys.

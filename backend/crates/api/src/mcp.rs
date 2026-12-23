@@ -107,6 +107,22 @@ fn tools() -> Vec<Tool> {
     vec![
         read("get_me", "The caller, tenant and role.", "/me", &[]),
         read(
+            "list_changes",
+            "Who changed what and when, with old and new values; newest first.",
+            "/changes",
+            &[
+                "q",
+                "entity",
+                "projectId",
+                "serviceId",
+                "serviceVersionId",
+                "from",
+                "to",
+                "limit",
+                "cursor",
+            ],
+        ),
+        read(
             "list_projects",
             "Search projects by name or label.",
             "/projects",

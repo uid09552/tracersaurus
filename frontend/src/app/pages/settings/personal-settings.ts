@@ -17,7 +17,15 @@ import { CreatedKey, KEYS_API, KeyInfo, provideKeysApi } from '../../api/keys-ap
 import { SessionService } from '../../auth/session.service';
 import { ErrorState } from '../../states/error-state';
 import { fieldErrors } from '../projects/projects.logic';
-import { KeyRole, checkKey, defaultExpiry, expiryTimestamp, rolesFor, stateOf } from './keys.logic';
+import {
+  KeyRole,
+  checkKey,
+  defaultExpiry,
+  expiryTimestamp,
+  mcpConfig,
+  rolesFor,
+  stateOf,
+} from './keys.logic';
 import { FormCard } from '../../shared/form-card';
 import { PageHeader } from '../../shared/page-header';
 
@@ -98,6 +106,30 @@ interface Modal {
       }
     </app-form-card>
 
+    <app-form-card heading="MCP client" headingId="mcp-heading" icon="doc">
+      <ix-button cardActions variant="secondary" data-testid="copy-mcp" (click)="copy(mcp(), 'mcp')"
+        >Copy JSON</ix-button
+      >
+      <p class="soft">
+        An assistant connects with this configuration, for example in <code>.mcp.json</code>.
+      </p>
+      @if (recent()) {
+        <p class="note" role="note" data-testid="mcp-key-note">
+          The JSON holds your new key. It is gone when you leave or reload this page. Do not commit
+          it to a repository.
+        </p>
+      } @else {
+        <p class="soft">
+          Create a key to get the JSON with the key filled in, or set
+          <code>TRACERSAURUS_KEY</code> in the assistant's environment.
+        </p>
+      }
+      <pre class="secret" data-testid="mcp-config" tabindex="0">{{ mcp() }}</pre>
+      @if (copied() === 'mcp') {
+        <p role="status" data-testid="copied-mcp">Copied to the clipboard.</p>
+      }
+    </app-form-card>
+
     <app-modal
       size="720"
       #createDialog
@@ -114,13 +146,24 @@ interface Modal {
           <p>
             <code class="secret" data-testid="secret">{{ c.secret }}</code>
           </p>
-          @if (copied()) {
+          <p>MCP client configuration with this key:</p>
+          <pre class="secret" data-testid="dialog-mcp-config" tabindex="0">{{ mcp() }}</pre>
+          @if (copied() === 'secret' || copied() === 'dialog') {
             <p role="status" data-testid="copied">Copied to the clipboard.</p>
           }
         </ix-modal-content>
         <ix-modal-footer>
-          <ix-button variant="secondary" data-testid="copy-secret" (click)="copy(c.secret)"
-            >Copy</ix-button
+          <ix-button
+            variant="secondary"
+            data-testid="copy-secret"
+            (click)="copy(c.secret, 'secret')"
+            >Copy key</ix-button
+          >
+          <ix-button
+            variant="secondary"
+            data-testid="copy-dialog-mcp"
+            (click)="copy(mcp(), 'dialog')"
+            >Copy JSON</ix-button
           >
           <ix-button data-testid="done-secret" (click)="createDialog.dismissModal()"
             >Done</ix-button
@@ -217,6 +260,9 @@ interface Modal {
       border: 1px solid var(--si-sys-color-border-3);
       overflow-wrap: anywhere;
     }
+    pre.secret {
+      white-space: pre-wrap;
+    }
     .visually-hidden {
       position: absolute;
       width: 1px;
@@ -260,7 +306,10 @@ export class PersonalSettings implements OnInit {
   protected readonly errors = signal<Record<string, string>>({});
   protected readonly saving = signal(false);
   protected readonly created = signal<CreatedKey | null>(null);
-  protected readonly copied = signal(false);
+  protected readonly copied = signal<'secret' | 'dialog' | 'mcp' | null>(null);
+  /** The key made last on this page. Kept in memory only (REQ-KEY-009). */
+  protected readonly recent = signal<CreatedKey | null>(null);
+  protected readonly mcp = computed(() => mcpConfig(location.origin, this.recent()?.secret));
   protected readonly revoking = signal<KeyInfo | null>(null);
 
   /** The caller's own role: a viewer's keys are viewer keys. */
@@ -334,7 +383,7 @@ export class PersonalSettings implements OnInit {
 
   protected openCreate(): void {
     this.created.set(null);
-    this.copied.set(false);
+    this.copied.set(null);
     this.name = '';
     this.role = this.own();
     this.expiry = defaultExpiry(new Date());
@@ -344,7 +393,7 @@ export class PersonalSettings implements OnInit {
 
   protected forgetSecret(): void {
     this.created.set(null);
-    this.copied.set(false);
+    this.copied.set(null);
     this.errors.set({});
   }
 
@@ -360,6 +409,7 @@ export class PersonalSettings implements OnInit {
         expiresAt: expiryTimestamp(this.expiry),
       });
       this.created.set(made);
+      this.recent.set(made);
       await this.reload();
     } catch (e) {
       const problem = e instanceof ApiError ? e : new ApiError(0, 'Request failed');
@@ -375,12 +425,12 @@ export class PersonalSettings implements OnInit {
     }
   }
 
-  protected async copy(secret: string): Promise<void> {
+  protected async copy(text: string, what: 'secret' | 'dialog' | 'mcp'): Promise<void> {
     try {
-      await navigator.clipboard.writeText(secret);
-      this.copied.set(true);
+      await navigator.clipboard.writeText(text);
+      this.copied.set(what);
     } catch {
-      this.copied.set(false);
+      this.copied.set(null);
     }
   }
 
@@ -395,6 +445,7 @@ export class PersonalSettings implements OnInit {
     if (!key) return;
     try {
       await this.api.revoke(key.id);
+      if (this.recent()?.apiKey.id === key.id) this.recent.set(null);
       await this.dialog('revokeDialog').dismissModal();
       this.revoking.set(null);
       await this.reload();

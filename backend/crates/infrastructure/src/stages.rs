@@ -112,7 +112,11 @@ async fn lock_and_load(
     project_id: &str,
 ) -> Result<Option<Vec<StageItem>>, diesel::result::Error> {
     let found: Option<String> = projects::table
-        .filter(sql::<Bool>("projects.id::text = ").bind::<Text, _>(project_id.to_owned()))
+        .filter(
+            sql::<Bool>("projects.id = as_uuid(")
+                .bind::<Text, _>(project_id.to_owned())
+                .sql(")"),
+        )
         .select(sql::<Text>("projects.id::text"))
         .for_update()
         .first(conn)
@@ -122,7 +126,11 @@ async fn lock_and_load(
         return Ok(None);
     }
     let rows: Vec<Row> = stages::table
-        .filter(sql::<Bool>("stages.project_id::text = ").bind::<Text, _>(project_id.to_owned()))
+        .filter(
+            sql::<Bool>("stages.project_id = as_uuid(")
+                .bind::<Text, _>(project_id.to_owned())
+                .sql(")"),
+        )
         .select(columns!())
         .load(conn)
         .await?;
@@ -174,8 +182,9 @@ impl StageRepository for PgStageRepository {
                         // A read: no lock needed.
                         let exists: Option<String> = projects::table
                             .filter(
-                                sql::<Bool>("projects.id::text = ")
-                                    .bind::<Text, _>(project.clone()),
+                                sql::<Bool>("projects.id = as_uuid(")
+                                    .bind::<Text, _>(project.clone())
+                                    .sql(")"),
                             )
                             .select(sql::<Text>("projects.id::text"))
                             .first(conn)
@@ -186,7 +195,9 @@ impl StageRepository for PgStageRepository {
                         }
                         let rows: Vec<Row> = stages::table
                             .filter(
-                                sql::<Bool>("stages.project_id::text = ").bind::<Text, _>(project),
+                                sql::<Bool>("stages.project_id = as_uuid(")
+                                    .bind::<Text, _>(project)
+                                    .sql(")"),
                             )
                             .select(columns!())
                             .load(conn)
@@ -272,13 +283,15 @@ impl StageRepository for PgStageRepository {
                             diesel::update(
                                 stages::table
                                     .filter(
-                                        sql::<Bool>("stages.project_id::text = ")
-                                            .bind::<Text, _>(project),
+                                        sql::<Bool>("stages.project_id = as_uuid(")
+                                            .bind::<Text, _>(project)
+                                            .sql(")"),
                                     )
                                     .filter(stages::release_of_record.eq(true))
                                     .filter(
-                                        sql::<Bool>("stages.id::text <> ")
-                                            .bind::<Text, _>(stage.clone()),
+                                        sql::<Bool>("stages.id <> as_uuid(")
+                                            .bind::<Text, _>(stage.clone())
+                                            .sql(")"),
                                     ),
                             )
                             .set(stages::release_of_record.eq(false))
@@ -286,8 +299,11 @@ impl StageRepository for PgStageRepository {
                             .await?;
                         }
                         let row: Row = diesel::update(
-                            stages::table
-                                .filter(sql::<Bool>("stages.id::text = ").bind::<Text, _>(stage)),
+                            stages::table.filter(
+                                sql::<Bool>("stages.id = as_uuid(")
+                                    .bind::<Text, _>(stage)
+                                    .sql(")"),
+                            ),
                         )
                         .set((
                             stages::name.eq(next.name),
@@ -326,9 +342,13 @@ impl StageRepository for PgStageRepository {
                             return Ok(Outcome::Refused(refusal));
                         }
                         for (position, id) in ids.iter().enumerate() {
-                            diesel::update(stages::table.filter(
-                                sql::<Bool>("stages.id::text = ").bind::<Text, _>(id.clone()),
-                            ))
+                            diesel::update(
+                                stages::table.filter(
+                                    sql::<Bool>("stages.id = as_uuid(")
+                                        .bind::<Text, _>(id.clone())
+                                        .sql(")"),
+                                ),
+                            )
                             .set((
                                 stages::position.eq(i32::try_from(position).unwrap_or(i32::MAX)),
                                 stages::updated_at.eq(ts_opt!(at)),
@@ -338,7 +358,9 @@ impl StageRepository for PgStageRepository {
                         }
                         let rows: Vec<Row> = stages::table
                             .filter(
-                                sql::<Bool>("stages.project_id::text = ").bind::<Text, _>(project),
+                                sql::<Bool>("stages.project_id = as_uuid(")
+                                    .bind::<Text, _>(project)
+                                    .sql(")"),
                             )
                             .select(columns!())
                             .load(conn)

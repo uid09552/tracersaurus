@@ -16,3 +16,4 @@
 | REQ-KEY-006 | Keys cannot manage keys: `createApiKey`, `listApiKeys` and `revokeApiKey` called with an API key get 403. |
 | REQ-KEY-007 | A key's secret never appears in logs, problem bodies or later responses; only the prefix `trsk_<id>` does. |
 | REQ-KEY-008 | The UI settings page shows the profile and role read-only, lists my keys, creates a key (shown once with a copy button) and revokes a key after confirmation. |
+| REQ-KEY-009 | The settings page shows the MCP client configuration as JSON next to the keys, with a copy button. After a key is created, the dialog and the page show the JSON with that key, until the page is left or reloaded or the key is revoked. The key is never stored in the browser. |

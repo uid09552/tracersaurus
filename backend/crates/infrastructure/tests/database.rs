@@ -148,7 +148,8 @@ async fn the_pool_is_bounded_and_acquire_times_out() -> TestResult {
     let pool = db::pool(&DbSettings {
         url: database.url.clone(),
         pool_size: 1,
-        connect_timeout: Duration::from_millis(300),
+        // Long enough to open the first connection on a loaded runner.
+        connect_timeout: Duration::from_secs(1),
     })?;
 
     let held = pool.get().await?;

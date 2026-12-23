@@ -75,7 +75,11 @@ async fn state(
     id: &str,
 ) -> Result<Option<RulesState>, diesel::result::Error> {
     let service: Option<(String, i64)> = services::table
-        .filter(sql::<Bool>("services.id::text = ").bind::<Text, _>(id.to_owned()))
+        .filter(
+            sql::<Bool>("services.id = as_uuid(")
+                .bind::<Text, _>(id.to_owned())
+                .sql(")"),
+        )
         .select((
             sql::<Text>("services.project_id::text"),
             services::stage_rules_rev,
@@ -87,14 +91,22 @@ async fn state(
         return Ok(None);
     };
     let active: Vec<String> = stages::table
-        .filter(sql::<Bool>("stages.project_id::text = ").bind::<Text, _>(project))
+        .filter(
+            sql::<Bool>("stages.project_id = as_uuid(")
+                .bind::<Text, _>(project)
+                .sql(")"),
+        )
         .filter(stages::archived.eq(false))
         .order(sql::<Text>("stages.position, stages.id"))
         .select(sql::<Text>("stages.id::text"))
         .load(conn)
         .await?;
     let stored: Vec<(String, String)> = stage_rules::table
-        .filter(sql::<Bool>("stage_rules.service_id::text = ").bind::<Text, _>(id.to_owned()))
+        .filter(
+            sql::<Bool>("stage_rules.service_id = as_uuid(")
+                .bind::<Text, _>(id.to_owned())
+                .sql(")"),
+        )
         .select((
             sql::<Text>("stage_rules.stage_id::text"),
             stage_rules::requirement,
@@ -150,7 +162,11 @@ impl StageRuleRepository for PgStageRuleRepository {
                     // Compare and bump in one statement; it also locks the row.
                     let bumped: Option<String> = diesel::update(
                         services::table
-                            .filter(sql::<Bool>("services.id::text = ").bind::<Text, _>(&id))
+                            .filter(
+                                sql::<Bool>("services.id = as_uuid(")
+                                    .bind::<Text, _>(&id)
+                                    .sql(")"),
+                            )
                             .filter(services::stage_rules_rev.eq(expected_rev)),
                     )
                     .set(services::stage_rules_rev.eq(services::stage_rules_rev + 1))
@@ -166,9 +182,13 @@ impl StageRuleRepository for PgStageRuleRepository {
                             Outcome::Missing
                         });
                     };
-                    diesel::delete(stage_rules::table.filter(
-                        sql::<Bool>("stage_rules.service_id::text = ").bind::<Text, _>(&id),
-                    ))
+                    diesel::delete(
+                        stage_rules::table.filter(
+                            sql::<Bool>("stage_rules.service_id = as_uuid(")
+                                .bind::<Text, _>(&id)
+                                .sql(")"),
+                        ),
+                    )
                     .execute(conn)
                     .await?;
                     for item in &items {

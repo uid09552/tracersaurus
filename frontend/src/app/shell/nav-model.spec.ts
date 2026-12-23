@@ -2,13 +2,19 @@ import { describe, expect, it } from 'vitest';
 import { breadcrumbsFor, sideNavItems } from './nav-model';
 
 describe('side navigation items', () => {
-  it('lists the dashboard, two sections and search', () => {
+  it('lists the dashboard, two sections, search and the audit log', () => {
     const items = sideNavItems();
     expect(
       items.map((i) =>
         i.type === 'link' ? i.text : i.type === 'section' ? `${i.text} (section)` : '',
       ),
-    ).toEqual(['Dashboard', 'Workspace (section)', 'Release Management (section)', 'Search']);
+    ).toEqual([
+      'Dashboard',
+      'Workspace (section)',
+      'Release Management (section)',
+      'Search',
+      'Audit log',
+    ]);
   });
 
   it('puts Projects and Services under Workspace', () => {

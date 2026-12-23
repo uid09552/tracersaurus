@@ -65,4 +65,5 @@ export const NAV: readonly NavEntry[] = [
     ],
   },
   { kind: 'link', label: 'Search', path: '/search', icon: 'search', testId: 'nav-search' },
+  { kind: 'link', label: 'Audit log', path: '/audit', icon: 'history', testId: 'nav-audit' },
 ];

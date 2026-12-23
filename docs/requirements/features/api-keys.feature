@@ -95,6 +95,16 @@ Feature: API keys per person
     Then the logs contain the key's prefix
     And neither the logs nor any response contain the key's secret
 
+  @REQ-KEY-009 @ui
+  Scenario: The MCP configuration holds a new key
+    Given I am "alice" logged in
+    When I open the settings page
+    Then I see the MCP client configuration with a placeholder for the key
+    When I create a key "assistant"
+    Then the configuration in the dialog and on the page holds that key
+    When I reload the page
+    Then the configuration holds the placeholder again
+
   @REQ-KEY-008 @ui
   Scenario: Creating and revoking a key in the settings page
     Given I am "alice" logged in

@@ -78,6 +78,15 @@ Feature: App navigation
     Then the menu entries and commands are offered
     And I can try again to read the data
 
+  @REQ-NAV-003 @ui
+  Scenario: The side navigation stays as I left it
+    Given I open the application for the first time
+    Then the side navigation is closed
+    When I open it and reload
+    Then it is open
+    When I close it and reload
+    Then it is closed
+
   @REQ-NAV-002 @ui
   Scenario: The shortcut leaves an open dialog alone
     Given a dialog is open

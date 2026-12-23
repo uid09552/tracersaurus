@@ -53,3 +53,12 @@ export function stateOf(key: { expiresAt?: string; revokedAt?: string }, now: Da
   if (key.expiresAt && new Date(key.expiresAt).getTime() <= now.getTime()) return 'expired';
   return 'active';
 }
+
+/** Stands for the key where the page does not have it: only its hash is stored. */
+export const KEY_PLACEHOLDER = '${TRACERSAURUS_KEY}';
+
+/** The MCP client configuration for this server (REQ-KEY-009). */
+export function mcpConfig(origin: string, key: string = KEY_PLACEHOLDER): string {
+  const server = { type: 'http', url: `${origin}/mcp`, headers: { 'X-API-Key': key } };
+  return JSON.stringify({ mcpServers: { tracersaurus: server } }, null, 2);
+}
