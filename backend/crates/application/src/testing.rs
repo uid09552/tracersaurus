@@ -298,6 +298,29 @@ impl ProjectRepository for InMemoryProjects {
                 return Err(ProjectError::PreconditionFailed);
             }
             rows.remove(position);
+            // What the database function removes with the project (ADR 0022).
+            let services: Vec<String> = lock(&self.services)
+                .iter()
+                .filter(|(_, s)| s.project_id == id)
+                .map(|(_, s)| s.id.clone())
+                .collect();
+            let versions: Vec<String> = lock(&self.versions)
+                .iter()
+                .filter(|(_, v)| services.contains(&v.service_id))
+                .map(|(_, v)| v.id.clone())
+                .collect();
+            let trains: Vec<String> = lock(&self.trains)
+                .iter()
+                .filter(|(_, t)| t.project_id == id)
+                .map(|(_, t)| t.id.clone())
+                .collect();
+            lock(&self.stages).remove(id);
+            lock(&self.events).retain(|(_, e)| !versions.contains(&e.service_version_id));
+            lock(&self.versions).retain(|(_, v)| !versions.contains(&v.id));
+            lock(&self.services).retain(|(_, s)| !services.contains(&s.id));
+            lock(&self.members).retain(|(_, train, _, _)| !trains.contains(train));
+            lock(&self.milestones).retain(|(_, m)| !trains.contains(&m.train_id));
+            lock(&self.trains).retain(|(_, t)| !trains.contains(&t.id));
             Ok(())
         })
     }
