@@ -25,7 +25,7 @@ CREATE TABLE stage_status (
   tenant_id          uuid    NOT NULL REFERENCES tenants (id),
   service_id         uuid    NOT NULL,
   service_version_id uuid    NOT NULL,
-  stage_id           uuid    NOT NULL REFERENCES stages (id) ON DELETE CASCADE,
+  stage_id           uuid    NOT NULL,
   state              text    NOT NULL CHECK (state IN ('planned', 'released', 'skipped')),
   planned_date       date,
   actual_at          timestamptz,
@@ -34,7 +34,8 @@ CREATE TABLE stage_status (
   archived           boolean NOT NULL,
   PRIMARY KEY (service_version_id, stage_id),
   FOREIGN KEY (tenant_id, service_version_id)
-    REFERENCES service_versions (tenant_id, id) ON DELETE CASCADE
+    REFERENCES service_versions (tenant_id, id) ON DELETE CASCADE,
+  FOREIGN KEY (tenant_id, stage_id) REFERENCES stages (tenant_id, id) ON DELETE CASCADE
 );
 SELECT enable_tenant_rls('stage_status');
 REVOKE INSERT, UPDATE, DELETE ON stage_status FROM tracersaurus_app;
@@ -49,11 +50,14 @@ CREATE INDEX stage_status_stage_idx ON stage_status (stage_id);
 
 -- The same rules as `derive_status` in the domain: among the events nothing
 -- supersedes, a release wins, then a skip, then the newest planned date.
+-- PL/pgSQL, so that the statements are planned once per session and not on
+-- every event of an import.
 CREATE FUNCTION refresh_stage_status(of_version uuid, of_stage uuid) RETURNS void
-  LANGUAGE sql
+  LANGUAGE plpgsql
   SECURITY DEFINER
   SET search_path = public, pg_temp
   AS $$
+BEGIN
   DELETE FROM stage_status WHERE service_version_id = of_version AND stage_id = of_stage;
   INSERT INTO stage_status (tenant_id, service_id, service_version_id, stage_id, state,
                             planned_date, actual_at, sort_parseable, sort_key, archived)
@@ -68,6 +72,7 @@ CREATE FUNCTION refresh_stage_status(of_version uuid, of_stage uuid) RETURNS voi
             CASE WHEN e.kind = 'released' THEN e.id END,
             e.recorded_at DESC, e.id DESC
    LIMIT 1;
+END
   $$;
 REVOKE EXECUTE ON FUNCTION refresh_stage_status(uuid, uuid) FROM PUBLIC;
 
