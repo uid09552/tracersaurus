@@ -103,6 +103,14 @@ Feature: App navigation
     When I close the tour and reload
     Then it stays closed
 
+  @REQ-NAV-006 @ui
+  Scenario: Holding the name opens a game
+    Given I am signed in
+    When I hold the product name in the top navigation
+    Then the game Release Snake opens
+    When I close it and click the name
+    Then I am on the dashboard
+
   @REQ-NAV-002 @ui
   Scenario: The shortcut leaves an open dialog alone
     Given a dialog is open

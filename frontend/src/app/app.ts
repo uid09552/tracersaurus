@@ -17,6 +17,8 @@ import { SessionService } from './auth/session.service';
 import type { ShellHandle } from './cloudscape/shell-view';
 import { ErrorState } from './states/error-state';
 import { CommandSearch, TOUR, searchItems } from './shell/command-search';
+import { onLongPress } from './shell/long-press';
+import { Snake } from './shell/snake';
 import { Tour } from './shell/tour';
 import { TourState } from './shell/tour-state';
 import { ProjectSelection } from './shell/project-selection';
@@ -45,7 +47,7 @@ function isSignedOutPage(path: string): boolean {
  */
 @Component({
   selector: 'app-root',
-  imports: [RouterOutlet, ErrorState, Tour],
+  imports: [RouterOutlet, ErrorState, Snake, Tour],
   templateUrl: './app.html',
   styleUrl: './app.scss',
 })
@@ -55,6 +57,11 @@ export class App implements OnInit, OnDestroy {
   private readonly selection = inject(ProjectSelection);
   private readonly search = inject(CommandSearch);
   protected readonly tour = inject(TourState);
+  /** The easter egg behind a long press on the name (REQ-NAV-006). */
+  protected readonly game = signal(false);
+  private readonly stopLongPress = onLongPress('[class*="awsui_identity"]', () =>
+    this.game.set(true),
+  );
   private readonly searchItems = computed(() => {
     this.url(); // The selected project is in the URL.
     return searchItems(this.search.data(), this.search.versions(), {
@@ -132,6 +139,7 @@ export class App implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.stopLongPress();
     this.handle()?.destroy();
   }
 
