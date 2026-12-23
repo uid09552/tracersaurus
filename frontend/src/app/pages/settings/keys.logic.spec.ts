@@ -1,3 +1,4 @@
+import { mcpConfig } from './keys.logic';
 import {
   addDays,
   checkKey,
@@ -48,5 +49,18 @@ describe('API key form logic', () => {
     expect(
       stateOf({ expiresAt: '2027-04-15T23:59:59Z', revokedAt: '2027-01-01T00:00:00Z' }, NOW),
     ).toBe('revoked');
+  });
+});
+
+describe('MCP configuration (REQ-KEY-009)', () => {
+  const headers = (json: string) => JSON.parse(json).mcpServers.tracersaurus.headers;
+
+  it('holds the key if there is one, else the placeholder', () => {
+    expect(headers(mcpConfig('https://t.example'))).toEqual({
+      'X-API-Key': '${TRACERSAURUS_KEY}',
+    });
+    expect(headers(mcpConfig('https://t.example', 'trsk_a_b'))).toEqual({
+      'X-API-Key': 'trsk_a_b',
+    });
   });
 });
