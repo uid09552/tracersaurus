@@ -110,6 +110,7 @@ impl StagingBoardRepository for PgStagingBoardRepository {
                     if !found.found {
                         return Ok(None);
                     }
+                    let of_project = project.clone();
                     let services: Vec<ServiceRow> = sql_query(
                         "SELECT s.id::text AS id, s.name AS name FROM services s \
                          WHERE s.project_id = $1::uuid AND NOT s.archived \
@@ -143,11 +144,28 @@ impl StagingBoardRepository for PgStagingBoardRepository {
                                 (extract(epoch from e.recorded_at) * 1000000)::bigint AS recorded_at, \
                                 EXISTS (SELECT 1 FROM stage_events n WHERE n.supersedes = e.id) AS superseded \
                          FROM service_versions v JOIN stage_events e ON e.service_version_id = v.id \
-                         WHERE v.service_id = ANY($1::text[]::uuid[]) AND ($2 OR NOT v.archived) \
+                         WHERE v.id IN ( \
+                           SELECT best.service_version_id \
+                           FROM unnest($1::text[]::uuid[]) AS s(id) \
+                           CROSS JOIN (SELECT id FROM stages WHERE project_id = $3::uuid) AS st \
+                           CROSS JOIN LATERAL ( \
+                             (SELECT c.service_version_id FROM stage_status c \
+                              WHERE c.service_id = s.id AND c.stage_id = st.id \
+                                AND c.state = 'released' AND ($2 OR NOT c.archived) \
+                              ORDER BY c.actual_at DESC, c.sort_parseable DESC, c.sort_key DESC, \
+                                       c.service_version_id LIMIT 1) \
+                             UNION ALL \
+                             (SELECT c.service_version_id FROM stage_status c \
+                              WHERE c.service_id = s.id AND c.stage_id = st.id \
+                                AND c.state = 'planned' AND ($2 OR NOT c.archived) \
+                              ORDER BY c.planned_date, c.sort_parseable, c.sort_key, \
+                                       c.service_version_id LIMIT 1) \
+                           ) AS best) \
                          ORDER BY v.id, e.recorded_at, e.id",
                     )
                     .bind::<Array<Text>, _>(page)
                     .bind::<Bool, _>(include_archived)
+                    .bind::<Text, _>(of_project)
                     .load(conn)
                     .await?;
                     Ok(Some((services, rules, events)))

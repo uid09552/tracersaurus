@@ -98,7 +98,7 @@ macro_rules! columns {
             // The newest version that is not archived: parseable first, then the highest key.
             sql::<Nullable<Text>>(
                 "(SELECT sv.version FROM service_versions sv WHERE sv.service_id = services.id \
-                 AND NOT sv.archived ORDER BY NOT sv.sort_parseable ASC, sv.sort_key DESC LIMIT 1)",
+                 AND NOT sv.archived ORDER BY sv.sort_parseable DESC, sv.sort_key DESC LIMIT 1)",
             ),
         )
     };
@@ -172,7 +172,11 @@ async fn project_visible(
     id: &str,
 ) -> Result<bool, diesel::result::Error> {
     Ok(projects::table
-        .filter(sql::<Bool>("projects.id::text = ").bind::<Text, _>(id.to_owned()))
+        .filter(
+            sql::<Bool>("projects.id = as_uuid(")
+                .bind::<Text, _>(id.to_owned())
+                .sql(")"),
+        )
         .select(sql::<Text>("projects.id::text"))
         .first::<String>(conn)
         .await
@@ -241,7 +245,11 @@ impl ServiceRepository for PgServiceRepository {
             let row: Option<Row> = db::with_tenant(&self.pool, tenant, move |conn| {
                 async move {
                     services::table
-                        .filter(sql::<Bool>("services.id::text = ").bind::<Text, _>(id))
+                        .filter(
+                            sql::<Bool>("services.id = as_uuid(")
+                                .bind::<Text, _>(id)
+                                .sql(")"),
+                        )
                         .select(columns!())
                         .first(conn)
                         .await
@@ -271,7 +279,9 @@ impl ServiceRepository for PgServiceRepository {
                     let mut select = services::table
                         .select(columns!())
                         .filter(
-                            sql::<Bool>("services.project_id::text = ").bind::<Text, _>(project_id),
+                            sql::<Bool>("services.project_id = as_uuid(")
+                                .bind::<Text, _>(project_id)
+                                .sql(")"),
                         )
                         .filter(services::archived.eq(false))
                         .into_boxed();
@@ -375,7 +385,11 @@ impl ServiceRepository for PgServiceRepository {
                     // holding the same ETag cannot both succeed.
                     let row: Option<Row> = diesel::update(
                         services::table
-                            .filter(sql::<Bool>("services.id::text = ").bind::<Text, _>(&id))
+                            .filter(
+                                sql::<Bool>("services.id = as_uuid(")
+                                    .bind::<Text, _>(&id)
+                                    .sql(")"),
+                            )
                             .filter(
                                 sql::<Bool>(
                                     "coalesce(services.updated_at, services.created_at) = ",
@@ -400,7 +414,11 @@ impl ServiceRepository for PgServiceRepository {
                     }
                     // No row changed: the service is missing, or its ETag moved.
                     let exists: Option<String> = services::table
-                        .filter(sql::<Bool>("services.id::text = ").bind::<Text, _>(&id))
+                        .filter(
+                            sql::<Bool>("services.id = as_uuid(")
+                                .bind::<Text, _>(&id)
+                                .sql(")"),
+                        )
                         .select(sql::<Text>("services.id::text"))
                         .first(conn)
                         .await

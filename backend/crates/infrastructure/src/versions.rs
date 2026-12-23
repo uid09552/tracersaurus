@@ -5,7 +5,7 @@
 //!
 //! The sort key is computed by the domain and stored with the row. Ascending
 //! and descending order both put unparseable versions last, so the order is
-//! `(NOT sort_parseable)` ascending, then the key in the wanted direction.
+//! `sort_parseable` descending, then the key in the wanted direction.
 
 use std::{collections::BTreeMap, future::Future, pin::Pin};
 
@@ -176,7 +176,11 @@ async fn project_of(
     service_id: &str,
 ) -> Result<Option<String>, diesel::result::Error> {
     services::table
-        .filter(sql::<Bool>("services.id::text = ").bind::<Text, _>(service_id.to_owned()))
+        .filter(
+            sql::<Bool>("services.id = as_uuid(")
+                .bind::<Text, _>(service_id.to_owned())
+                .sql(")"),
+        )
         .select(sql::<Text>("services.project_id::text"))
         .first::<String>(conn)
         .await
@@ -205,8 +209,9 @@ impl VersionRepository for PgVersionRepository {
                     }
                     let row: Option<Row> = service_versions::table
                         .filter(
-                            sql::<Bool>("service_versions.service_id::text = ")
-                                .bind::<Text, _>(service_id),
+                            sql::<Bool>("service_versions.service_id = as_uuid(")
+                                .bind::<Text, _>(service_id)
+                                .sql(")"),
                         )
                         .filter(service_versions::version.eq(version))
                         .select(columns!())
@@ -281,7 +286,11 @@ impl VersionRepository for PgVersionRepository {
             let row: Option<Row> = db::with_tenant(&self.pool, tenant, move |conn| {
                 async move {
                     service_versions::table
-                        .filter(sql::<Bool>("service_versions.id::text = ").bind::<Text, _>(id))
+                        .filter(
+                            sql::<Bool>("service_versions.id = as_uuid(")
+                                .bind::<Text, _>(id)
+                                .sql(")"),
+                        )
                         .select(columns!())
                         .first(conn)
                         .await
@@ -308,59 +317,76 @@ impl VersionRepository for PgVersionRepository {
                     if project_of(conn, &service_id).await?.is_none() {
                         return Ok(None);
                     }
-                    let mut select = service_versions::table
-                        .select(columns!())
-                        .filter(
-                            sql::<Bool>("service_versions.service_id::text = ")
-                                .bind::<Text, _>(service_id),
-                        )
-                        .into_boxed();
-                    if !query.include_archived {
-                        select = select.filter(service_versions::archived.eq(false));
-                    }
-                    for TagFilter { key, value } in query.filters() {
-                        select = match value {
-                            None => select.filter(
-                                sql::<Bool>("jsonb_exists(service_versions.tags, ")
-                                    .bind::<Text, _>(key)
-                                    .sql(")"),
-                            ),
-                            Some(value) => select.filter(
-                                sql::<Bool>("service_versions.tags @> CAST(")
-                                    .bind::<Text, _>(json(&BTreeMap::from([(key, value)])))
-                                    .sql(" AS jsonb)"),
-                            ),
-                        };
-                    }
+                    let base = || {
+                        let mut select = service_versions::table
+                            .select(columns!())
+                            .filter(
+                                sql::<Bool>("service_versions.service_id = as_uuid(").bind::<Text, _>(service_id.clone()).sql(")"),
+                            )
+                            .into_boxed();
+                        if !query.include_archived {
+                            select = select.filter(service_versions::archived.eq(false));
+                        }
+                        for TagFilter { key, value } in query.filters() {
+                            select = match value {
+                                None => select.filter(
+                                    sql::<Bool>("jsonb_exists(service_versions.tags, ")
+                                        .bind::<Text, _>(key)
+                                        .sql(")"),
+                                ),
+                                Some(value) => select.filter(
+                                    sql::<Bool>("service_versions.tags @> CAST(")
+                                        .bind::<Text, _>(json(&BTreeMap::from([(key, value)])))
+                                        .sql(" AS jsonb)"),
+                                ),
+                            };
+                        }
+                        select
+                    };
                     let (cmp, direction) = if query.descending {
                         ("<", "DESC")
                     } else {
                         (">", "ASC")
                     };
-                    match (query.sort, &query.after) {
+                    let wanted = i64::from(query.limit) + 1;
+                    let rows = match (query.sort, &query.after) {
+                        // Parseable versions come first in both directions. The
+                        // two classes are read apart, so that each read starts
+                        // at the cursor in the index instead of skipping rows.
                         (VersionSort::Version, after) => {
-                            if let Some((key, id)) = after {
-                                // Unparseable versions come last in both directions.
-                                let class = if key.starts_with('B') { "true" } else { "false" };
-                                select = select.filter(
+                            let order = format!(
+                                "service_versions.sort_parseable DESC, \
+                                 service_versions.sort_key {direction}, service_versions.id {direction}"
+                            );
+                            let Some((key, id)) = after else {
+                                let first = base().order(sql::<Text>(&order));
+                                return Ok(Some(first.limit(wanted).load(conn).await?));
+                            };
+                            let parseable = !key.starts_with('B');
+                            let next = base()
+                                .filter(service_versions::sort_parseable.eq(parseable))
+                                .filter(
                                     sql::<Bool>(&format!(
-                                        "((NOT service_versions.sort_parseable) > {class} OR \
-                                         ((NOT service_versions.sort_parseable) = {class} AND \
-                                         (service_versions.sort_key, service_versions.id) {cmp} \
-                                         (CAST("
+                                        "(service_versions.sort_key, service_versions.id) {cmp} (CAST("
                                     ))
                                     .bind::<Text, _>(key.clone())
                                     .sql(" AS text) COLLATE \"C\", CAST(")
                                     .bind::<Text, _>(id.clone())
-                                    .sql(" AS uuid))))"),
-                                );
+                                    .sql(" AS uuid))"),
+                                )
+                                .order(sql::<Text>(&order));
+                            let mut rows: Vec<Row> = next.limit(wanted).load(conn).await?;
+                            let missing = wanted - i64::try_from(rows.len()).unwrap_or(wanted);
+                            if parseable && missing > 0 {
+                                let rest = base()
+                                    .filter(service_versions::sort_parseable.eq(false))
+                                    .order(sql::<Text>(&order));
+                                rows.extend(rest.limit(missing).load::<Row>(conn).await?);
                             }
-                            select = select.order(sql::<Text>(&format!(
-                                "(NOT service_versions.sort_parseable) ASC, \
-                                 service_versions.sort_key {direction}, service_versions.id {direction}"
-                            )));
+                            rows
                         }
                         (VersionSort::CreatedAt, after) => {
+                            let mut select = base();
                             if let Some((key, id)) = after {
                                 select = select.filter(
                                     sql::<Bool>(&format!(
@@ -373,12 +399,15 @@ impl VersionRepository for PgVersionRepository {
                                     .sql(" AS uuid))"),
                                 );
                             }
-                            select = select.order(sql::<Text>(&format!(
-                                "service_versions.created_at {direction}, service_versions.id {direction}"
-                            )));
+                            select
+                                .order(sql::<Text>(&format!(
+                                    "service_versions.created_at {direction}, service_versions.id {direction}"
+                                )))
+                                .limit(wanted)
+                                .load(conn)
+                                .await?
                         }
-                    }
-                    let rows = select.limit(i64::from(query.limit) + 1).load(conn).await?;
+                    };
                     Ok(Some(rows))
                 }
                 .boxed()
@@ -415,7 +444,7 @@ impl VersionRepository for PgVersionRepository {
                     let row: Option<Row> = diesel::update(
                         service_versions::table
                             .filter(
-                                sql::<Bool>("service_versions.id::text = ").bind::<Text, _>(&id),
+                                sql::<Bool>("service_versions.id = as_uuid(").bind::<Text, _>(&id).sql(")"),
                             )
                             .filter(
                                 sql::<Bool>(
@@ -440,7 +469,7 @@ impl VersionRepository for PgVersionRepository {
                         if archive_change {
                             // Who and when archived or restored, in the same transaction.
                             diesel::update(archive_audit::table.filter(
-                                sql::<Bool>("service_versions.id::text = ").bind::<Text, _>(&id),
+                                sql::<Bool>("service_versions.id = as_uuid(").bind::<Text, _>(&id).sql(")"),
                             ))
                             .set((
                                 archive_audit::archive_changed_at.eq(ts_opt!(change.at)),
@@ -457,7 +486,7 @@ impl VersionRepository for PgVersionRepository {
                     }
                     // No row changed: the version is missing, or its ETag moved.
                     let exists: Option<String> = service_versions::table
-                        .filter(sql::<Bool>("service_versions.id::text = ").bind::<Text, _>(&id))
+                        .filter(sql::<Bool>("service_versions.id = as_uuid(").bind::<Text, _>(&id).sql(")"))
                         .select(sql::<Text>("service_versions.id::text"))
                         .first(conn)
                         .await

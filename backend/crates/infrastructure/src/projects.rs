@@ -349,7 +349,11 @@ impl ProjectRepository for PgProjectRepository {
             let row: Option<Row> = db::with_tenant(&self.pool, tenant, move |conn| {
                 async move {
                     projects::table
-                        .filter(sql::<Bool>("projects.id::text = ").bind::<Text, _>(id))
+                        .filter(
+                            sql::<Bool>("projects.id = as_uuid(")
+                                .bind::<Text, _>(id)
+                                .sql(")"),
+                        )
                         .select(columns!())
                         .first(conn)
                         .await
@@ -387,7 +391,11 @@ impl ProjectRepository for PgProjectRepository {
                     // holding the same ETag cannot both succeed.
                     let row: Option<Row> = diesel::update(
                         projects::table
-                            .filter(sql::<Bool>("projects.id::text = ").bind::<Text, _>(&id))
+                            .filter(
+                                sql::<Bool>("projects.id = as_uuid(")
+                                    .bind::<Text, _>(&id)
+                                    .sql(")"),
+                            )
                             .filter(
                                 sql::<Bool>(
                                     "coalesce(projects.updated_at, projects.created_at) = ",
@@ -406,7 +414,11 @@ impl ProjectRepository for PgProjectRepository {
                     }
                     // No row changed: the project is missing, or its ETag moved.
                     let exists: Option<String> = projects::table
-                        .filter(sql::<Bool>("projects.id::text = ").bind::<Text, _>(&id))
+                        .filter(
+                            sql::<Bool>("projects.id = as_uuid(")
+                                .bind::<Text, _>(&id)
+                                .sql(")"),
+                        )
                         .select(sql::<Text>("projects.id::text"))
                         .first(conn)
                         .await

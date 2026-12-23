@@ -114,7 +114,7 @@ fn select_item() -> String {
      d.source, d.sbom_id::text AS sbom_id, \
      (extract(epoch FROM d.created_at) * 1000000)::bigint AS created_micros, d.created_by_kind, d.created_by_id, d.created_by_name, \
      (EXISTS (SELECT 1 FROM dependencies c WHERE c.service_version_id = d.target_service_version_id) \
-      OR EXISTS (SELECT 1 FROM dependencies c WHERE c.service_version_id::text = r.sv AND r.n = 1) \
+      OR EXISTS (SELECT 1 FROM dependencies c WHERE c.service_version_id = r.sv::uuid AND r.n = 1) \
       OR EXISTS (SELECT 1 FROM package_edges e WHERE e.service_version_id = d.service_version_id \
                  AND e.parent_package_id = d.target_package_id)) AS has_children, \
      p.id::text AS p_id, p.key AS p_key, p.purl AS p_purl, p.purl_missing AS p_missing, p.name AS p_name, p.version AS p_version, \
@@ -398,7 +398,7 @@ async fn list(
                s.uploaded_by_kind AS created_by_kind, s.uploaded_by_id AS created_by_id, s.uploaded_by_name AS created_by_name, \
                (EXISTS (SELECT 1 FROM package_edges g WHERE g.service_version_id = e.service_version_id \
                        AND g.parent_package_id = e.child_package_id) \
-                OR EXISTS (SELECT 1 FROM dependencies c WHERE c.service_version_id::text = r.sv AND r.n = 1)) AS has_children, \
+                OR EXISTS (SELECT 1 FROM dependencies c WHERE c.service_version_id = r.sv::uuid AND r.n = 1)) AS has_children, \
                p.id::text AS p_id, p.key AS p_key, p.purl AS p_purl, p.purl_missing AS p_missing, p.name AS p_name, p.version AS p_version, \
                NULL::text AS t_id, NULL::text AS t_service_id, NULL::text AS t_service_name, \
                NULL::text AS t_project_id, NULL::text AS t_version, NULL::boolean AS t_archived, \

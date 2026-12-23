@@ -73,7 +73,7 @@ const LIST: &str = "
        AND ($3 IS NULL OR project_id = $3::uuid)
        AND ($4 IS NULL OR service_id = $4::uuid)
        AND ($5 IS NULL OR service_version_id = $5::uuid)
-       AND ($6 IS NULL OR subject ILIKE $6 OR actor_name ILIKE $6 OR changes::text ILIKE $6)
+       AND ($6 IS NULL OR search LIKE lower($6))
        AND ($7 IS NULL OR at >= TIMESTAMPTZ 'epoch' + $7 * INTERVAL '1 microsecond')
        AND ($8 IS NULL OR at < TIMESTAMPTZ 'epoch' + $8 * INTERVAL '1 microsecond')
      ORDER BY id DESC

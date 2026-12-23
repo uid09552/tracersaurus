@@ -72,7 +72,9 @@ async fn load_schedule(
 ) -> Result<SprintState, diesel::result::Error> {
     let header: Option<(String, i64)> = project_sprint_schedules::table
         .filter(
-            sql::<Bool>("project_sprint_schedules.project_id::text = ").bind::<Text, _>(project),
+            sql::<Bool>("project_sprint_schedules.project_id = as_uuid(")
+                .bind::<Text, _>(project)
+                .sql(")"),
         )
         .select((
             sql::<Text>("project_sprint_schedules.end_exclusive::text"),
@@ -89,7 +91,11 @@ async fn load_schedule(
         });
     };
     let rows: Vec<(String, i32, i16)> = project_sprint_segments::table
-        .filter(sql::<Bool>("project_sprint_segments.project_id::text = ").bind::<Text, _>(project))
+        .filter(
+            sql::<Bool>("project_sprint_segments.project_id = as_uuid(")
+                .bind::<Text, _>(project)
+                .sql(")"),
+        )
         .order(project_sprint_segments::start_date)
         .select((
             sql::<Text>("project_sprint_segments.start_date::text"),
@@ -135,7 +141,11 @@ impl SprintRepository for PgSprintRepository {
             db::with_tenant(&self.pool, tenant, move |conn| {
                 async move {
                     let archived: Option<bool> = projects::table
-                        .filter(sql::<Bool>("projects.id::text = ").bind::<Text, _>(&project))
+                        .filter(
+                            sql::<Bool>("projects.id = as_uuid(")
+                                .bind::<Text, _>(&project)
+                                .sql(")"),
+                        )
                         .for_share()
                         .select(projects::archived)
                         .first(conn)
@@ -166,7 +176,11 @@ impl SprintRepository for PgSprintRepository {
             let outcome = db::with_tenant(&self.pool, tenant, move |conn| {
                 async move {
                     let archived: Option<bool> = projects::table
-                        .filter(sql::<Bool>("projects.id::text = ").bind::<Text, _>(&project))
+                        .filter(
+                            sql::<Bool>("projects.id = as_uuid(")
+                                .bind::<Text, _>(&project)
+                                .sql(")"),
+                        )
                         .for_update()
                         .select(projects::archived)
                         .first(conn)
@@ -185,8 +199,9 @@ impl SprintRepository for PgSprintRepository {
                     if current.revision.is_some() {
                         diesel::update(
                             project_sprint_schedules::table.filter(
-                                sql::<Bool>("project_sprint_schedules.project_id::text = ")
-                                    .bind::<Text, _>(&project),
+                                sql::<Bool>("project_sprint_schedules.project_id = as_uuid(")
+                                    .bind::<Text, _>(&project)
+                                    .sql(")"),
                             ),
                         )
                         .set((
@@ -202,8 +217,9 @@ impl SprintRepository for PgSprintRepository {
                         .await?;
                         diesel::delete(
                             project_sprint_segments::table.filter(
-                                sql::<Bool>("project_sprint_segments.project_id::text = ")
-                                    .bind::<Text, _>(&project),
+                                sql::<Bool>("project_sprint_segments.project_id = as_uuid(")
+                                    .bind::<Text, _>(&project)
+                                    .sql(")"),
                             ),
                         )
                         .execute(conn)

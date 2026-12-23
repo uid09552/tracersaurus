@@ -1,0 +1,12 @@
+DROP TRIGGER stage_status_from_versions ON service_versions;
+DROP TRIGGER stage_status_from_events ON stage_events;
+DROP FUNCTION stage_status_on_version();
+DROP FUNCTION stage_status_on_event();
+DROP FUNCTION refresh_stage_status(uuid, uuid);
+DROP TABLE stage_status;
+ALTER TABLE change_log DROP COLUMN search;
+DROP INDEX change_log_entity_idx;
+CREATE INDEX service_versions_created_idx ON service_versions (tenant_id, service_id, created_at DESC, id);
+DROP INDEX service_versions_age_idx;
+DROP INDEX service_versions_newest_idx;
+DROP FUNCTION as_uuid(text);
