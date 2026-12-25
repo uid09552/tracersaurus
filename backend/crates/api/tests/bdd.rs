@@ -27,9 +27,15 @@ use tracersaurus_application::{
 };
 use tracersaurus_domain::{Role, TenantId, TenantName};
 
+#[path = "bdd/releases.rs"]
+mod releases;
+
 const FEATURES: &[&str] = &[
     "../../../docs/requirements/features/services.feature",
     "../../../docs/requirements/features/projects.feature",
+    // stages.feature has steps but is not listed: REQ-STAGE-001 expects positions
+    // 1, 2, 3 and the API contract starts at 0. A person decides which is right.
+    "../../../docs/requirements/features/versions.feature",
 ];
 const ACME: &str = "0b6f6a3e-1f6e-4c8b-9a7e-0f4b8c1d2e3f";
 const GLOBEX: &str = "7c1d2e3f-4a5b-4c6d-8e7f-1a2b3c4d5e6f";
@@ -72,6 +78,12 @@ struct Scenario {
     service_ids: HashMap<String, String>,
     /// "service version" to service-version ID.
     version_ids: HashMap<String, String>,
+    /// The statuses of a step that sends several requests.
+    statuses: Vec<u16>,
+    /// The ID a stage had before it was renamed.
+    renamed_stage: String,
+    /// Makes every recorded stage event its own request.
+    requests: u32,
     status: u16,
     body: Value,
 }
@@ -89,7 +101,7 @@ impl Scenario {
     fn new() -> Self {
         let store = Arc::new(InMemoryProjects::default());
         let clock = Arc::new(FixedClock(
-            SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_800_000_000),
+            SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_803_859_200),
         ));
         Self {
             projects: Arc::new(Projects::new(store.clone(), clock.clone(), Arc::new(Quiet))),
@@ -111,6 +123,9 @@ impl Scenario {
             stage_ids: HashMap::new(),
             service_ids: HashMap::new(),
             version_ids: HashMap::new(),
+            statuses: Vec::new(),
+            renamed_stage: String::new(),
+            requests: 0,
             status: 0,
             body: Value::Null,
         }
@@ -168,7 +183,8 @@ impl Scenario {
             request = request.header("content-type", "application/json");
         }
         if path.ends_with("/stage-events") {
-            request = request.header("idempotency-key", format!("bdd-{path}").replace('/', "-"));
+            self.requests += 1;
+            request = request.header("idempotency-key", format!("bdd-request-{}", self.requests));
         }
         if let Some(tag) = if_match {
             request = request.header("if-match", tag);
@@ -263,6 +279,10 @@ fn set_role(world: &mut Scenario, role: String, tenant: String) {
 
 #[given(regex = r#"^the project "([^"]+)" has stages (.+)$"#)]
 async fn project_with_stages(world: &mut Scenario, name: String, stages: String) {
+    let (stages, record) = match stages.split_once(" with ") {
+        Some((list, rest)) => (list.to_owned(), quoted(rest).pop()),
+        None => (stages, None),
+    };
     let wanted = quoted(&stages);
     world
         .call(
@@ -285,6 +305,13 @@ async fn project_with_stages(world: &mut Scenario, name: String, stages: String)
             ),
             stage["id"].as_str().unwrap_or_default().to_owned(),
         );
+    }
+    if let Some(stage) = record {
+        let stage = &world.stage_ids[&(name.clone(), stage)];
+        let path = format!("/projects/{id}/stages/{stage}");
+        let change = json!({ "releaseOfRecord": true });
+        world.call("PATCH", &path, None, Some(change)).await;
+        assert_eq!(world.status, 200, "{:?}", world.body);
     }
     world.project_ids.insert(name, id);
 }
