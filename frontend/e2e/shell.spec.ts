@@ -83,14 +83,18 @@ test.describe('sign-in and roles', () => {
 test.describe('dev mode', () => {
   test.beforeEach(({ page }) => openNavigation(page));
 
-  test('shows the banner on every page and sends no token', async ({ page }) => {
-    const seen = await open(page, { roles: ['user'], devMode: true });
-    await expect(page.getByText('Dev mode: authorization is disabled')).toBeVisible();
-    await link(page, 'Projects').click();
-    await expect(page).toHaveURL(/\/projects$/);
-    await expect(page.getByText('Dev mode: authorization is disabled')).toBeVisible();
-    expect(seen.meAuthorization.every((h) => h === undefined)).toBe(true);
-  });
+  test(
+    'shows the banner on every page and sends no token',
+    { tag: '@REQ-DEV-006' },
+    async ({ page }) => {
+      const seen = await open(page, { roles: ['user'], devMode: true });
+      await expect(page.getByText('Dev mode: authorization is disabled')).toBeVisible();
+      await link(page, 'Projects').click();
+      await expect(page).toHaveURL(/\/projects$/);
+      await expect(page.getByText('Dev mode: authorization is disabled')).toBeVisible();
+      expect(seen.meAuthorization.every((h) => h === undefined)).toBe(true);
+    },
+  );
 });
 
 test.describe('navigation (REQ-NAV-001)', () => {
