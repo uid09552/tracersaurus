@@ -35,6 +35,8 @@ Two tables have a second policy that reads past the tenant. Both name one role, 
 
 If `change_log` gets another owner, run `ALTER POLICY owner_search ON change_log TO <new owner>`. Without it the search stays correct but reads every entry.
 
+`purge_change_log` ([ADR 0027](../decisions/0027-change-history-retention.md)) needs no exception: it runs as the owner and removes old history one tenant at a time, under that tenant's policy.
+
 ## Adding a tenant table
 
 In its own migration, right after `CREATE TABLE`:

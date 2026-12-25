@@ -36,8 +36,8 @@ At that size, 1,000 changes a day are about 0.4 GB a year.
   11). `listChanges` and `list_changes` return fewer entries.
 * Without a running worker (`worker.enabled=false` or zero replicas) nothing is
   removed.
-* Deployment: `worker.extraEnv` and the migration job's environment in Helm;
-  the `migrate` and `worker` services in compose.
+* Deployment: only `migrate` needs the setting. Helm
+  `migration.changeLogRetentionDays`, compose `CHANGE_LOG_RETENTION_DAYS`.
 
 ## Database (needs an approved migration)
 

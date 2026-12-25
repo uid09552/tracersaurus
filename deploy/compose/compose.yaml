@@ -63,6 +63,8 @@ services:
     command: ["migrate"]
     environment:
       TRACERSAURUS_DATABASE_URL: postgres://tracersaurus:tracersaurus-local-only@postgres:5432/tracersaurus
+      # Days the change history is kept (30 to 36500). Empty keeps everything.
+      TRACERSAURUS_CHANGE_LOG_RETENTION_DAYS: ${CHANGE_LOG_RETENTION_DAYS:-}
     depends_on:
       postgres:
         condition: service_healthy

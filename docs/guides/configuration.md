@@ -36,6 +36,7 @@ Keys are flat. The environment variable for a key is `TRACERSAURUS_` plus the ke
 | `quota_services` | 10000 | 0 or more | Services one tenant may have (429). |
 | `quota_sboms` | 100000 | 0 or more | SBOM revisions one tenant may have (429). |
 | `quota_sbom_bytes` | 10737418240 | 0 or more | Bytes of SBOM files one tenant may store. An upload beyond it is a 413 problem. |
+| `change_log_retention_days` | none (keep everything) | 30 to 36500 | Days the change history is kept. `tracersaurus migrate` stores it in the database and the worker removes older entries, so set it where `migrate` runs; without it, `migrate` keeps everything again. See [operations](operations.md#change-history-retention). |
 
 The OIDC keys, claim names and token lifetime are used since T1.5. The database keys are used since T1.3, the limits since T1.6.
 

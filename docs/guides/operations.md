@@ -15,6 +15,16 @@ These are the targets this guide is written for. An installation can set its own
 | **RPO** (data lost at most) | 24 hours with the nightly dump; 5 minutes if WAL archiving or a managed database with point-in-time recovery is used | Nightly `pg_dump`, optionally continuous archiving |
 | **RTO** (time to be serving again) | 1 hour for a database up to 100 GB | Restore into a new database, run `tracersaurus migrate`, start the service |
 
+## Change history retention
+
+The change history grows with every change, about 1 kB per entry with indexes (more for long release notes): 1,000 changes a day are about 0.4 GB a year. By default nothing is removed. To limit it, set `change_log_retention_days` for `tracersaurus migrate` (Helm `migration.changeLogRetentionDays`, compose `CHANGE_LOG_RETENTION_DAYS`) and run `migrate` again ([ADR 0027](../decisions/0027-change-history-retention.md)).
+
+* The worker removes older entries when it starts and then daily. Without a running worker nothing is removed. The record of a permanent project deletion stays.
+* Removed entries cannot be brought back, except from a backup, which keeps them until it expires.
+* The space is reused by new entries; the files do not shrink.
+* Watch `change_log_purge_failures_total`.
+* Before rolling back to an older version, remove the key from a configuration file: an older binary refuses it.
+
 ## Backup
 
 A custom-format dump of the application database, from a role that may read every table (the owner or a superuser; row-level security does not apply to the owner):
