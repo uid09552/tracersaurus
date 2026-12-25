@@ -35,8 +35,8 @@ Option 1. Table `change_log`, filled by the `SECURITY DEFINER` trigger function
 
 ## Consequences
 
-* One more insert per changed row, and a table that only grows. There is no
-  retention limit yet.
+* One more insert per changed row, and a table that only grows unless an
+  operator sets a retention period (ADR 0027).
 * Changes made before the migration are not in it.
 * A new table with user data needs its own trigger.
 * Release notes are kept in every version of their text.
