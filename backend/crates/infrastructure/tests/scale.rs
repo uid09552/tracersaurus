@@ -7,23 +7,34 @@
 
 mod common;
 
-use std::time::{Duration, Instant};
+use std::{
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 use diesel::{QueryableByName, sql_query, sql_types::Text};
 use diesel_async::{RunQueryDsl, SimpleAsyncConnection};
 use tracersaurus_application::{
+    auth::{AuthContext, AuthMethod},
+    dependency_graph::DependencyGraphs,
+    dependents::{DependentQuery, Dependents},
     history::{ChangeQuery, HistoryRepository},
+    ports::FixedClock,
     projects::SortField,
+    schedule::{Schedule, ScheduleError, ScheduleQuery},
     services::{ServiceQuery, ServiceRepository},
     stage_events::StageEventRepository,
+    stage_events::StageEvents,
     staging_board::{BoardQuery, StagingBoardRepository},
     tenants::{NewTenant, TenantRepository},
+    trains::{TimelineQuery, Trains},
     versions::{VersionQuery, VersionRepository, VersionSort},
 };
-use tracersaurus_domain::{TenantName, sort_key};
+use tracersaurus_domain::{Role, TenantName, sort_key};
 use tracersaurus_infrastructure::{
-    PgHistoryRepository, PgServiceRepository, PgStageEventRepository, PgStagingBoardRepository,
-    PgTenantRepository, PgVersionRepository,
+    PgDependentRepository, PgGraphRepository, PgHistoryRepository, PgScheduleRepository,
+    PgServiceRepository, PgStageEventRepository, PgStagingBoardRepository, PgTenantRepository,
+    PgTrainRepository, PgVersionRepository, TracingAuditLog,
     db::{self, DbSettings},
 };
 
@@ -32,6 +43,7 @@ use common::TestDb;
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 const RUNS: usize = 5;
+const TRAINS: u32 = 200;
 
 #[derive(QueryableByName)]
 struct Id {
@@ -100,6 +112,52 @@ fn generate(t: &str, n: u32) -> Vec<String> {
                'ci', v.created_at, {actor} \
              FROM service_versions v JOIN stages st ON st.project_id = v.project_id"
         ),
+        // A binary tree of services: service n depends on the same version of
+        // service n / 2. Every version depends on package 1 and on two others.
+        format!(
+            "INSERT INTO packages (tenant_id, key, purl, purl_missing, type, name, version) \
+             SELECT '{t}', 'pkg:npm/pkg-' || g || '@1.0.0', 'pkg:npm/pkg-' || g || '@1.0.0', false, 'npm', \
+               'pkg-' || g, '1.0.0' FROM generate_series(1, 1000) g"
+        ),
+        format!(
+            "INSERT INTO dependencies (tenant_id, service_version_id, target_service_version_id, source, \
+               created_by_kind, created_by_id, created_by_name) \
+             SELECT '{t}', child.id, parent.id, 'manual', {actor} \
+             FROM service_versions child JOIN services cs ON cs.id = child.service_id \
+             JOIN services ps ON ps.name = 'svc-' || lpad((right(cs.name, 2)::int / 2)::text, 2, '0') \
+             JOIN service_versions parent ON parent.service_id = ps.id AND parent.version = child.version"
+        ),
+        format!(
+            "WITH sv AS (SELECT id, row_number() OVER (ORDER BY id) AS rn FROM service_versions), \
+                  pk AS (SELECT id, substr(name, 5)::int AS pn FROM packages), \
+                  wanted AS (SELECT rn, 1 AS pn FROM sv UNION SELECT rn, 2 + (rn % 999) FROM sv \
+                             UNION SELECT rn, 2 + ((rn + 500) % 999) FROM sv) \
+             INSERT INTO dependencies (tenant_id, service_version_id, target_package_id, source, \
+               created_by_kind, created_by_id, created_by_name) \
+             SELECT '{t}', sv.id, pk.id, 'manual', {actor} FROM wanted \
+             JOIN sv ON sv.rn = wanted.rn JOIN pk ON pk.pn = wanted.pn"
+        ),
+        // Trains up to what one timeline answer holds, each with one version of
+        // every service and three milestones.
+        format!(
+            "INSERT INTO release_trains (tenant_id, project_id, name, start_date, end_date, \
+               created_by_kind, created_by_id, created_by_name) \
+             SELECT '{t}', p.id, 'train-' || lpad(g::text, 3, '0'), date '2020-01-01' + g, date '2020-01-15' + g, {actor} \
+             FROM projects p, generate_series(1, {TRAINS}) g"
+        ),
+        format!(
+            "INSERT INTO train_members (tenant_id, project_id, train_id, service_id, service_version_id, \
+               added_by_kind, added_by_id, added_by_name) \
+             SELECT '{t}', tr.project_id, tr.id, v.service_id, v.id, {actor} FROM release_trains tr \
+             JOIN service_versions v ON v.project_id = tr.project_id \
+               AND v.version = '1.' || ((right(tr.name, 3)::int - 1) % {n} + 1) || '.0'"
+        ),
+        format!(
+            "INSERT INTO train_milestones (tenant_id, train_id, name, kind, planned_date, \
+               created_by_kind, created_by_id, created_by_name) \
+             SELECT '{t}', tr.id, 'm' || g, 'gate', tr.start_date + g, {actor} \
+             FROM release_trains tr, generate_series(1, 3) g"
+        ),
         "ANALYZE".to_owned(),
     ]
 }
@@ -132,6 +190,15 @@ async fn reads_stay_fast_with_very_many_versions() -> TestResult {
         sql_query(statement).execute(&mut owner).await?;
     }
     println!("generated 50 x {n} versions in {:?}", started.elapsed());
+    // What the history costs on disk (issue #244).
+    let history_size: Id = sql_query(
+        "SELECT format('%s entries, %s with indexes, %s bytes each', count(*), \
+           pg_size_pretty(pg_total_relation_size('change_log')), \
+           pg_total_relation_size('change_log') / greatest(count(*), 1)) AS id FROM change_log",
+    )
+    .get_result(&mut owner)
+    .await?;
+    println!("change history: {}", history_size.id);
 
     let project: Id = sql_query("SELECT id::text AS id FROM projects")
         .get_result(&mut owner)
@@ -320,6 +387,152 @@ async fn reads_stay_fast_with_very_many_versions() -> TestResult {
         .await?;
         check(name, taken, limit);
     }
+
+    let context = AuthContext {
+        method: AuthMethod::Dev,
+        tenant_id: tenant,
+        tenant: TenantName::new("scale")?,
+        user_id: "u".to_owned(),
+        subject: "s".to_owned(),
+        display_name: "U".to_owned(),
+        role: Role::Viewer,
+        api_key_id: None,
+    };
+    let clock = Arc::new(FixedClock(std::time::SystemTime::UNIX_EPOCH));
+    let schedule = Schedule::new(
+        Arc::new(PgScheduleRepository::new(pool.clone())),
+        clock.clone(),
+    );
+    let trains = Trains::new(
+        Arc::new(PgTrainRepository::new(pool.clone())),
+        Arc::new(PgStageEventRepository::new(pool.clone())),
+        clock.clone(),
+        Arc::new(TracingAuditLog),
+    );
+    let dependents = Dependents::new(
+        Arc::new(PgDependentRepository::new(pool.clone())),
+        Arc::new(StageEvents::new(
+            Arc::new(PgStageEventRepository::new(pool.clone())),
+            clock,
+            Arc::new(TracingAuditLog),
+        )),
+    );
+    let graphs = DependencyGraphs::new(Arc::new(PgGraphRepository::new(pool.clone())));
+
+    for (name, query) in [
+        (
+            "schedule of a service, two months",
+            ScheduleQuery {
+                service_id: Some(service.id.clone()),
+                ..ScheduleQuery::range("2020-01-01", "2020-02-29")
+            },
+        ),
+        (
+            "schedule of a project, one day",
+            ScheduleQuery {
+                project_id: Some(project.id.clone()),
+                ..ScheduleQuery::range("2020-01-03", "2020-01-03")
+            },
+        ),
+        (
+            "schedule of everything, one month",
+            ScheduleQuery::range("2020-02-01", "2020-02-29"),
+        ),
+    ] {
+        let taken = slowest(async || {
+            // Too many entries to examine is an answer too, and must come as fast.
+            match schedule.get(&context, query.clone()).await {
+                Ok(_) | Err(ScheduleError::Invalid(_)) => Ok(()),
+                Err(e) => Err(format!("{e:?}").into()),
+            }
+        })
+        .await?;
+        check(name, taken, 2000);
+    }
+
+    let taken = slowest(async || {
+        let timeline = trains
+            .timeline(
+                &context,
+                TimelineQuery {
+                    from: "2020-01-01".to_owned(),
+                    to: "2020-12-31".to_owned(),
+                    project_id: None,
+                    train_id: None,
+                    service_id: None,
+                    include_archived: false,
+                    limit: TRAINS,
+                },
+            )
+            .await
+            .map_err(|e| format!("{e:?}"))?;
+        assert_eq!(timeline.items.len(), TRAINS as usize);
+        Ok(())
+    })
+    .await?;
+    check("timeline of 200 release trains", taken, 2000);
+
+    let taken = slowest(async || {
+        trains
+            .version_trains(&context, &version.id)
+            .await
+            .map_err(|e| format!("{e:?}"))?;
+        Ok(())
+    })
+    .await?;
+    check("release trains of a version", taken, 150);
+
+    let popular: Id = sql_query("SELECT id::text AS id FROM packages WHERE name = 'pkg-1'")
+        .get_result(&mut owner)
+        .await?;
+    let root: Id = sql_query(format!(
+        "SELECT v.id::text AS id FROM service_versions v JOIN services s ON s.id = v.service_id \
+         WHERE s.name = 'svc-01' AND v.version = '1.{middle}.0'"
+    ))
+    .get_result(&mut owner)
+    .await?;
+    let reverse = |transitive| DependentQuery {
+        transitive,
+        project_id: None,
+        stage_id: None,
+        include_archived: false,
+        limit: 50,
+        after: None,
+    };
+    for (name, transitive, limit) in [
+        ("dependents of a package everything uses", false, 500),
+        ("transitive dependents of that package", true, 2000),
+    ] {
+        let taken = slowest(async || {
+            let page = dependents
+                .of_package(&context, &popular.id, reverse(transitive))
+                .await
+                .map_err(|e| format!("{e:?}"))?;
+            // Past the most the walk keeps, the answer says that it is cut.
+            assert_eq!(page.truncated, n > 200, "{name}");
+            Ok(())
+        })
+        .await?;
+        check(name, taken, limit);
+    }
+    let taken = slowest(async || {
+        dependents
+            .of_service_version(&context, &root.id, reverse(true))
+            .await
+            .map_err(|e| format!("{e:?}"))?;
+        Ok(())
+    })
+    .await?;
+    check("transitive dependents of a version", taken, 3000);
+    let taken = slowest(async || {
+        graphs
+            .get(&context, &version.id, 5, 5000)
+            .await
+            .map_err(|e| format!("{e:?}"))?;
+        Ok(())
+    })
+    .await?;
+    check("dependency graph, depth 5", taken, 1000);
 
     db.drop().await?;
     assert!(slow.is_empty(), "too slow:\n{}", slow.join("\n"));

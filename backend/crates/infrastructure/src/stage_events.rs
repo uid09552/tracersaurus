@@ -7,11 +7,11 @@
 //! tables are append-only: the application role has no UPDATE or DELETE, and
 //! "superseded by" is derived from the `supersedes` of the other events.
 
-use std::{future::Future, pin::Pin};
+use std::{collections::HashMap, future::Future, pin::Pin};
 
 use diesel::{
     QueryableByName, sql_query,
-    sql_types::{BigInt, Bool, Nullable, Text},
+    sql_types::{Array, BigInt, Bool, Nullable, Text},
 };
 use diesel_async::{AsyncPgConnection, RunQueryDsl};
 use tracersaurus_application::{
@@ -203,6 +203,70 @@ async fn events_of(
     .load(conn)
     .await?;
     Ok(rows.into_iter().map(EventRow::item).collect())
+}
+
+#[derive(QueryableByName)]
+struct OwnedVersionRow {
+    #[diesel(sql_type = Text)]
+    id: String,
+    #[diesel(sql_type = Text)]
+    project_id: String,
+    #[diesel(sql_type = Text)]
+    service_id: String,
+}
+
+/// Three reads whatever the number of versions, plus one for each service.
+async fn overviews_of(
+    conn: &mut AsyncPgConnection,
+    version_ids: &[String],
+) -> Result<HashMap<String, Overview>, diesel::result::Error> {
+    let versions: Vec<OwnedVersionRow> = sql_query(
+        "SELECT id::text AS id, project_id::text AS project_id, service_id::text AS service_id \
+         FROM service_versions WHERE id = ANY($1::text[]::uuid[])",
+    )
+    .bind::<Array<Text>, _>(version_ids)
+    .load(conn)
+    .await?;
+    let rows: Vec<EventRow> = sql_query(format!(
+        "SELECT {EVENT} FROM stage_events e WHERE e.service_version_id = ANY($1::text[]::uuid[]) \
+         ORDER BY e.recorded_at, e.id"
+    ))
+    .bind::<Array<Text>, _>(version_ids)
+    .load(conn)
+    .await?;
+    let mut events: HashMap<String, Vec<StageEventItem>> = HashMap::new();
+    for row in rows {
+        let item = row.item();
+        events
+            .entry(item.service_version_id.clone())
+            .or_default()
+            .push(item);
+    }
+    let mut stages: HashMap<String, Vec<StageInfo>> = HashMap::new();
+    let mut found = HashMap::new();
+    for version in versions {
+        if !stages.contains_key(&version.service_id) {
+            let of_service = stages_of(conn, &version.project_id, &version.service_id).await?;
+            stages.insert(version.service_id.clone(), stage_infos(of_service));
+        }
+        let overview = Overview {
+            stages: stages[&version.service_id].clone(),
+            events: events.remove(&version.id).unwrap_or_default(),
+        };
+        found.insert(version.id, overview);
+    }
+    Ok(found)
+}
+
+fn stage_infos(rows: Vec<StageRow>) -> Vec<StageInfo> {
+    rows.into_iter()
+        .map(|s| StageInfo {
+            requirement: requirement(&s.requirement),
+            id: s.id,
+            name: s.name,
+            release_of_record: s.release_of_record,
+        })
+        .collect()
 }
 
 /// Stage events, kept in Postgres.
@@ -440,20 +504,28 @@ impl StageEventRepository for PgStageEventRepository {
                     let Some(version) = version else {
                         return Ok(None);
                     };
-                    let stages = stages_of(conn, &version.project_id, &version.service_id)
-                        .await?
-                        .into_iter()
-                        .map(|s| StageInfo {
-                            requirement: requirement(&s.requirement),
-                            id: s.id,
-                            name: s.name,
-                            release_of_record: s.release_of_record,
-                        })
-                        .collect();
+                    let stages = stage_infos(
+                        stages_of(conn, &version.project_id, &version.service_id).await?,
+                    );
                     let events = events_of(conn, &version_id).await?;
                     Ok(Some(Overview { stages, events }))
                 }
                 .boxed()
+            })
+            .await
+            .map_err(error)
+        })
+    }
+
+    fn overviews<'a>(
+        &'a self,
+        tenant: &'a TenantId,
+        service_version_ids: &'a [String],
+    ) -> Fut<'a, Result<HashMap<String, Overview>, StageEventError>> {
+        Box::pin(async move {
+            let ids = service_version_ids.to_vec();
+            db::with_tenant(&self.pool, tenant, move |conn| {
+                async move { overviews_of(conn, &ids).await }.boxed()
             })
             .await
             .map_err(error)

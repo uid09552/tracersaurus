@@ -44,8 +44,8 @@ An ADR records one decision: context, options, the decision, and consequences. I
 | [0020](0020-gateway-oidc-login.md) | OIDC login at the gateway (confidential client, session cookie, token forwarded) | — | Accepted |
 | [0021](0021-tenant-name-characters.md) | Tenant names with uppercase letters and underscores | — | Accepted |
 | [0022](0022-permanent-project-deletion.md) | Permanent deletion of an archived project | — | Proposed |
-| [0023](0023-change-history.md) | Change history recorded by the database | — | Proposed |
-| [0024](0024-current-stage-status.md) | Current stage status for reads at large scale | — | Proposed |
+| [0023](0023-change-history.md) | Change history recorded by the database | — | Accepted |
+| [0024](0024-current-stage-status.md) | Current stage status for reads at large scale | — | Accepted |
 | [0025](0025-audit-log-search.md) | Text search in the audit log through a narrow database function | — | Proposed |
 | [0026](0026-swagger-ui.md) | Swagger UI for the API contract, served by the backend | — | Proposed |
 

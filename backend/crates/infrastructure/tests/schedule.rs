@@ -14,7 +14,7 @@ use tracersaurus_application::{
     auth::{AuthContext, AuthMethod},
     ports::FixedClock,
     projects::{Actor, ActorKind, ProjectRecord, ProjectRepository},
-    schedule::{Schedule, SchedulePage, ScheduleQuery},
+    schedule::{Schedule, SchedulePage, ScheduleQuery, ScheduleRepository, ScheduleScan},
     services::{ServiceRecord, ServiceRepository},
     stage_events::{NewStageEvent, StageEvents},
     tenants::{NewTenant, TenantRepository},
@@ -37,6 +37,7 @@ type TestResult = Result<(), Box<dyn std::error::Error>>;
 struct Fixture {
     db: TestDb,
     schedule: Schedule,
+    repository: PgScheduleRepository,
     events: StageEvents,
     versions: PgVersionRepository,
     services: PgServiceRepository,
@@ -117,6 +118,7 @@ async fn fixture() -> Result<Fixture, Box<dyn std::error::Error>> {
     let (dev, prod) = (stage("dev")?, stage("prod")?);
     let events = PgStageEventRepository::new(pool.clone());
     Ok(Fixture {
+        repository: PgScheduleRepository::new(pool.clone()),
         schedule: Schedule::new(
             Arc::new(PgScheduleRepository::new(pool.clone())),
             Arc::new(FixedClock(UNIX_EPOCH + Duration::from_secs(TODAY))),
@@ -419,4 +421,41 @@ async fn another_tenant_never_sees_the_entries() -> TestResult {
     assert!(theirs.items.is_empty());
     f.db.drop().await?;
     Ok(())
+}
+
+/// `ScheduleRepository::scan` answers with at most `max_pairs + 1` pairs, the
+/// last one telling the use case that there are too many.
+#[tokio::test]
+async fn the_scan_stops_one_pair_after_the_most_asked_for() -> TestResult {
+    let f = fixture().await?;
+    let service = f.service("orders").await?;
+    for (n, version) in ["1.0.0", "1.1.0", "1.2.0"].into_iter().enumerate() {
+        let id = f.version(&service, version).await?;
+        let event = NewStageEvent {
+            stage_id: f.prod.clone(),
+            kind: EventKind::Planned,
+            planned_date: Some("2027-02-01".to_owned()),
+            actual_at: None,
+            reason: None,
+            supersedes: None,
+        };
+        f.record(&id, &format!("key-0000000{n}"), event).await?;
+    }
+    let scan = ScheduleScan {
+        from: "2027-02-01".to_owned(),
+        to: "2027-02-28".to_owned(),
+        project_id: None,
+        service_id: Some(service),
+        stage_id: None,
+        version: None,
+        include_archived: false,
+        max_pairs: 1,
+    };
+    let pairs = f
+        .repository
+        .scan(&f.acme.tenant_id, &scan)
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    assert_eq!(pairs.len(), 2);
+    f.db.drop().await
 }

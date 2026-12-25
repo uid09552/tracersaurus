@@ -19,7 +19,7 @@ use std::{
 
 use diesel::{
     QueryableByName,
-    sql_types::{Array, Bool, Text},
+    sql_types::{Array, BigInt, Bool, Text},
 };
 use diesel_async::{AsyncPgConnection, RunQueryDsl};
 use tracersaurus_application::dependents::{
@@ -90,6 +90,8 @@ impl StepRow {
 async fn step(
     conn: &mut AsyncPgConnection,
     frontier: &[Node],
+    // The most nodes a caller can use from the step back from the asked package.
+    most: i64,
 ) -> Result<Vec<(Node, Node)>, diesel::result::Error> {
     let versions: Vec<String> = frontier
         .iter()
@@ -163,12 +165,14 @@ async fn step(
     if !asked.is_empty() {
         rows.extend(
             diesel::sql_query(
-                "SELECT 'pkg'::text AS from_kind, ''::text AS from_ctx, d.target_package_id::text AS from_id, \
+                "SELECT DISTINCT 'pkg'::text AS from_kind, ''::text AS from_ctx, d.target_package_id::text AS from_id, \
                     'sv'::text AS to_kind, ''::text AS to_ctx, d.service_version_id::text AS to_id \
                  FROM dependencies d \
-                 WHERE d.tenant_id = current_tenant_id() AND d.target_package_id = ANY($1::text[]::uuid[])",
+                 WHERE d.tenant_id = current_tenant_id() AND d.target_package_id = ANY($1::text[]::uuid[]) \
+                 ORDER BY to_id LIMIT $2",
             )
             .bind::<Array<Text>, _>(&asked)
+            .bind::<BigInt, _>(most)
             .load::<StepRow>(conn)
             .await?,
         );
@@ -177,9 +181,11 @@ async fn step(
                 "SELECT 'pkg'::text AS from_kind, ''::text AS from_ctx, e.child_package_id::text AS from_id, \
                     'pkg'::text AS to_kind, e.service_version_id::text AS to_ctx, e.parent_package_id::text AS to_id \
                  FROM package_edges e \
-                 WHERE e.tenant_id = current_tenant_id() AND e.child_package_id = ANY($1::text[]::uuid[])",
+                 WHERE e.tenant_id = current_tenant_id() AND e.child_package_id = ANY($1::text[]::uuid[]) \
+                 ORDER BY to_ctx, to_id LIMIT $2",
             )
             .bind::<Array<Text>, _>(&asked)
+            .bind::<BigInt, _>(most)
             .load::<StepRow>(conn)
             .await?,
         );
@@ -315,9 +321,11 @@ async fn read(
     let limit = usize::try_from(NODES_MAX).unwrap_or(usize::MAX);
     let mut reached: BTreeMap<Node, (u32, Node)> = BTreeMap::new();
     let mut truncated = false;
+    // One more than the walk keeps, plus the rows it skips as the asked node.
+    let most = i64::from(NODES_MAX) + i64::try_from(starts.len()).unwrap_or(0) + 1;
     for depth in 1..=max_depth {
         frontier.sort();
-        let mut steps = step(conn, &frontier).await?;
+        let mut steps = step(conn, &frontier, most).await?;
         steps.sort();
         let mut next = Vec::new();
         for (from, to) in steps {
@@ -344,7 +352,7 @@ async fn read(
         if depth == max_depth && transitive {
             // Something is cut when another step back would still find a node.
             frontier.sort();
-            truncated = step(conn, &frontier)
+            truncated = step(conn, &frontier, most)
                 .await?
                 .iter()
                 .any(|(_, to)| !starts.contains(to) && !reached.contains_key(to));
@@ -352,14 +360,6 @@ async fn read(
     }
 
     // Names for every node on a path.
-    let version_ids: Vec<String> = reached
-        .iter()
-        .flat_map(|(n, (_, p))| [n, p])
-        .filter_map(|n| match n {
-            Node::Version(id) => Some(id.clone()),
-            Node::Package { .. } => None,
-        })
-        .collect();
     let package_ids: Vec<String> = reached
         .iter()
         .flat_map(|(n, (_, p))| [n, p])
@@ -368,16 +368,6 @@ async fn read(
             Node::Version(_) => None,
         })
         .collect();
-    let services: HashMap<String, String> = diesel::sql_query(
-        "SELECT v.id::text AS id, s.name AS name FROM service_versions v \
-         JOIN services s ON s.id = v.service_id WHERE v.id = ANY($1::text[]::uuid[])",
-    )
-    .bind::<Array<Text>, _>(&version_ids)
-    .load::<Name>(conn)
-    .await?
-    .into_iter()
-    .map(|r| (r.id, r.name))
-    .collect();
     let packages: HashMap<String, String> = diesel::sql_query(
         "SELECT id::text AS id, name FROM packages WHERE id = ANY($1::text[]::uuid[])",
     )
@@ -387,11 +377,6 @@ async fn read(
     .into_iter()
     .map(|r| (r.id, r.name))
     .collect();
-    let label = |node: &Node| match node {
-        Node::Version(id) => services.get(id).cloned().unwrap_or_default(),
-        Node::Package { id, .. } => packages.get(id).cloned().unwrap_or_default(),
-    };
-
     let dependents: Vec<String> = reached
         .keys()
         .filter_map(|n| match n {
@@ -408,6 +393,18 @@ async fn read(
     .bind::<Array<Text>, _>(&dependents)
     .load(conn)
     .await?;
+    let mut services: HashMap<String, String> = details
+        .iter()
+        .map(|d| (d.id.clone(), d.service_name.clone()))
+        .collect();
+    if let Node::Version(id) = &asked {
+        services.insert(id.clone(), asked_label.clone());
+    }
+    let label = |node: &Node| match node {
+        Node::Version(id) => services.get(id).cloned().unwrap_or_default(),
+        Node::Package { id, .. } => packages.get(id).cloned().unwrap_or_default(),
+    };
+
     let mut rows: Vec<(String, VersionRow)> = Vec::new();
     for detail in details {
         let node = Node::Version(detail.id.clone());
