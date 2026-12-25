@@ -16,6 +16,7 @@ mod package_search;
 mod packages;
 mod projects;
 mod quotas;
+mod retention;
 mod sbom_cyclonedx;
 #[cfg(test)]
 mod sbom_hostile;
@@ -46,6 +47,7 @@ pub use package_search::PgPackageSearchRepository;
 pub use packages::PgPackageRepository;
 pub use projects::PgProjectRepository;
 pub use quotas::PgQuotaUsage;
+pub use retention::{ChangeLogRetention, RetentionSchedule, RetentionStats};
 pub use sbom_cyclonedx::{ParseError, ParsedComponent, ParsedSbom, parse_cyclonedx};
 pub use sbom_spdx::parse_spdx;
 pub use sbom_worker::{ClaimedJob, Outcome, SbomWorker, WorkerStats};

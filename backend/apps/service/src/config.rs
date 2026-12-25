@@ -24,7 +24,7 @@ use serde::Deserialize;
 const ENV_PREFIX: &str = "TRACERSAURUS";
 
 /// Every configuration key, in the order the documentation lists them.
-pub const KEYS: [&str; 23] = [
+pub const KEYS: [&str; 24] = [
     "bind",
     "max_body_bytes",
     "request_timeout_secs",
@@ -48,6 +48,7 @@ pub const KEYS: [&str; 23] = [
     "quota_services",
     "quota_sboms",
     "quota_sbom_bytes",
+    "change_log_retention_days",
 ];
 
 /// A value that must never be printed. `Debug` shows a placeholder.
@@ -146,6 +147,10 @@ pub struct Config {
     /// Bytes of SBOM files one tenant may store. 0 switches the limit off.
     #[garde(skip)]
     pub quota_sbom_bytes: u64,
+    /// Days the change history is kept; older entries are removed by the
+    /// worker. Unset keeps everything. `migrate` stores it in the database.
+    #[garde(range(min = 30, max = 36_500))]
+    pub change_log_retention_days: Option<u32>,
 }
 
 impl Default for Config {
@@ -174,6 +179,7 @@ impl Default for Config {
             quota_services: 10_000,
             quota_sboms: 100_000,
             quota_sbom_bytes: 10 * 1024 * 1024 * 1024,
+            change_log_retention_days: None,
         }
     }
 }
@@ -704,6 +710,27 @@ mod tests {
         assert!(error.to_string().contains("/nonexistent/tracersaurus.toml"));
     }
 
+    /// REQ-AUD-008: a period under 30 days is refused.
+    #[test]
+    fn the_change_history_is_kept_for_30_to_36500_days_or_for_ever() {
+        assert_eq!(
+            load(Sources::default()).unwrap().change_log_retention_days,
+            None
+        );
+        let name = "TRACERSAURUS_CHANGE_LOG_RETENTION_DAYS";
+        for good in [30, 36_500] {
+            let config = load_env(&[(name, &good.to_string())]).unwrap();
+            assert_eq!(config.change_log_retention_days, Some(good));
+        }
+        for bad in ["29", "36501", "0"] {
+            let message = problems(load_env(&[(name, bad)]));
+            assert!(
+                message.contains("change_log_retention_days"),
+                "{bad}: {message}"
+            );
+        }
+    }
+
     #[test]
     fn every_listed_key_is_a_real_key() {
         // The file accepts exactly the keys in `KEYS` (unknown keys are rejected above).
@@ -715,6 +742,7 @@ mod tests {
                     continue;
                 }
                 "token_max_lifetime_secs" => "600",
+                "change_log_retention_days" => "90",
                 "tenant_claim" | "role_claim" => "\"x\"",
                 _ => "5",
             };

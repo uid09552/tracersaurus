@@ -90,5 +90,10 @@ pub async fn migrate(config: &Config) -> anyhow::Result<()> {
             applied.join(", ")
         );
     }
+    db::set_change_log_retention(&settings.url, config.change_log_retention_days).await?;
+    match config.change_log_retention_days {
+        Some(days) => println!("change history is kept for {days} days"),
+        None => println!("change history is kept without limit"),
+    }
     Ok(())
 }
