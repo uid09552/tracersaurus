@@ -1,7 +1,8 @@
 # 0024: Current stage status for reads at large scale
 
-* Status: Proposed
+* Status: Accepted
 * Date: 2026-12-23
+* Approver: uid09552, 2026-12-25
 
 ## Context
 

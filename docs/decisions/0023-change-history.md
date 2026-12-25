@@ -1,7 +1,8 @@
 # ADR 0023: Change history recorded by the database
 
-* Status: Proposed (accepted by merging the pull request that adds it)
+* Status: Accepted
 * Date: 2026-12-23
+* Approver: uid09552, 2026-12-25
 * Requested by: uid09552 ("an audit view so that all changes are seen")
 
 ## Context
