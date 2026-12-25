@@ -504,10 +504,12 @@ async fn reads_stay_fast_with_very_many_versions() -> TestResult {
         ("transitive dependents of that package", true, 2000),
     ] {
         let taken = slowest(async || {
-            dependents
+            let page = dependents
                 .of_package(&context, &popular.id, reverse(transitive))
                 .await
                 .map_err(|e| format!("{e:?}"))?;
+            // Past the most the walk keeps, the answer says that it is cut.
+            assert_eq!(page.truncated, n > 200, "{name}");
             Ok(())
         })
         .await?;

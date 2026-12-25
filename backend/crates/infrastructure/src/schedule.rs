@@ -80,17 +80,40 @@ impl ScheduleRepository for PgScheduleRepository {
             let scan = scan.clone();
             let rows = db::with_tenant(&self.pool, tenant, move |conn| {
                 async move {
-                    let rows: Vec<Row> = sql_query(
-                        // `hit` is the pairs with a live event in the range; the join then
-                        // brings every event of those pairs. Days are UTC days.
+                    // Only the filters that are set are written into the query, so
+                    // that the planner can start from them.
+                    let mut filters = String::new();
+                    for (set, filter) in [
+                        (scan.project_id.is_some(), " AND v.project_id = $4::uuid"),
+                        (scan.service_id.is_some(), " AND v.service_id = $5::uuid"),
+                        (scan.stage_id.is_some(), " AND st.id = $6::uuid"),
+                        (scan.version.is_some(), " AND v.version = $7"),
+                    ] {
+                        if set {
+                            filters.push_str(filter);
+                        }
+                    }
+                    let most = i64::try_from(scan.max_pairs)
+                        .unwrap_or(i64::MAX - 1)
+                        .saturating_add(1);
+                    let rows: Vec<Row> = sql_query(format!(
+                        // `hit` is the pairs with a live event in the range, no more of them
+                        // than asked for; the join then brings every event of those pairs.
+                        // Days are UTC days.
                         "WITH hit AS ( \
                            SELECT DISTINCT e.service_version_id, e.stage_id \
                            FROM stage_events e \
+                           JOIN service_versions v ON v.id = e.service_version_id \
+                           JOIN services s ON s.id = v.service_id AND NOT s.archived \
+                           JOIN projects p ON p.id = v.project_id AND NOT p.archived \
+                           JOIN stages st ON st.id = e.stage_id AND NOT st.archived \
                            WHERE NOT EXISTS (SELECT 1 FROM stage_events n WHERE n.supersedes = e.id) \
                              AND ((e.kind = 'planned' AND e.planned_date BETWEEN $1::date AND $2::date) \
                                OR (e.kind = 'released' \
                                    AND e.actual_at >= ($1::date::timestamp AT TIME ZONE 'UTC') \
                                    AND e.actual_at < (($2::date + 1)::timestamp AT TIME ZONE 'UTC'))) \
+                             AND ($3 OR NOT v.archived){filters} \
+                           LIMIT $8 \
                          ) \
                          SELECT v.id::text AS version_id, s.id::text AS service_id, s.name AS service_name, \
                                 p.id::text AS project_id, p.name AS project_name, v.version AS version, \
@@ -102,18 +125,13 @@ impl ScheduleRepository for PgScheduleRepository {
                                 EXISTS (SELECT 1 FROM stage_events n WHERE n.supersedes = e.id) AS superseded \
                          FROM hit \
                          JOIN service_versions v ON v.id = hit.service_version_id \
-                         JOIN services s ON s.id = v.service_id AND NOT s.archived \
-                         JOIN projects p ON p.id = v.project_id AND NOT p.archived \
-                         JOIN stages st ON st.id = hit.stage_id AND NOT st.archived \
+                         JOIN services s ON s.id = v.service_id \
+                         JOIN projects p ON p.id = v.project_id \
+                         JOIN stages st ON st.id = hit.stage_id \
                          JOIN stage_events e ON e.service_version_id = hit.service_version_id \
                                             AND e.stage_id = hit.stage_id \
-                         WHERE ($3 OR NOT v.archived) \
-                           AND ($4::text IS NULL OR p.id = $4::uuid) \
-                           AND ($5::text IS NULL OR s.id = $5::uuid) \
-                           AND ($6::text IS NULL OR st.id = $6::uuid) \
-                           AND ($7::text IS NULL OR v.version = $7) \
-                         ORDER BY v.id, st.id, e.recorded_at, e.id",
-                    )
+                         ORDER BY v.id, st.id, e.recorded_at, e.id"
+                    ))
                     .bind::<Text, _>(scan.from)
                     .bind::<Text, _>(scan.to)
                     .bind::<Bool, _>(scan.include_archived)
@@ -121,6 +139,7 @@ impl ScheduleRepository for PgScheduleRepository {
                     .bind::<Nullable<Text>, _>(scan.service_id)
                     .bind::<Nullable<Text>, _>(scan.stage_id)
                     .bind::<Nullable<Text>, _>(scan.version)
+                    .bind::<BigInt, _>(most)
                     .load(conn)
                     .await?;
                     Ok(rows)
