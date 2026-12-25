@@ -7,6 +7,7 @@
 //! serialized and exactly one succeeds.
 
 use std::{
+    collections::HashMap,
     future::Future,
     pin::Pin,
     sync::Arc,
@@ -207,6 +208,14 @@ pub trait StageEventRepository: Send + Sync {
         tenant: &'a TenantId,
         service_version_id: &'a str,
     ) -> Fut<'a, Result<Option<Overview>, StageEventError>>;
+
+    /// [`Self::overview`] of many versions in one read, by version ID.
+    /// Versions that are not in the tenant are left out.
+    fn overviews<'a>(
+        &'a self,
+        tenant: &'a TenantId,
+        service_version_ids: &'a [String],
+    ) -> Fut<'a, Result<HashMap<String, Overview>, StageEventError>>;
 }
 
 /// The derived status of a version at one stage.
@@ -561,5 +570,28 @@ impl StageEvents {
             .await?
             .ok_or(StageEventError::NotFound)?;
         Ok(statuses(&overview))
+    }
+
+    /// [`Self::status`] of many versions in one read, by version ID. `NotFound`
+    /// if any of them is not in the tenant.
+    pub async fn statuses_of(
+        &self,
+        context: &AuthContext,
+        service_version_ids: &[String],
+    ) -> Result<HashMap<String, (Vec<StageStatusItem>, Option<SystemTime>)>, StageEventError> {
+        let overviews = self
+            .repository
+            .overviews(&context.tenant_id, service_version_ids)
+            .await?;
+        if service_version_ids
+            .iter()
+            .any(|id| !overviews.contains_key(id))
+        {
+            return Err(StageEventError::NotFound);
+        }
+        Ok(overviews
+            .into_iter()
+            .map(|(id, overview)| (id, statuses(&overview)))
+            .collect())
     }
 }

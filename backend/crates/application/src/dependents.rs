@@ -19,6 +19,8 @@ type Fut<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 /// The traversal caps of the contract.
 pub const DEPTH_MAX: u32 = 10;
 pub const NODES_MAX: u32 = 10_000;
+/// Versions whose status is read at once while filtering by stage.
+const FILTER_STEP: usize = 500;
 
 /// What is asked about.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -180,34 +182,52 @@ impl Dependents {
             rows.drain(..=at);
         }
         let limit = usize::try_from(query.limit).unwrap_or(usize::MAX).max(1);
+        // Statuses are read for many rows at once. A stage filter may pass over
+        // many rows, so it reads larger steps.
+        let step = if query.stage_id.is_some() {
+            FILTER_STEP
+        } else {
+            limit.saturating_add(1)
+        };
         let mut items = Vec::new();
         let mut next_after = None;
-        for row in rows {
-            let (stages, released_at) = self
-                .events
-                .status(context, &row.service_version_id)
-                .await
-                .map_err(status)?;
-            if let Some(stage) = &query.stage_id {
-                let released = stages
-                    .iter()
-                    .any(|s| &s.stage_id == stage && s.state == StageState::Released);
-                if !released {
-                    continue;
-                }
-            }
-            if items.len() == limit {
-                // One more than the page: there is a next page.
-                next_after = items
-                    .last()
-                    .map(|i: &DependentItem| i.row.service_version_id.clone());
+        let mut rows = rows.into_iter();
+        'pages: loop {
+            let chunk: Vec<DependentRow> = rows.by_ref().take(step).collect();
+            if chunk.is_empty() {
                 break;
             }
-            items.push(DependentItem {
-                row,
-                released_at,
-                stages,
-            });
+            let ids: Vec<String> = chunk.iter().map(|r| r.service_version_id.clone()).collect();
+            let mut found = self
+                .events
+                .statuses_of(context, &ids)
+                .await
+                .map_err(status)?;
+            for row in chunk {
+                let (stages, released_at) = found
+                    .remove(&row.service_version_id)
+                    .ok_or(DependentError::Unavailable)?;
+                if let Some(stage) = &query.stage_id {
+                    let released = stages
+                        .iter()
+                        .any(|s| &s.stage_id == stage && s.state == StageState::Released);
+                    if !released {
+                        continue;
+                    }
+                }
+                if items.len() == limit {
+                    // One more than the page: there is a next page.
+                    next_after = items
+                        .last()
+                        .map(|i: &DependentItem| i.row.service_version_id.clone());
+                    break 'pages;
+                }
+                items.push(DependentItem {
+                    row,
+                    released_at,
+                    stages,
+                });
+            }
         }
         Ok(DependentPage {
             items,

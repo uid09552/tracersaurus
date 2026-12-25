@@ -4,6 +4,7 @@
 //! nothing. The timeline is derived on every read.
 
 use std::{
+    collections::HashMap,
     future::Future,
     pin::Pin,
     sync::Arc,
@@ -19,7 +20,7 @@ use crate::{
     auth::AuthContext,
     ports::{AuditAction, AuditEvent, AuditLog, Clock},
     projects::{Actor, is_id, well_formed},
-    stage_events::{StageEventRepository, statuses},
+    stage_events::{Overview, StageEventRepository, statuses},
 };
 
 type Fut<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
@@ -880,9 +881,16 @@ impl Trains {
             .await?;
         let truncated = rows.len() > limit as usize;
         rows.truncate(limit as usize);
+        // One read for the members of all trains, not one for each.
+        let member_ids: Vec<String> = rows.iter().flat_map(|r| r.member_ids.clone()).collect();
+        let overviews = self
+            .events
+            .overviews(&context.tenant_id, &member_ids)
+            .await
+            .map_err(|_| TrainError::Unavailable)?;
         let mut items = Vec::with_capacity(rows.len());
         for row in rows {
-            let windows = self.windows(context, &row.member_ids).await?;
+            let windows = windows(&overviews, &row.member_ids);
             items.push(TimelineTrainItem {
                 train: row.train,
                 milestones: row.milestones,
@@ -891,54 +899,42 @@ impl Trains {
         }
         Ok(Timeline { items, truncated })
     }
+}
 
-    /// Per stage, the earliest and latest planned or actual date of the members.
-    async fn windows(
-        &self,
-        context: &AuthContext,
-        member_ids: &[String],
-    ) -> Result<Vec<StageWindowItem>, TrainError> {
-        let mut windows: Vec<StageWindowItem> = Vec::new();
-        let mut order: Vec<(String, String)> = Vec::new();
-        for id in member_ids {
-            let Some(overview) = self
-                .events
-                .overview(&context.tenant_id, id)
-                .await
-                .map_err(|_| TrainError::Unavailable)?
-            else {
-                continue;
+/// Per stage, the earliest and latest planned or actual date of the members.
+fn windows(overviews: &HashMap<String, Overview>, member_ids: &[String]) -> Vec<StageWindowItem> {
+    let mut windows: Vec<StageWindowItem> = Vec::new();
+    let mut order: Vec<(String, String)> = Vec::new();
+    for overview in member_ids.iter().filter_map(|id| overviews.get(id)) {
+        let (items, _) = statuses(overview);
+        for item in items {
+            if !order.iter().any(|(s, _)| *s == item.stage_id) {
+                order.push((item.stage_id.clone(), item.stage_name.clone()));
+            }
+            let date = match item.state {
+                StageState::Planned => item.planned_date.clone(),
+                StageState::Released => item.actual_at.map(date_of),
+                _ => None,
             };
-            let (items, _) = statuses(&overview);
-            for item in items {
-                if !order.iter().any(|(s, _)| *s == item.stage_id) {
-                    order.push((item.stage_id.clone(), item.stage_name.clone()));
-                }
-                let date = match item.state {
-                    StageState::Planned => item.planned_date.clone(),
-                    StageState::Released => item.actual_at.map(date_of),
-                    _ => None,
-                };
-                let Some(date) = date else { continue };
-                match windows.iter_mut().find(|w| w.stage_id == item.stage_id) {
-                    Some(w) => {
-                        if date < w.from {
-                            w.from.clone_from(&date);
-                        }
-                        if date > w.to {
-                            w.to = date;
-                        }
+            let Some(date) = date else { continue };
+            match windows.iter_mut().find(|w| w.stage_id == item.stage_id) {
+                Some(w) => {
+                    if date < w.from {
+                        w.from.clone_from(&date);
                     }
-                    None => windows.push(StageWindowItem {
-                        stage_id: item.stage_id,
-                        stage_name: item.stage_name,
-                        from: date.clone(),
-                        to: date,
-                    }),
+                    if date > w.to {
+                        w.to = date;
+                    }
                 }
+                None => windows.push(StageWindowItem {
+                    stage_id: item.stage_id,
+                    stage_name: item.stage_name,
+                    from: date.clone(),
+                    to: date,
+                }),
             }
         }
-        windows.sort_by_key(|w| order.iter().position(|(s, _)| *s == w.stage_id));
-        Ok(windows)
     }
+    windows.sort_by_key(|w| order.iter().position(|(s, _)| *s == w.stage_id));
+    windows
 }

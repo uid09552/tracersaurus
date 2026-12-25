@@ -352,14 +352,6 @@ async fn read(
     }
 
     // Names for every node on a path.
-    let version_ids: Vec<String> = reached
-        .iter()
-        .flat_map(|(n, (_, p))| [n, p])
-        .filter_map(|n| match n {
-            Node::Version(id) => Some(id.clone()),
-            Node::Package { .. } => None,
-        })
-        .collect();
     let package_ids: Vec<String> = reached
         .iter()
         .flat_map(|(n, (_, p))| [n, p])
@@ -368,16 +360,6 @@ async fn read(
             Node::Version(_) => None,
         })
         .collect();
-    let services: HashMap<String, String> = diesel::sql_query(
-        "SELECT v.id::text AS id, s.name AS name FROM service_versions v \
-         JOIN services s ON s.id = v.service_id WHERE v.id = ANY($1::text[]::uuid[])",
-    )
-    .bind::<Array<Text>, _>(&version_ids)
-    .load::<Name>(conn)
-    .await?
-    .into_iter()
-    .map(|r| (r.id, r.name))
-    .collect();
     let packages: HashMap<String, String> = diesel::sql_query(
         "SELECT id::text AS id, name FROM packages WHERE id = ANY($1::text[]::uuid[])",
     )
@@ -387,11 +369,6 @@ async fn read(
     .into_iter()
     .map(|r| (r.id, r.name))
     .collect();
-    let label = |node: &Node| match node {
-        Node::Version(id) => services.get(id).cloned().unwrap_or_default(),
-        Node::Package { id, .. } => packages.get(id).cloned().unwrap_or_default(),
-    };
-
     let dependents: Vec<String> = reached
         .keys()
         .filter_map(|n| match n {
@@ -408,6 +385,18 @@ async fn read(
     .bind::<Array<Text>, _>(&dependents)
     .load(conn)
     .await?;
+    let mut services: HashMap<String, String> = details
+        .iter()
+        .map(|d| (d.id.clone(), d.service_name.clone()))
+        .collect();
+    if let Node::Version(id) = &asked {
+        services.insert(id.clone(), asked_label.clone());
+    }
+    let label = |node: &Node| match node {
+        Node::Version(id) => services.get(id).cloned().unwrap_or_default(),
+        Node::Package { id, .. } => packages.get(id).cloned().unwrap_or_default(),
+    };
+
     let mut rows: Vec<(String, VersionRow)> = Vec::new();
     for detail in details {
         let node = Node::Version(detail.id.clone());

@@ -244,6 +244,37 @@ async fn events_are_stored_listed_oldest_first_and_give_the_status() -> TestResu
 }
 
 #[tokio::test]
+async fn many_overviews_in_one_read_match_the_single_ones() -> TestResult {
+    let f = fixture().await?;
+    f.events
+        .record(
+            &f.acme,
+            &f.version,
+            Some("key-00000001"),
+            planned(&f.dev, "2026-12-01"),
+        )
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    let ids = [
+        f.version.clone(),
+        "00000000-0000-4000-8000-0000000000ff".to_owned(),
+    ];
+    let mut many = f
+        .repository
+        .overviews(&f.acme.tenant_id, &ids)
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    let single = f
+        .repository
+        .overview(&f.acme.tenant_id, &f.version)
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    assert_eq!(many.remove(&f.version), single);
+    assert!(many.is_empty(), "an unknown version is left out");
+    f.db.drop().await
+}
+
+#[tokio::test]
 async fn a_correction_supersedes_and_the_history_keeps_both() -> TestResult {
     let f = fixture().await?;
     let first = f
@@ -461,6 +492,12 @@ async fn another_tenant_sees_and_changes_nothing() -> TestResult {
             .map_err(|e| format!("{e:?}"))?
             .is_none()
     );
+    let many = f
+        .repository
+        .overviews(&f.globex.tenant_id, std::slice::from_ref(&f.version))
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    assert!(many.is_empty(), "another tenant's version is left out");
     f.db.drop().await
 }
 

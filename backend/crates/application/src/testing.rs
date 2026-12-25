@@ -1095,6 +1095,22 @@ impl StageEventRepository for InMemoryProjects {
             }))
         })
     }
+
+    fn overviews<'a>(
+        &'a self,
+        tenant: &'a TenantId,
+        service_version_ids: &'a [String],
+    ) -> Fut<'a, Result<HashMap<String, Overview>, StageEventError>> {
+        Box::pin(async move {
+            let mut found = HashMap::new();
+            for id in service_version_ids {
+                if let Some(overview) = self.overview(tenant, id).await? {
+                    found.insert(id.clone(), overview);
+                }
+            }
+            Ok(found)
+        })
+    }
 }
 
 fn train_item(tenant: &str, store: &InMemoryProjects, id: &str) -> Option<TrainItem> {
