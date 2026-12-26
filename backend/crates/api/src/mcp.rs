@@ -162,6 +162,19 @@ fn tools() -> Vec<Tool> {
             Required,
         ),
         read(
+            "list_webhooks",
+            "Webhooks of a project: name, receiving host, event types and whether they are on. \
+             Creating and changing them needs a logged-in session and has no tool.",
+            "/projects/{projectId}/webhooks",
+            PAGE,
+        ),
+        read(
+            "list_webhook_deliveries",
+            "What a webhook sent, newest first, with the outcome of each delivery.",
+            "/webhooks/{webhookId}/deliveries",
+            PAGE,
+        ),
+        read(
             "list_stages",
             "Stages of a project in order.",
             "/projects/{projectId}/stages",

@@ -32,6 +32,10 @@ use crate::{
         TrainUpdateBody, TrainView,
     },
     versions::{StageStatusView, VersionPage, VersionPutBody, VersionUpdateBody, VersionView},
+    webhooks::{
+        WebhookCreate, WebhookCreated, WebhookDeliveryPage, WebhookDeliveryView, WebhookPage,
+        WebhookUpdate, WebhookView,
+    },
 };
 
 #[derive(OpenApi)]
@@ -95,7 +99,13 @@ use crate::{
         crate::sboms::list_sboms,
         crate::sboms::upload_sbom,
         crate::sboms::get_sbom,
-        crate::sboms::download_sbom
+        crate::sboms::download_sbom,
+        crate::webhooks::list_webhooks,
+        crate::webhooks::create_webhook,
+        crate::webhooks::get_webhook,
+        crate::webhooks::update_webhook,
+        crate::webhooks::delete_webhook,
+        crate::webhooks::list_webhook_deliveries
     ),
     components(schemas(
         Me,
@@ -173,7 +183,14 @@ use crate::{
         SbomView,
         SbomPage,
         SbomProblem,
-        ProblemField
+        ProblemField,
+        WebhookView,
+        WebhookCreate,
+        WebhookUpdate,
+        WebhookCreated,
+        WebhookPage,
+        WebhookDeliveryView,
+        WebhookDeliveryPage
     ))
 )]
 struct ApiDoc;

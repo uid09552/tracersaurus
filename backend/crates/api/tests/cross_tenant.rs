@@ -29,7 +29,7 @@ use tracersaurus_api::{
     Authentication, Limits, Metrics, TrainApi, api_key_routes, builtin_operations, history_routes,
     project_routes, release_routes, router_observed, schedule_routes, service_routes,
     sprint_routes, stage_event_routes, stage_routes, stage_rule_routes, staging_routes,
-    train_routes, v1, v1_with_mcp, version_routes,
+    train_routes, v1, v1_with_mcp, version_routes, webhook_routes,
 };
 use tracersaurus_application::{
     api_keys::ApiKeys,
@@ -48,8 +48,9 @@ use tracersaurus_application::{
     testing::{InMemoryProjects, SequentialKeys},
     trains::Trains,
     versions::Versions,
+    webhooks::{SigningSecret, SigningSecrets, Webhooks},
 };
-use tracersaurus_domain::{SprintSchedule, TenantId, TenantName};
+use tracersaurus_domain::{SprintSchedule, TenantId, TenantName, WebhookPolicy};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 type Fut<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
@@ -138,6 +139,13 @@ fn fixtures() -> Vec<(&'static str, Fixture)> {
         ("listLabels", Project),
         ("listTagKeys", Pending("T8.1")),
         ("updatePackageTags", Pending("T8.3")),
+        // Also with both tools in `tests/webhooks.rs`.
+        ("listWebhooks", Project),
+        ("createWebhook", Project),
+        ("getWebhook", Project),
+        ("updateWebhook", Project),
+        ("deleteWebhook", Project),
+        ("listWebhookDeliveries", Project),
     ]
 }
 
@@ -238,6 +246,12 @@ fn pending_means_no_route_and_a_checked_operation_has_one() -> TestResult {
                 .cloned(),
         )
         .chain(history_routes(history()).operations().iter().cloned())
+        .chain(
+            webhook_routes(webhooks_over(Arc::new(InMemoryProjects::default())))
+                .operations()
+                .iter()
+                .cloned(),
+        )
         .map(|o| (o.method.to_owned(), o.path))
         .collect();
     let operations = spec_operations()?;
@@ -485,6 +499,26 @@ fn trains() -> Arc<Trains> {
 fn stages() -> Arc<Stages> {
     Arc::new(Stages::new(
         Arc::new(InMemoryProjects::default()),
+        clock(),
+        Arc::new(Quiet),
+    ))
+}
+
+struct Secrets;
+
+impl SigningSecrets for Secrets {
+    fn secret(&self, _: &TenantId, webhook_id: &str) -> Option<SigningSecret> {
+        Some(SigningSecret::new(format!("whsec_{webhook_id}")))
+    }
+}
+
+fn webhooks_over(store: Arc<InMemoryProjects>) -> Arc<Webhooks> {
+    let policy = WebhookPolicy::new(&["hooks.example.com".to_owned()], &[])
+        .unwrap_or_else(|e| unreachable!("{e}"));
+    Arc::new(Webhooks::new(
+        store,
+        Arc::new(policy),
+        Arc::new(Secrets),
         clock(),
         Arc::new(Quiet),
     ))
@@ -1634,8 +1668,9 @@ async fn mcp_tools_never_reach_another_tenants_data() -> TestResult {
     .merge(stage_event_routes(stage_events))
     .merge(schedule_routes(schedule_over(store.clone())))
     .merge(sprint_routes(sprints_over(store.clone())))
-    .merge(staging_routes(board_over(store)))
-    .merge(history_routes(history()));
+    .merge(staging_routes(board_over(store.clone())))
+    .merge(history_routes(history()))
+    .merge(webhook_routes(webhooks_over(store)));
     let authentication = Authentication::Tokens(Arc::new(Authenticator::new(
         Arc::new(Verifier),
         Arc::new(Directory),
@@ -1776,7 +1811,20 @@ async fn mcp_tools_never_reach_another_tenants_data() -> TestResult {
         assert_eq!(denied["result"]["structuredContent"]["status"], 422);
         assert!(!denied.to_string().contains("Secret"), "{denied}");
     }
+    let (created, _, webhook) = send(
+        &app,
+        "acme",
+        "POST",
+        &format!("/projects/{project}/webhooks"),
+        None,
+        Some(
+            r#"{"name":"Secret-Hook","url":"https://hooks.example.com/x","events":["release.recorded"]}"#,
+        ),
+    )
+    .await?;
+    assert_eq!(created, StatusCode::CREATED, "{webhook}");
     let ids = json!({
+        "webhookId": webhook["webhook"]["id"],
         "projectId": project,
         "stageId": id_of(&stage)?,
         "serviceId": service,
@@ -1804,6 +1852,9 @@ async fn mcp_tools_never_reach_another_tenants_data() -> TestResult {
             .operations()
             .to_vec(),
         staging_routes(board_over(Arc::new(InMemoryProjects::default())))
+            .operations()
+            .to_vec(),
+        webhook_routes(webhooks_over(Arc::new(InMemoryProjects::default())))
             .operations()
             .to_vec(),
     ]
