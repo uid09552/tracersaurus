@@ -46,14 +46,17 @@ Every term used in [api/openapi.yaml](../../api/openapi.yaml) and the README fea
 * **Stage event.** An append-only fact about one service version at one stage, recorded through `recordStageEvent`:
   * **`planned`**, with a **planned date** (`plannedDate`, a plain date without time zone);
   * **`released`**, with an **actual time** (`actualAt`, an RFC 3339 UTC timestamp, defaulting to the server time);
-  * **`skipped`**, with a `reason`; allowed only on an optional stage.
+  * **`skipped`**, with a `reason`; allowed only on an optional stage;
+  * **`rolledBack`**, with a `reason` and an actual time (`actualAt`, defaulting to the server time and not later than it).
 
   Each event records `recordedAt`, `recordedBy` (an actor) and its **source**: `ci` (an API key) or `manual` (a logged-in person).
 * **Supersede.** To correct an earlier event by recording a new one that names it in `supersedes` and gives a `reason`. The superseded event stays in history with `supersededBy`. An event is **live** until it is superseded. "Live" applies only to stage events. The rules are in ADR 0001, C1.
 * **Stage state.** The derived state of a service version at a stage: `released`, `skipped`, `planned` or `notPlanned`, from its live events in that order of precedence. Among live `planned` events, the newest by `recordedAt` gives the planned date (ADR 0001, C1).
-* **Stage status.** The stage state together with the stage's requirement, planned date and actual time, as returned per stage on a service version.
-* **Release time.** The actual time of the live `released` event of a service version at its project's release-of-record stage. Derived, never stored. A service version without one has no release time yet. This is the answer to "when was it released".
-* **Staging board.** For one project, per service and per stage (the README's **staging view**): `latestReleased` is the service version whose live `released` event at that stage has the newest actual time, ties broken by the higher version in total order (section 3); `nextPlanned` is the service version in state `planned` there with the earliest planned date, ties broken by the lower version in total order.
+* **Stage status.** The stage state together with the stage's requirement, planned date and actual time, as returned per stage on a service version. While a released version is rolled back from the stage, the status also has `rolledBackAt`; the state stays `released`.
+* **Roll back.** To take a published service version back from a stage with a `rolledBack` event. Nothing is deleted, and the version can be released there again. The live `released` and `rolledBack` events of a version at a stage alternate by actual time, then `recordedAt`, starting with `released` (REQ-EVT-012).
+* **Published.** A service version is published to a stage from the time of a `released` event until the time of the next `rolledBack` event.
+* **Release time.** The actual time of the newest live `released` event of a service version at its project's release-of-record stage. Derived, never stored. A service version without one has no release time yet. This is the answer to "when was it released". A rollback does not change it.
+* **Staging board.** For one project, per service and per stage (the README's **staging view**): `latestReleased` is the service version published to that stage whose newest live `released` event there has the newest actual time, ties broken by the higher version in total order (section 3); `nextPlanned` is the service version in state `planned` there with the earliest planned date, ties broken by the lower version in total order.
 * **Schedule.** The planned and actual stage dates in a date range, both ends inclusive, one **schedule entry** per (service version, stage) with a planned date or an actual time in the range. Each entry carries the service version, its `projectName`, the stage and `releaseOfRecord`. The README's **release calendar** (weekly and monthly views) and **table view** read it.
 * **Late** (REQ-SCH-001). A schedule entry is late when it has a planned date and either the state is `planned` and the planned date is before today (UTC), or the stage was released on a later UTC date than the planned date. This follows `ScheduleEntry.late` in the contract.
 * **Idempotency key.** The required `Idempotency-Key` header on `recordStageEvent`, 8 to 128 characters. The same key with the same body returns the original event; the same key with a different body is a conflict (409). Its scope and retention are contract gap 24. `putServiceVersion` and `addDependency` need no key: they are idempotent by their natural key.
@@ -136,12 +139,12 @@ Cardinalities in words:
 * A stage rule is unique per (tenant, service, stage).
 * A dependency has exactly one target: a package or a service version. It has an SBOM revision exactly when its origin is `sbom`, and that revision belongs to the dependency's own service version.
 * An event supersedes at most one event and is superseded at most once, and only an event of the same service version and stage.
-* A service version has at most one live `released` event per stage.
+* The live `released` and `rolledBack` events of a service version at a stage alternate, starting with `released`: it is published to a stage at most once at a time.
 
 The diagram names columns to show keys and references. The schema itself is designed and approved in the migration tasks (T1.3 onward). Those tasks must solve, at least:
 
 * foreign keys that also tie a stage event or stage rule to a stage of the same project, and an SBOM dependency to a revision of the same service version;
-* a way for the database to enforce "at most one live `released` per stage", since "live" is derived;
+* a way to enforce that releases and rollbacks alternate per stage, also for concurrent writers, since "live" is derived;
 * a stored, locale-independent sort key for version order (section 3), so `sort=version` can use cursor pagination;
 * an index on the package key that survives long keys (for example on a hash of the key).
 

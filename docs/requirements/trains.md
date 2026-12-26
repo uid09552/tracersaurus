@@ -3,7 +3,7 @@
 * Status: Approved in the session
 * Approver: max rgbg, in the session ("Implement it", "Ja")
 * Task: T4.8 (issue to be created after approval)
-* Scenarios: [features/trains.feature](features/trains.feature)
+* Scenarios: [features/trains.feature](features/trains.feature), [features/rollback-ui.feature](features/rollback-ui.feature)
 * Sources: [ADR 0018](../decisions/0018-release-trains-and-milestones.md), [glossary](00-glossary.md) (Schedule, Late, Release time), [schedule.md](schedule.md)
 
 A **release train** (train) is a named, dated group of service versions in one project. A **milestone** is a dated checkpoint of a train. A **stage window** is the span of dates a train's members have at one stage. New glossary entries: *Release train*, *Train member*, *Milestone*, *Stage window* (to be added to the glossary with approval of this file). "Release" keeps its meaning: a service version.
@@ -26,3 +26,4 @@ A **release train** (train) is a named, dated group of service versions in one p
 | REQ-TRN-014 | The UI has a train page: dates, members with stage status, milestones with state, and the actions of REQ-TRN-004 to REQ-TRN-009 for a `user`. |
 | REQ-TRN-015 | Every train, member and milestone write is audited; every operation has a REST route, an MCP tool and a cross-tenant test (second tenant gets 404). |
 | REQ-TRN-016 | Out of scope: gates that block a promotion, automatic deployments, dependencies between milestones, critical-path calculation, trains across projects (ADR 0018 D7). |
+| REQ-TRN-017 | A train member that is rolled back from a stage does not count as done at that stage, so the train is not "Released" and the version page does not tick the step. Approved by the user, 2026-12-26. |

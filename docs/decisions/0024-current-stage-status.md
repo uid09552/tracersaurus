@@ -33,3 +33,7 @@ their events.
 * Every stage event costs one extra row write.
 * The migration fills the table from existing events; on a large database it
   takes time and holds locks.
+
+## Note: publications (2026-12-26)
+
+Approved by the user, 2026-12-26 ([design](../designs/roll-back-release.md)). A version can be rolled back from a stage, so "released" no longer means "published there". A second derived table, `stage_publications`, holds one row for each period in which a version is published to a stage, under the same rules as `stage_status`: row-level security, read-only for the application role, kept by the same triggers. The current board picks `latestReleased` from its open periods; `stage_status` still gives `nextPlanned`. The period rules exist in `publications` of the domain and in the trigger, and the same test compares them. No technology or boundary is added.

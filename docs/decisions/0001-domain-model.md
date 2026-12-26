@@ -164,3 +164,12 @@ Review: eight fresh-context Goldfish reviewers read the first draft; their findi
 14. **Rule in force.** Add `requirementAtEvent` to `skipped` stage events.
 15. **Re-upload of an earlier revision.** `uploadSbom` adds a new current revision instead of returning the existing one.
 16. **Supersede rules.** Document the 409 and 422 cases from C1 on `recordStageEvent`.
+
+## Amendment: rollback (2026-12-26)
+
+Approved by the user, 2026-12-26 ([design](../designs/roll-back-release.md)). A new event kind `rolledBack` takes a version back from a stage. It replaces two rules above:
+
+* "At most one live `released` event per service version and stage" becomes: the live `released` and `rolledBack` events of a version at a stage alternate by actual time, then `recordedAt`, starting with `released`. A version is published from a release until the next rollback, and can be released again after it. The only two releases that may follow each other are a release and the one that supersedes its rollback with the same actual time; they count as one.
+* "A version is released to a stage once" (Rollback and redeploy) no longer holds. A rollback never counts toward the release time, which is the actual time of the newest live `released` event.
+
+The database cannot express the alternation as a unique constraint: writers for one version are serialized by the lock on its row, and a concurrency test covers it.
