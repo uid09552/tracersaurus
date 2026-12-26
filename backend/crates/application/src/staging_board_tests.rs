@@ -427,3 +427,32 @@ async fn another_tenant_gets_not_found() {
         .await;
     assert_eq!(unknown.err(), Some(BoardError::NotFound));
 }
+
+#[tokio::test]
+async fn a_rolled_back_version_is_not_the_latest() {
+    let w = world().await;
+    let s = w.service("orders").await;
+    let old = w.version(&s, "2.4.0").await;
+    let new = w.version(&s, "2.5.0").await;
+    w.released(&old, 0, "2027-01-02T10:00:00Z").await;
+    w.released(&new, 0, "2027-01-10T09:30:00Z").await;
+    let latest = |board: Board| {
+        board.rows[0].cells[0]
+            .latest_released
+            .as_ref()
+            .map(|r| r.version.clone())
+    };
+    assert_eq!(latest(w.get().await).as_deref(), Some("2.5.0"));
+    for (version, expected) in [(&new, Some("2.4.0")), (&old, None)] {
+        let mut back = event(
+            &w.stages[0],
+            EventKind::RolledBack,
+            None,
+            Some("2027-01-11T11:00:00Z"),
+        );
+        back.reason = Some("errors".to_owned());
+        w.record(version, back).await;
+        assert_eq!(latest(w.get().await).as_deref(), expected);
+    }
+    assert!(w.get().await.rows[0].cells[0].next_planned.is_none());
+}

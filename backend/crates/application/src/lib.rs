@@ -36,6 +36,8 @@ mod api_keys_tests;
 #[cfg(test)]
 mod dependencies_tests;
 #[cfg(test)]
+mod dependents_tests;
+#[cfg(test)]
 mod package_search_tests;
 #[cfg(test)]
 mod packages_tests;

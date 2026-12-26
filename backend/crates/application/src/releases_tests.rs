@@ -545,3 +545,76 @@ async fn the_rule_of_the_service_holds_for_a_release_call() {
         .await;
     assert!(!released.created);
 }
+
+// ---- after a rollback (REQ-VER-013) ----
+
+impl World {
+    async fn rolled_back(&self, version: &str, at: Option<&str>) {
+        let stage = self.history(version).await[0].stage_id.clone();
+        let input = NewStageEvent {
+            stage_id: stage,
+            kind: EventKind::RolledBack,
+            planned_date: None,
+            actual_at: at.map(str::to_owned),
+            reason: Some("errors".to_owned()),
+            supersedes: None,
+        };
+        let key = format!("rollback-{}", self.history(version).await.len());
+        self.events
+            .record(&self.who, version, Some(&key), input)
+            .await
+            .unwrap_or_else(|e| unreachable!("{e:?}"));
+    }
+}
+
+#[tokio::test]
+async fn a_call_without_a_date_or_with_todays_releases_a_rolled_back_stage_again() {
+    for date in [None, Some(TODAY)] {
+        let w = world().await;
+        let version = w.ok(at("prod", Some("2027-01-10"), None)).await.version.id;
+        w.rolled_back(&version, Some("2027-01-12T08:00:00Z")).await;
+        w.ok(at("prod", date, None)).await;
+        let events = w.history(&version).await;
+        assert_eq!(events.len(), 3, "{date:?}");
+        assert_eq!(events[2].kind, EventKind::Released);
+        assert_eq!(events[2].actual_at, Some(events[2].recorded_at));
+        // Published again: repeating records nothing.
+        w.ok(at("prod", date, None)).await;
+        assert_eq!(w.history(&version).await.len(), 3);
+        // So does the date of the earlier release, and any other is refused.
+        w.ok(at("prod", Some("2027-01-10"), None)).await;
+        assert_eq!(w.history(&version).await.len(), 3);
+        let other = w.register(at("prod", Some("2027-01-11"), None)).await;
+        assert!(
+            matches!(other, Err(ReleaseError::AlreadyReleased(_))),
+            "{other:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_call_about_an_earlier_time_of_a_rolled_back_stage_records_nothing() {
+    let w = world().await;
+    let version = w.ok(at("prod", Some("2027-01-10"), None)).await.version.id;
+    w.rolled_back(&version, Some("2027-01-12T00:00:00Z")).await;
+    // The date of the release, and a plan.
+    w.ok(at("prod", Some("2027-01-10"), None)).await;
+    w.ok(at("prod", Some(TOMORROW), Some("planned"))).await;
+    assert_eq!(w.history(&version).await.len(), 2);
+    // Midnight of these days is not after the rollback.
+    for date in ["2027-01-09", "2027-01-12"] {
+        let refused = w.register(at("prod", Some(date), None)).await;
+        assert!(
+            matches!(refused, Err(ReleaseError::AlreadyReleased(_))),
+            "{date}: {refused:?}"
+        );
+    }
+    // A later day is a release at that time.
+    w.ok(at("prod", Some(YESTERDAY), None)).await;
+    let events = w.history(&version).await;
+    assert_eq!(events.len(), 3);
+    assert_eq!(
+        events[2].actual_at,
+        parse_rfc3339(&format!("{YESTERDAY}T00:00:00Z"))
+    );
+}

@@ -147,14 +147,31 @@ impl StageRecord {
         let now = derive_status(&facts);
         let recorded_at = last.map_or(self.at, |l| self.at.max(l + Duration::from_micros(1)));
         let (kind, planned_date, actual_at) = match (&self.step, now.state) {
-            (Step::Released { date, .. }, StageState::Released) => {
+            (Step::Released { date, time }, StageState::Released) => {
+                // The date of any release of the stage repeats that call.
+                let repeated = date.as_ref().is_some_and(|date| {
+                    facts.iter().any(|e| {
+                        e.kind == EventKind::Released
+                            && !e.superseded
+                            && e.actual_at.is_some_and(|at| utc_date(at) == *date)
+                    })
+                });
+                if repeated {
+                    return Ok(None);
+                }
                 let stands = now.actual_at.unwrap_or(recorded_at);
-                return match date {
-                    Some(date) if *date != utc_date(stands) => {
-                        Err(ReleaseError::AlreadyReleased(stands))
+                match (now.rolled_back_at, date, time) {
+                    (None, None, _) => return Ok(None),
+                    // Rolled back: without a date, or with today's, it is released
+                    // now; never before the rollback, whatever the clocks say.
+                    (Some(back), _, None) => {
+                        (EventKind::Released, None, Some(recorded_at.max(back)))
                     }
-                    _ => Ok(None),
-                };
+                    (Some(back), _, Some(time)) if *time > back => {
+                        (EventKind::Released, None, Some(*time))
+                    }
+                    _ => return Err(ReleaseError::AlreadyReleased(stands)),
+                }
             }
             (Step::Planned { .. }, StageState::Released) => return Ok(None),
             (Step::Planned { .. }, StageState::Skipped) => {

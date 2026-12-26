@@ -245,7 +245,8 @@ fn cell(stage_id: &str, requirement: Requirement, versions: &[&BoardVersion]) ->
         let status = derive_status(facts);
         let order = rank(&version.version);
         match (status.state, status.actual_at, status.planned_date) {
-            (StageState::Released, Some(at), _) => {
+            // A rolled back version is not published here (REQ-BOARD-004).
+            (StageState::Released, Some(at), _) if status.rolled_back_at.is_none() => {
                 // Newest time wins; equal times go to the higher version.
                 let better = released
                     .as_ref()

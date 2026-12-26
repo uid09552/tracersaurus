@@ -9,7 +9,7 @@ use std::{
     time::{Duration, UNIX_EPOCH},
 };
 
-use tracersaurus_domain::{EventKind, Role, StageState, TenantId, TenantName};
+use tracersaurus_domain::{EventKind, Role, StageState, TenantId, TenantName, parse_rfc3339};
 
 use crate::{
     auth::{AuthContext, AuthMethod},
@@ -519,4 +519,25 @@ async fn another_tenant_sees_nothing() {
         .await
         .unwrap_or_else(|e| unreachable!("{e:?}"));
     assert!(page.items.is_empty());
+}
+
+#[tokio::test]
+async fn a_rolled_back_release_keeps_its_date_and_says_when() {
+    let w = world().await;
+    let s = w.service("orders").await;
+    let v = w.version(&s, "2.5.0").await;
+    w.released(&v, 2, "2027-01-10T09:30:00Z").await;
+    let mut back = event(
+        &w.stages[2],
+        EventKind::RolledBack,
+        None,
+        Some("2027-01-12T11:00:00Z"),
+    );
+    back.reason = Some("errors".to_owned());
+    w.record(&v, back).await;
+    let page = w.between("2027-01-01", "2027-01-31").await;
+    let item = &page.items[0];
+    assert_eq!(item.state, StageState::Released);
+    assert_eq!(item.actual_at, parse_rfc3339("2027-01-10T09:30:00Z"));
+    assert_eq!(item.rolled_back_at, parse_rfc3339("2027-01-12T11:00:00Z"));
 }

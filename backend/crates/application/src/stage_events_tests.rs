@@ -3,10 +3,10 @@
 use std::{
     collections::BTreeMap,
     sync::{Arc, Mutex},
-    time::{Duration, UNIX_EPOCH},
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-use tracersaurus_domain::{EventKind, Role, StageState, TenantId, TenantName};
+use tracersaurus_domain::{EventKind, Role, StageState, TenantId, TenantName, parse_rfc3339};
 
 use crate::{
     auth::{AuthContext, AuthMethod},
@@ -632,4 +632,204 @@ async fn the_status_of_an_unknown_version_is_not_found() {
         w.events.status(&stranger, &w.version).await.unwrap_err(),
         StageEventError::NotFound
     );
+}
+
+// ---- rollbacks (REQ-EVT-011 to 013) ----
+
+const RELEASE: &str = "2027-01-10T08:00:00Z";
+const ROLLBACK: &str = "2027-01-12T08:00:00Z";
+
+fn rolled_back(stage: &str, at: Option<&str>) -> NewStageEvent {
+    NewStageEvent {
+        kind: EventKind::RolledBack,
+        reason: Some("checkout errors".to_owned()),
+        ..released(stage, at)
+    }
+}
+
+impl World {
+    async fn put(&self, n: u32, input: NewStageEvent) -> StageEventItem {
+        self.record(&format!("rollback-key-{n}"), input)
+            .await
+            .unwrap_or_else(|e| unreachable!("{e:?}"))
+            .event
+    }
+
+    async fn conflicts(&self, n: u32, input: NewStageEvent) {
+        let before = self.history().await;
+        let answer = self.record(&format!("rollback-key-{n}"), input).await;
+        assert!(
+            matches!(answer, Err(StageEventError::Conflict(_))),
+            "{answer:?}"
+        );
+        assert_eq!(self.history().await, before);
+    }
+
+    /// State, newest release and rollback time of the stage.
+    async fn at_stage(&self, stage: &str) -> (StageState, Option<SystemTime>, Option<SystemTime>) {
+        let (items, _) = self
+            .events
+            .status(&self.who, &self.version)
+            .await
+            .unwrap_or_else(|e| unreachable!("{e:?}"));
+        items
+            .into_iter()
+            .find(|s| s.stage_id == stage)
+            .map(|s| (s.state, s.actual_at, s.rolled_back_at))
+            .unwrap_or_else(|| unreachable!("no stage"))
+    }
+}
+
+fn time(text: &str) -> Option<SystemTime> {
+    parse_rfc3339(text)
+}
+
+#[tokio::test]
+async fn a_rollback_keeps_the_state_and_the_release_time() {
+    let w = world().await;
+    let prod = w.record_stage();
+    w.put(1, released(&prod, Some(RELEASE))).await;
+    let back = w.put(2, rolled_back(&prod, Some(ROLLBACK))).await;
+    assert_eq!(back.actual_at, time(ROLLBACK));
+    assert_eq!(back.requirement_at_event, None);
+    assert_eq!(
+        w.at_stage(&prod).await,
+        (StageState::Released, time(RELEASE), time(ROLLBACK))
+    );
+    let (_, released_at) = w
+        .events
+        .status(&w.who, &w.version)
+        .await
+        .unwrap_or_else(|e| unreachable!("{e:?}"));
+    assert_eq!(released_at, time(RELEASE));
+    // Released again, without `supersedes`; the release time moves.
+    let again = w.put(3, released(&prod, None)).await;
+    assert_eq!(
+        w.at_stage(&prod).await,
+        (StageState::Released, again.actual_at, None)
+    );
+}
+
+#[tokio::test]
+async fn a_rollback_needs_a_reason_and_is_not_in_the_future() {
+    let w = world().await;
+    let prod = w.record_stage();
+    w.put(1, released(&prod, Some(RELEASE))).await;
+    let mut input = rolled_back(&prod, None);
+    input.reason = None;
+    let error = w.record("rollback-key-2", input).await.unwrap_err();
+    assert_eq!(problem_pointers(error), ["/reason"]);
+    let mut input = rolled_back(&prod, None);
+    input.planned_date = Some("2027-02-01".to_owned());
+    let error = w.record("rollback-key-3", input).await.unwrap_err();
+    assert_eq!(problem_pointers(error), ["/plannedDate"]);
+    // The server time is 2027-01-15T08:00:00Z.
+    let input = rolled_back(&prod, Some("2027-01-15T08:00:01Z"));
+    let error = w.record("rollback-key-4", input).await.unwrap_err();
+    assert_eq!(problem_pointers(error), ["/actualAt"]);
+    let back = w.put(5, rolled_back(&prod, None)).await;
+    assert_eq!(back.actual_at, Some(back.recorded_at));
+}
+
+#[tokio::test]
+async fn releases_and_rollbacks_alternate() {
+    let w = world().await;
+    let prod = w.record_stage();
+    // Nothing to roll back.
+    w.conflicts(1, rolled_back(&prod, None)).await;
+    let release = w.put(2, released(&prod, Some(RELEASE))).await;
+    // Before the release, and a second release while published.
+    w.conflicts(3, rolled_back(&prod, Some("2027-01-09T08:00:00Z")))
+        .await;
+    w.conflicts(4, released(&prod, Some("2027-01-11T08:00:00Z")))
+        .await;
+    w.conflicts(5, released(&prod, Some(RELEASE))).await;
+    w.put(6, rolled_back(&prod, Some(ROLLBACK))).await;
+    // Twice; the release moved behind its rollback, or to the same time; a
+    // second release with the time of the first; the release turned into a plan.
+    w.conflicts(7, rolled_back(&prod, Some("2027-01-13T08:00:00Z")))
+        .await;
+    for (n, at) in [(8, "2027-01-13T08:00:00Z"), (9, ROLLBACK)] {
+        let moved = correcting(&release, released(&prod, Some(at)));
+        w.conflicts(n, moved).await;
+    }
+    w.conflicts(10, released(&prod, Some(RELEASE))).await;
+    let retracted = correcting(&release, planned(&prod, "2027-02-01"));
+    w.conflicts(11, retracted).await;
+    w.conflicts(12, skipped(&prod, "not needed")).await;
+}
+
+#[tokio::test]
+async fn a_wrong_rollback_is_corrected() {
+    let w = world().await;
+    let prod = w.record_stage();
+    w.put(1, released(&prod, Some(RELEASE))).await;
+    let back = w.put(2, rolled_back(&prod, Some(ROLLBACK))).await;
+    // A wrong time: moving it to the time of the release is accepted.
+    let moved = w
+        .put(3, correcting(&back, rolled_back(&prod, Some(RELEASE))))
+        .await;
+    assert_eq!(w.at_stage(&prod).await.2, time(RELEASE));
+    // It never happened: only a release with the time of the release it ended.
+    let other = correcting(&moved, released(&prod, Some("2027-01-09T08:00:00Z")));
+    w.conflicts(4, other).await;
+    let undone = w
+        .put(5, correcting(&moved, released(&prod, Some(RELEASE))))
+        .await;
+    assert_eq!(
+        w.at_stage(&prod).await,
+        (StageState::Released, time(RELEASE), None)
+    );
+    // The two count as one: one rollback ends both.
+    w.conflicts(6, released(&prod, None)).await;
+    w.conflicts(7, correcting(&undone, skipped(&prod, "no")))
+        .await;
+    w.put(8, rolled_back(&prod, None)).await;
+    assert!(w.at_stage(&prod).await.2.is_some());
+}
+
+#[tokio::test]
+async fn a_later_release_is_superseded_before_a_false_rollback() {
+    let w = world().await;
+    let prod = w.record_stage();
+    w.put(1, released(&prod, Some(RELEASE))).await;
+    let back = w.put(2, rolled_back(&prod, Some(ROLLBACK))).await;
+    let later = w
+        .put(3, released(&prod, Some("2027-01-13T08:00:00Z")))
+        .await;
+    w.conflicts(4, correcting(&back, released(&prod, Some(RELEASE))))
+        .await;
+    w.put(5, correcting(&later, planned(&prod, "2027-02-01")))
+        .await;
+    w.put(6, correcting(&back, released(&prod, Some(RELEASE))))
+        .await;
+    assert_eq!(
+        w.at_stage(&prod).await,
+        (StageState::Released, time(RELEASE), None)
+    );
+}
+
+#[tokio::test]
+async fn a_plan_after_a_rollback_keeps_the_state() {
+    let w = world().await;
+    let prod = w.record_stage();
+    w.put(1, released(&prod, Some(RELEASE))).await;
+    w.put(2, rolled_back(&prod, Some(ROLLBACK))).await;
+    w.put(3, planned(&prod, "2027-02-01")).await;
+    assert_eq!(
+        w.at_stage(&prod).await,
+        (StageState::Released, time(RELEASE), time(ROLLBACK))
+    );
+}
+
+#[tokio::test]
+async fn of_two_rollbacks_at_once_one_succeeds() {
+    let w = world().await;
+    let prod = w.record_stage();
+    w.put(1, released(&prod, Some(RELEASE))).await;
+    let (a, b) = tokio::join!(
+        w.record("rollback-key-a", rolled_back(&prod, None)),
+        w.record("rollback-key-b", rolled_back(&prod, None)),
+    );
+    assert_eq!([a.is_ok(), b.is_ok()].iter().filter(|ok| **ok).count(), 1);
 }

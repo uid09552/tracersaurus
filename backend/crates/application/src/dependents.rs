@@ -77,7 +77,7 @@ pub trait DependentRepository: Send + Sync {
 pub struct DependentQuery {
     pub transitive: bool,
     pub project_id: Option<String>,
-    /// Only service versions released to this stage.
+    /// Only service versions published to this stage: released and not rolled back.
     pub stage_id: Option<String>,
     pub include_archived: bool,
     pub limit: u32,
@@ -208,10 +208,12 @@ impl Dependents {
                     .remove(&row.service_version_id)
                     .ok_or(DependentError::Unavailable)?;
                 if let Some(stage) = &query.stage_id {
-                    let released = stages
-                        .iter()
-                        .any(|s| &s.stage_id == stage && s.state == StageState::Released);
-                    if !released {
+                    let published = stages.iter().any(|s| {
+                        &s.stage_id == stage
+                            && s.state == StageState::Released
+                            && s.rolled_back_at.is_none()
+                    });
+                    if !published {
                         continue;
                     }
                 }

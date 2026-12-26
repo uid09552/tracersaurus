@@ -34,7 +34,10 @@ pub use role::Role;
 pub use schedule::{is_late, planned_date, utc_date};
 pub use service::{check_purl, check_tags};
 pub use sprints::{SprintError, SprintSchedule, SprintSegment};
-pub use stage_state::{EventFacts, EventKind, StageState, StageStatus, derive_status, is_date};
+pub use stage_state::{
+    EventFacts, EventKind, Publication, StageState, StageStatus, alternates, derive_status,
+    is_date, publications,
+};
 pub use tenant::{
     DEV_TENANT_NAME, TenantDisplayName, TenantDisplayNameError, TenantId, TenantIdError,
     TenantName, TenantNameError,
