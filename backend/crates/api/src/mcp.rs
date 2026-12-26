@@ -277,7 +277,7 @@ fn tools() -> Vec<Tool> {
             idempotency: true,
             ..write(
                 "record_stage_event",
-                "Plan, release, skip or correct a stage of a service version.",
+                "Plan, release, skip, roll back or correct a stage of a service version.",
                 Method::POST,
                 "/service-versions/{serviceVersionId}/stage-events",
                 No,

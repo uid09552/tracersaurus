@@ -72,6 +72,10 @@ pub(crate) struct ScheduleEntryView {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     actual_at: Option<String>,
+    /// As on `StageStatus`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false, schema_with = crate::services::a_string)]
+    rolled_back_at: Option<String>,
     late: bool,
     /// Only present with `includeArchived=true`.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -102,6 +106,7 @@ fn entry(item: &ScheduleItem, with_archived: bool) -> ScheduleEntryView {
         state: item.state.as_str(),
         planned_date: item.planned_date.clone(),
         actual_at: item.actual_at.map(rfc3339),
+        rolled_back_at: item.rolled_back_at.map(rfc3339),
         late: item.late,
         archived: with_archived.then_some(item.archived),
     }

@@ -2,7 +2,12 @@
 //! with in-memory stores (ADR 0014). Only the features listed in `FEATURES` have steps yet;
 //! a step without an implementation fails the run, so a listed feature is never half-covered.
 
-use std::{collections::HashMap, fmt, sync::Arc, time::SystemTime};
+use std::{
+    collections::HashMap,
+    fmt,
+    sync::{Arc, Mutex, PoisonError},
+    time::SystemTime,
+};
 
 use axum::{Router, body::Body, http::Request};
 use cucumber::{World, given, then, when};
@@ -10,19 +15,22 @@ use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use tower::ServiceExt;
 use tracersaurus_api::{
-    Authentication, Limits, Metrics, TrainApi, project_routes, release_routes, router_observed,
-    service_routes, stage_event_routes, stage_routes, stage_rule_routes, train_routes, v1,
-    version_routes,
+    Authentication, Limits, Metrics, TrainApi, dependents_routes, project_routes, release_routes,
+    router_observed, schedule_routes, service_routes, stage_event_routes, stage_routes,
+    stage_rule_routes, staging_routes, train_routes, v1, version_routes,
 };
 use tracersaurus_application::{
     auth::{AuthContext, AuthMethod},
-    ports::{AuditEvent, AuditLog, FixedClock, Readiness},
+    dependents::Dependents,
+    ports::{AuditEvent, AuditLog, Clock, Readiness},
     projects::Projects,
     releases::Releases,
+    schedule::Schedule,
     services::Services,
     stage_events::StageEvents,
     stage_rules::StageRules,
     stages::Stages,
+    staging_board::StagingBoard,
     testing::InMemoryProjects,
     trains::Trains,
     versions::Versions,
@@ -31,6 +39,8 @@ use tracersaurus_domain::{Role, TenantId, TenantName};
 
 #[path = "bdd/releases.rs"]
 mod releases;
+#[path = "bdd/rollback.rs"]
+mod rollback;
 
 const FEATURES: &[&str] = &[
     "../../../docs/requirements/features/services.feature",
@@ -38,6 +48,7 @@ const FEATURES: &[&str] = &[
     // stages.feature has steps but is not listed: REQ-STAGE-001 expects positions
     // 1, 2, 3 and the API contract starts at 0. A person decides which is right.
     "../../../docs/requirements/features/versions.feature",
+    "../../../docs/requirements/features/rollback.feature",
 ];
 const ACME: &str = "0b6f6a3e-1f6e-4c8b-9a7e-0f4b8c1d2e3f";
 const GLOBEX: &str = "7c1d2e3f-4a5b-4c6d-8e7f-1a2b3c4d5e6f";
@@ -47,6 +58,21 @@ struct Ready;
 impl Readiness for Ready {
     fn is_ready(&self) -> std::pin::Pin<Box<dyn std::future::Future<Output = bool> + Send + '_>> {
         Box::pin(async { true })
+    }
+}
+
+/// The server time of a scenario; a step can set it.
+struct ScenarioClock(Mutex<SystemTime>);
+
+impl ScenarioClock {
+    fn set(&self, now: SystemTime) {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = now;
+    }
+}
+
+impl Clock for ScenarioClock {
+    fn now(&self) -> SystemTime {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
@@ -67,6 +93,14 @@ struct Scenario {
     events: Arc<StageEvents>,
     trains: Arc<Trains>,
     releases: Arc<Releases>,
+    schedule: Arc<Schedule>,
+    board: Arc<StagingBoard>,
+    dependents: Arc<Dependents>,
+    /// What `dependents` answers from.
+    contents: Arc<rollback::Contents>,
+    clock: Arc<ScenarioClock>,
+    /// The history before the step that is checked against it.
+    history_before: Vec<Value>,
     /// (project name, what) to the path that reads it back.
     records: Vec<(String, String)>,
     role: Role,
@@ -103,20 +137,28 @@ impl fmt::Debug for Scenario {
 impl Scenario {
     fn new() -> Self {
         let store = Arc::new(InMemoryProjects::default());
-        let clock = Arc::new(FixedClock(
+        let clock = Arc::new(ScenarioClock(Mutex::new(
             SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_803_859_200),
+        )));
+        let events = Arc::new(StageEvents::new(
+            store.clone(),
+            clock.clone(),
+            Arc::new(Quiet),
         ));
+        let contents = Arc::new(rollback::Contents::default());
         Self {
             projects: Arc::new(Projects::new(store.clone(), clock.clone(), Arc::new(Quiet))),
             services: Arc::new(Services::new(store.clone(), clock.clone(), Arc::new(Quiet))),
             stages: Arc::new(Stages::new(store.clone(), clock.clone(), Arc::new(Quiet))),
             rules: Arc::new(StageRules::new(store.clone(), Arc::new(Quiet))),
             versions: Arc::new(Versions::new(store.clone(), clock.clone(), Arc::new(Quiet))),
-            events: Arc::new(StageEvents::new(
-                store.clone(),
-                clock.clone(),
-                Arc::new(Quiet),
-            )),
+            schedule: Arc::new(Schedule::new(store.clone(), clock.clone())),
+            board: Arc::new(StagingBoard::new(store.clone(), store.clone())),
+            dependents: Arc::new(Dependents::new(contents.clone(), events.clone())),
+            contents,
+            clock: clock.clone(),
+            history_before: Vec::new(),
+            events,
             releases: Arc::new(Releases::new(store.clone(), clock.clone(), Arc::new(Quiet))),
             trains: Arc::new(Trains::new(store.clone(), store, clock, Arc::new(Quiet))),
             records: Vec::new(),
@@ -163,6 +205,9 @@ impl Scenario {
                     .merge(version_routes(self.versions.clone(), self.events.clone()))
                     .merge(stage_event_routes(self.events.clone()))
                     .merge(release_routes(self.releases.clone(), self.events.clone()))
+                    .merge(schedule_routes(self.schedule.clone()))
+                    .merge(staging_routes(self.board.clone()))
+                    .merge(dependents_routes(self.dependents.clone()))
                     .merge(train_routes(TrainApi {
                         trains: self.trains.clone(),
                         versions: self.versions.clone(),

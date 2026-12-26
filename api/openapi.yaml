@@ -569,6 +569,7 @@ paths:
         Creates the service and the version if they do not exist, updates the fields that are sent, and records the stage event.
         Without `stage` only the version is registered. `kind` is `released` unless sent; a release without `date` is recorded now, and a plan needs a `date`.
         Repeating a call records nothing new. A stage that is already released on another date is 409 with the problem type `https://tracersaurus.dev/problems/stage-already-released`: correct it with `recordStageEvent` and `supersedes`.
+        A version that was rolled back from the stage is released again by a call without `date` or with today's.
         An archived project, service or version is 409 and is not restored. A refused call stores nothing.
         A version that would be created and does not follow the service's `versionRule` is 422 (`/version`).
       x-roles: [user]
@@ -874,11 +875,13 @@ paths:
         Events are append-only. A correction is a new event with `supersedes` and a `reason`.
         Idempotent by `Idempotency-Key`: the same key and body returns the original event (200);
         the same key with a different body returns 409.
-        A `released` event for a stage that already has a different actual time returns 409
-        unless it supersedes the earlier event.
+        A `released` event for a stage that is released and not rolled back returns 409
+        unless it has the same actual time or supersedes the earlier event.
+        A `rolledBack` event ends a release (a rollback). Releases and rollbacks of a version at a stage alternate by actual time; an event that breaks this gets 409.
+        After a rollback the version can be released again.
         A `skipped` event on a mandatory stage returns 422, and so does a `planned` event without `plannedDate`.
         A `skipped` event stores the rule in force as `requirementAtEvent`.
-        A `released` or `skipped` event while a live `released` event exists returns 409 unless it supersedes it.
+        A `skipped` event while a live `released` event exists returns 409 unless it supersedes it.
         `supersedes` must name a live event of the same service version and stage (422 otherwise). An event that is already superseded gets 409 on a second attempt.
       x-roles: [user]
       parameters:
@@ -895,6 +898,8 @@ paths:
                 value: { stageId: 3f0c9a52-5b1d-4b5e-8f0a-1c2d3e4f5a6b, kind: released, actualAt: '2027-01-16T09:30:00Z' }
               skip:
                 value: { stageId: 6a7b8c9d-0e1f-4a2b-9c3d-4e5f6a7b8c9d, kind: skipped, reason: Hotfix goes straight to prod }
+              rollBack:
+                value: { stageId: 3f0c9a52-5b1d-4b5e-8f0a-1c2d3e4f5a6b, kind: rolledBack, reason: Checkout errors }
       responses:
         '200':
           description: Replay of an earlier identical request
@@ -1028,7 +1033,7 @@ paths:
           schema: { $ref: '#/components/schemas/Id' }
         - name: stageId
           in: query
-          description: Only service versions that were released to this stage.
+          description: Only service versions that are published to this stage (released and not rolled back).
           schema: { $ref: '#/components/schemas/Id' }
         - $ref: '#/components/parameters/IncludeArchived'
         - $ref: '#/components/parameters/Limit'
@@ -1292,7 +1297,7 @@ paths:
           schema: { $ref: '#/components/schemas/Id' }
         - name: stageId
           in: query
-          description: Only service versions that were released to this stage.
+          description: Only service versions that are published to this stage (released and not rolled back).
           schema: { $ref: '#/components/schemas/Id' }
         - $ref: '#/components/parameters/Limit'
         - $ref: '#/components/parameters/Cursor'
@@ -2358,6 +2363,9 @@ components:
         state: { $ref: '#/components/schemas/StageState' }
         plannedDate: { type: string, format: date }
         actualAt: { $ref: '#/components/schemas/Timestamp' }
+        rolledBackAt:
+          description: Set while a released version is rolled back from the stage. `state` stays `released`.
+          allOf: [{ $ref: '#/components/schemas/Timestamp' }]
     StagingBoard:
       type: object
       additionalProperties: false
@@ -2387,7 +2395,7 @@ components:
                     stageId: { $ref: '#/components/schemas/Id' }
                     requirement: { $ref: '#/components/schemas/StageRequirement' }
                     latestReleased:
-                      description: Newest version released to this stage, if any.
+                      description: The version most recently released to this stage and not rolled back, if any.
                       type: object
                       additionalProperties: false
                       required: [serviceVersionId, version, actualAt]
@@ -2408,7 +2416,7 @@ components:
 
     StageEventKind:
       type: string
-      enum: [planned, released, skipped]
+      enum: [planned, released, skipped, rolledBack]
     StageEventCreate:
       type: object
       additionalProperties: false
@@ -2416,6 +2424,7 @@ components:
       description: |
         `planned` needs `plannedDate`. `released` takes `actualAt` (defaults to the server time).
         `skipped` needs `reason` and an optional stage. `supersedes` corrects an earlier event and needs `reason`.
+        `rolledBack` needs `reason` and takes `actualAt` (defaults to the server time): from then on the version is not published to the stage.
       properties:
         stageId: { $ref: '#/components/schemas/Id' }
         kind: { $ref: '#/components/schemas/StageEventKind' }
@@ -2938,6 +2947,9 @@ components:
         state: { $ref: '#/components/schemas/StageState' }
         plannedDate: { type: string, format: date }
         actualAt: { $ref: '#/components/schemas/Timestamp' }
+        rolledBackAt:
+          description: As on `StageStatus`.
+          allOf: [{ $ref: '#/components/schemas/Timestamp' }]
         late:
           type: boolean
           description: |

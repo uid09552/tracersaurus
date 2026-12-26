@@ -1183,7 +1183,12 @@ async fn stage_event_operations_never_reach_another_tenants_versions() -> TestRe
         json!({"stageId": stage, "kind": "planned", "plannedDate": "2027-01-15"}).to_string();
     let (status, _, _) = send(&app, "acme", "POST", &path, None, Some(&body)).await?;
     assert_eq!(status, StatusCode::CREATED);
-    for (method, request_body) in [("GET", None), ("POST", Some(body.as_str()))] {
+    let rollback = json!({"stageId": stage, "kind": "rolledBack", "reason": "x"}).to_string();
+    for (method, request_body) in [
+        ("GET", None),
+        ("POST", Some(body.as_str())),
+        ("POST", Some(rollback.as_str())),
+    ] {
         let (status, _, answer) = send(&app, "other", method, &path, None, request_body).await?;
         assert_eq!(status, StatusCode::NOT_FOUND, "{method}");
         assert!(!answer.to_string().contains("2027-01-15"), "{answer}");
@@ -1707,6 +1712,18 @@ async fn mcp_tools_never_reach_another_tenants_data() -> TestResult {
         "other",
         "delete_milestone",
         json!({"trainId": train_id, "name": "Secret-Train"}),
+    )
+    .await?;
+    assert_eq!(denied["result"]["structuredContent"]["status"], 404);
+    let denied = mcp_call(
+        &app,
+        "other",
+        "record_stage_event",
+        json!({
+            "serviceVersionId": version["id"],
+            "idempotencyKey": "foreign-rollback",
+            "body": {"stageId": stage["id"], "kind": "rolledBack", "reason": "x"},
+        }),
     )
     .await?;
     assert_eq!(denied["result"]["structuredContent"]["status"], 404);

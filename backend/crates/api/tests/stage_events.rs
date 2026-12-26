@@ -398,6 +398,16 @@ async fn a_viewer_cannot_record_and_an_unknown_version_is_404() -> TestResult {
     )
     .await?;
     assert_eq!(denied.status, StatusCode::FORBIDDEN);
+    let back = json!({"stageId": stages[0], "kind": "rolledBack", "reason": "x"});
+    let denied = send(
+        app(&w, ACME, Role::Viewer),
+        "POST",
+        &format!("/service-versions/{version}/stage-events"),
+        &[("idempotency-key", "key-00000002")],
+        Some(&back.to_string()),
+    )
+    .await?;
+    assert_eq!(denied.status, StatusCode::FORBIDDEN);
     let unknown = "30000000-0000-4000-8000-0000000000ff";
     assert_eq!(
         record(&w, unknown, Some("key-00000001"), &body)
