@@ -17,7 +17,7 @@ use tracersaurus_api::{
     package_routes, package_tag_routes, project_routes, release_routes, router_dev_mode,
     router_observed, sbom_routes, schedule_routes, service_routes, sprint_routes,
     stage_event_routes, stage_routes, stage_rule_routes, staging_routes, train_routes,
-    v1_with_mcp_options, version_routes,
+    v1_with_mcp_options, version_routes, webhook_routes,
 };
 
 use tracersaurus_application::{
@@ -42,18 +42,24 @@ use tracersaurus_application::{
     staging_board::StagingBoard,
     trains::Trains,
     versions::Versions,
+    webhooks::Webhooks,
 };
-use tracersaurus_domain::Role;
+use tracersaurus_domain::{Role, WebhookPolicy};
 use tracersaurus_infrastructure::{
     OsKeyGenerator, PgApiKeyRepository, PgDependencyRepository, PgDependentRepository,
     PgGraphRepository, PgHistoryRepository, PgPackageRepository, PgPackageSearchRepository,
     PgProjectRepository, PgQuotaUsage, PgReleaseRepository, PgSbomRepository, PgScheduleRepository,
     PgServiceRepository, PgSprintRepository, PgStageEventRepository, PgStageRepository,
     PgStageRuleRepository, PgStagingBoardRepository, PgTrainRepository, PgVersionRepository,
-    SystemClock, TracingAuditLog,
+    PgWebhookRepository, SystemClock, TracingAuditLog, db,
 };
 
-use crate::{auth, config::Config, database, devmode};
+use crate::{
+    auth,
+    config::Config,
+    database, devmode,
+    webhooks::{DerivedSecrets, base64_decode},
+};
 
 /// `dev` is the role of the dev user when `--dev-mode` is on.
 pub async fn serve(config: Config, dev: Option<Role>) -> anyhow::Result<()> {
@@ -182,6 +188,7 @@ pub async fn serve(config: Config, dev: Option<Role>) -> anyhow::Result<()> {
                 Arc::new(PgStageRepository::new(pool.clone())),
                 Arc::new(PgStagingBoardRepository::new(pool.clone())),
             ))))
+            .merge(webhook_routes(Arc::new(webhooks(&config, pool)?)))
             .merge(stage_event_routes(events.clone()))
             .merge(stage_rule_routes(Arc::new(StageRules::new(
                 Arc::new(PgStageRuleRepository::new(pool.clone())),
@@ -250,6 +257,23 @@ pub async fn serve(config: Config, dev: Option<Role>) -> anyhow::Result<()> {
     }
     tracing::info!("server stopped");
     Ok(())
+}
+
+/// The webhook use cases, with the operator's hosts and signing key.
+fn webhooks(config: &Config, pool: &db::Pool) -> anyhow::Result<Webhooks> {
+    let policy = WebhookPolicy::new(&config.webhook_allowed_hosts, &config.webhook_private_hosts)
+        .map_err(anyhow::Error::msg)?;
+    let key = config
+        .webhook_signing_key
+        .as_ref()
+        .and_then(|secret| base64_decode(secret.expose()));
+    Ok(Webhooks::new(
+        Arc::new(PgWebhookRepository::new(pool.clone())),
+        Arc::new(policy),
+        Arc::new(DerivedSecrets::new(key)),
+        Arc::new(SystemClock),
+        Arc::new(TracingAuditLog),
+    ))
 }
 
 /// Serves until `signal` resolves, then gives in-flight requests `grace` to

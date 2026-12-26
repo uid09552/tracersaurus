@@ -18,13 +18,16 @@ use std::{
 };
 
 use garde::Validate;
-use serde::Deserialize;
+use serde::{Deserialize, Deserializer};
+use tracersaurus_domain::WebhookPolicy;
+
+use crate::webhooks::{KEY_BYTES_MIN, base64_decode};
 
 /// Prefix of every environment variable.
 const ENV_PREFIX: &str = "TRACERSAURUS";
 
 /// Every configuration key, in the order the documentation lists them.
-pub const KEYS: [&str; 24] = [
+pub const KEYS: [&str; 27] = [
     "bind",
     "max_body_bytes",
     "request_timeout_secs",
@@ -49,6 +52,9 @@ pub const KEYS: [&str; 24] = [
     "quota_sboms",
     "quota_sbom_bytes",
     "change_log_retention_days",
+    "webhook_allowed_hosts",
+    "webhook_private_hosts",
+    "webhook_signing_key",
 ];
 
 /// A value that must never be printed. `Debug` shows a placeholder.
@@ -151,6 +157,18 @@ pub struct Config {
     /// worker. Unset keeps everything. `migrate` stores it in the database.
     #[garde(range(min = 30, max = 36_500))]
     pub change_log_retention_days: Option<u32>,
+    /// Hosts webhooks may go to; empty means webhooks are off.
+    #[garde(skip)]
+    #[serde(deserialize_with = "host_list")]
+    pub webhook_allowed_hosts: Vec<String>,
+    /// Allowed hosts that may resolve to private addresses.
+    #[garde(skip)]
+    #[serde(deserialize_with = "host_list")]
+    pub webhook_private_hosts: Vec<String>,
+    /// At least 32 random bytes in base64; webhook signing secrets are
+    /// derived from it. A secret.
+    #[garde(custom(check_signing_key))]
+    pub webhook_signing_key: Option<Secret>,
 }
 
 impl Default for Config {
@@ -180,7 +198,38 @@ impl Default for Config {
             quota_sboms: 100_000,
             quota_sbom_bytes: 10 * 1024 * 1024 * 1024,
             change_log_retention_days: None,
+            webhook_allowed_hosts: Vec::new(),
+            webhook_private_hosts: Vec::new(),
+            webhook_signing_key: None,
         }
+    }
+}
+
+/// A list in the file; in the environment, entries separated by commas.
+fn host_list<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<String>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Hosts {
+        Text(String),
+        List(Vec<String>),
+    }
+    Ok(match Hosts::deserialize(deserializer)? {
+        Hosts::Text(text) => text
+            .split(',')
+            .map(str::trim)
+            .filter(|entry| !entry.is_empty())
+            .map(str::to_owned)
+            .collect(),
+        Hosts::List(entries) => entries,
+    })
+}
+
+/// The value is not repeated in the message.
+fn check_signing_key(value: &Option<Secret>, _: &()) -> garde::Result {
+    let Some(secret) = value else { return Ok(()) };
+    match base64_decode(secret.expose()) {
+        Some(key) if key.len() >= KEY_BYTES_MIN => Ok(()),
+        _ => Err(garde::Error::new("must be at least 32 bytes in base64")),
     }
 }
 
@@ -362,6 +411,15 @@ pub fn load(sources: Sources) -> Result<Config, ConfigError> {
     }
     if config.oidc_audience.is_some() && config.oidc_issuer.is_none() {
         problems.push("oidc_issuer: required when oidc_audience is set".to_owned());
+    }
+
+    if let Err(why) =
+        WebhookPolicy::new(&config.webhook_allowed_hosts, &config.webhook_private_hosts)
+    {
+        problems.push(format!("webhook hosts: {why}"));
+    }
+    if !config.webhook_allowed_hosts.is_empty() && config.webhook_signing_key.is_none() {
+        problems.push("webhook_signing_key: required when webhook_allowed_hosts is set".to_owned());
     }
 
     if problems.is_empty() {
@@ -731,6 +789,81 @@ mod tests {
         }
     }
 
+    const SIGNING_KEY: &str = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=";
+    const HOSTS: &str = "TRACERSAURUS_WEBHOOK_ALLOWED_HOSTS";
+    const PRIVATE: &str = "TRACERSAURUS_WEBHOOK_PRIVATE_HOSTS";
+    const KEY: &str = "TRACERSAURUS_WEBHOOK_SIGNING_KEY";
+
+    /// REQ-WHK-003: webhooks are off until the operator allows hosts.
+    #[test]
+    fn webhooks_are_off_by_default_and_take_lists_of_hosts() {
+        let config = load(Sources::default()).unwrap();
+        assert!(config.webhook_allowed_hosts.is_empty());
+        assert!(config.webhook_private_hosts.is_empty());
+        assert_eq!(config.webhook_signing_key, None);
+        let config = load_env(&[
+            (
+                HOSTS,
+                "hooks.example.com, *.example.org,relay.internal:8443",
+            ),
+            (PRIVATE, "relay.internal"),
+            (KEY, SIGNING_KEY),
+        ])
+        .unwrap();
+        assert_eq!(
+            config.webhook_allowed_hosts,
+            ["hooks.example.com", "*.example.org", "relay.internal:8443"]
+        );
+        assert_eq!(config.webhook_private_hosts, ["relay.internal"]);
+        let file = load(Sources {
+            file: Some(format!(
+                "webhook_allowed_hosts = [\"hooks.example.com\"]\n\
+                 webhook_signing_key = \"{SIGNING_KEY}\"\n"
+            )),
+            ..Sources::default()
+        })
+        .unwrap();
+        assert_eq!(file.webhook_allowed_hosts, ["hooks.example.com"]);
+    }
+
+    #[test]
+    fn allowed_hosts_need_a_signing_key_of_32_bytes() {
+        let message = problems(load_env(&[(HOSTS, "hooks.example.com")]));
+        assert!(message.contains("webhook_signing_key"), "{message}");
+        // 31 bytes, and text that is no base64.
+        for bad in [
+            "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHg==",
+            "not-base64-but-long-enough-to-be-32-bytes-or-more!",
+        ] {
+            let message = problems(load_env(&[(HOSTS, "hooks.example.com"), (KEY, bad)]));
+            assert!(message.contains("webhook_signing_key"), "{message}");
+            assert!(!message.contains(bad), "{message}");
+            assert!(load_env(&[(KEY, bad)]).is_err(), "a bad key is never taken");
+        }
+    }
+
+    #[test]
+    fn a_bad_host_entry_stops_the_start() {
+        for (name, bad) in [
+            (HOSTS, "https://hooks.example.com"),
+            (PRIVATE, "*.internal"),
+        ] {
+            let message = problems(load_env(&[(name, bad), (KEY, SIGNING_KEY)]));
+            assert!(message.contains(bad), "{message}");
+        }
+    }
+
+    #[test]
+    fn the_signing_key_is_never_shown() {
+        let config = load_env(&[(KEY, SIGNING_KEY)]).unwrap();
+        let shown = format!("{config:?}");
+        assert!(!shown.contains("AAECAw"), "{shown}");
+        assert_eq!(
+            config.webhook_signing_key.as_ref().map(Secret::expose),
+            Some(SIGNING_KEY)
+        );
+    }
+
     #[test]
     fn every_listed_key_is_a_real_key() {
         // The file accepts exactly the keys in `KEYS` (unknown keys are rejected above).
@@ -743,6 +876,10 @@ mod tests {
                 }
                 "token_max_lifetime_secs" => "600",
                 "change_log_retention_days" => "90",
+                "webhook_allowed_hosts" | "webhook_private_hosts" => "[]",
+                "webhook_signing_key" => {
+                    continue;
+                }
                 "tenant_claim" | "role_claim" => "\"x\"",
                 _ => "5",
             };
