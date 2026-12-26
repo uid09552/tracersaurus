@@ -84,6 +84,13 @@ interface Modal {
         A key lets a pipeline act as you, never with more rights than you have. Send it in the
         <code>X-API-Key</code> header.
       </p>
+      <p class="soft">
+        To try the API, open the
+        <a href="/swagger/" target="_blank" rel="noopener" data-testid="api-explorer"
+          >API explorer (new tab)</a
+        >
+        and paste a key under "Authorize".
+      </p>
 
       @if (error(); as e) {
         <app-error-state [title]="e.title" [traceId]="e.traceId" />
@@ -145,6 +152,11 @@ interface Modal {
           </p>
           <p>
             <code class="secret" data-testid="secret">{{ c.secret }}</code>
+          </p>
+          <p>
+            <a href="/swagger/" target="_blank" rel="noopener" data-testid="dialog-api-explorer"
+              >Try it in the API explorer (new tab)</a
+            >
           </p>
           <p>MCP client configuration with this key:</p>
           <pre class="secret" data-testid="dialog-mcp-config" tabindex="0">{{ mcp() }}</pre>

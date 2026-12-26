@@ -198,4 +198,25 @@ test.describe('REQ-KEY-009: MCP configuration', () => {
     await byId(page, 'confirm-revoke').click();
     await expect(byId(page, 'mcp-config')).not.toContainText(secret);
   });
+
+  test('links to the API explorer, without the key (REQ-KEY-010)', async ({ page }) => {
+    const keys = await open(page, user);
+    const link = byId(page, 'api-explorer');
+    await expect(link).toHaveAttribute('href', '/swagger/');
+    await expect(link).toHaveAttribute('target', '_blank');
+    await expect(link).toHaveAttribute('rel', 'noopener');
+    await expect(page.getByText('under "Authorize"')).toBeVisible();
+
+    await byId(page, 'create-key').click();
+    await input(page, 'new-key-name').fill('explorer');
+    await byId(page, 'save-key').click();
+    const dialog = byId(page, 'dialog-api-explorer');
+    await expect(dialog).toHaveAttribute('href', '/swagger/');
+    await expect(dialog).toHaveAttribute('target', '_blank');
+    const secret = [...keys.secrets.values()][0];
+    for (const each of [link, dialog]) {
+      expect(await each.getAttribute('href')).not.toContain(secret);
+    }
+    expect(await axe(page)).toEqual([]);
+  });
 });
