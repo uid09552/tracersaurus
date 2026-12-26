@@ -36,6 +36,7 @@ mod tenants;
 mod trains;
 mod users;
 mod versions;
+mod webhooks;
 
 pub use api_keys::{OsKeyGenerator, PgApiKeyRepository};
 pub use audit::TracingAuditLog;
@@ -65,3 +66,4 @@ pub use tenants::PgTenantRepository;
 pub use trains::PgTrainRepository;
 pub use users::PgUserDirectory;
 pub use versions::PgVersionRepository;
+pub use webhooks::PgWebhookRepository;

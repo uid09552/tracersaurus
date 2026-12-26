@@ -27,6 +27,7 @@ use tracersaurus_domain::{EventKind, TenantId};
 use crate::{
     db::{self, DbError, Pool, TenantWork},
     sqltime::{from_micros, micros},
+    webhooks,
 };
 
 type Fut<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
@@ -327,6 +328,16 @@ pub(crate) async fn insert(
     .bind::<Text, _>(row.request.clone())
     .bind::<Text, _>(inserted.id.clone())
     .execute(conn)
+    .await?;
+    // Deliveries are part of the event's transaction (REQ-WHK-004).
+    webhooks::store_deliveries(
+        conn,
+        &row.project_id,
+        &inserted.id,
+        row.kind,
+        row.supersedes.as_deref(),
+        row.recorded_at,
+    )
     .await?;
     let stored: EventRow = sql_query(format!(
         "SELECT {EVENT} FROM stage_events e WHERE e.id = $1::uuid"
