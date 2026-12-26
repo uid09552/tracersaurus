@@ -24,6 +24,7 @@ import { PageHeader } from '../../shared/page-header';
 import { ConfirmDialog } from '../../shared/confirm-dialog';
 import { provideSprintApi } from '../../api/sprints-api';
 import { SprintSettings } from './sprint-settings';
+import { WebhookSettings } from './webhook-settings';
 
 interface Modal {
   showModal(): Promise<void>;
@@ -50,6 +51,7 @@ interface Modal {
     Icon,
     PageHeader,
     SprintSettings,
+    WebhookSettings,
   ],
   template: `
     <a href="/projects" class="back-link" (click)="back($event)"
@@ -242,6 +244,8 @@ interface Modal {
           <p role="alert" data-testid="service-error">{{ message }}</p>
         }
       </app-form-card>
+
+      <app-webhook-settings [project]="projectId" [canWrite]="session.canWrite()" />
     }
 
     <app-confirm-dialog />

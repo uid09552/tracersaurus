@@ -44,6 +44,8 @@ export class ApiError extends Error {
     readonly traceId?: string,
     readonly detail?: string,
     readonly errors: FieldProblem[] = [],
+    /** The problem type URI, to tell apart problems with the same status. */
+    readonly type?: string,
   ) {
     super(`${status} ${title}`);
   }
@@ -103,6 +105,7 @@ export function toError(error: unknown, response: Response | undefined): ApiErro
     problem.traceId,
     problem.detail,
     problem.errors ?? [],
+    problem.type,
   );
 }
 
