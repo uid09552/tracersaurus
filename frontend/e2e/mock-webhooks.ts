@@ -134,11 +134,17 @@ export async function mockWebhooks(
       if (ifMatch !== `"${found.version}"`) {
         return route.fulfill(problem(412, 'Precondition failed'));
       }
-      const { url, ...rest } = body;
+      const { url, name, events, active } = body;
       if (url !== undefined && refused(url)) return route.fulfill(badAddress);
-      Object.assign(found, rest, url ? { host: hostOf(url) } : {}, {
-        version: found.version + 1,
-      });
+      // Only the fields of the contract: the host comes from the checked address.
+      Object.assign(
+        found,
+        name === undefined ? {} : { name },
+        events === undefined ? {} : { events },
+        active === undefined ? {} : { active },
+        url === undefined ? {} : { host: hostOf(url) },
+        { version: found.version + 1 },
+      );
       if (body.active) delete found.pausedAt;
     }
     return route.fulfill({ headers: { etag: `"${found.version}"` }, json: view(found) });
