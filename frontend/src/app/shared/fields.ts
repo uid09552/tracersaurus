@@ -80,11 +80,14 @@ export class AppInput extends FieldBase {
   readonly invalid = input(false);
   readonly disabled = input(false);
   readonly ariaLabel = input('', { alias: 'aria-label' });
+  /** For a date field: the last day that can be picked in the calendar. */
+  readonly lastDate = input('');
   readonly valueChange = output<Changed<string>>();
 
   protected props(): FieldProps {
     return {
       kind: 'input',
+      lastDate: this.lastDate() || undefined,
       label: this.label() || undefined,
       value: this.value(),
       type: this.type(),

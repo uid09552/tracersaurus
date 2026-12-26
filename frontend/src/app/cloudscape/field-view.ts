@@ -29,6 +29,8 @@ export type FieldProps =
       value: string;
       type: string;
       placeholder?: string;
+      /** For a date field: the last day (YYYY-MM-DD) that can be picked. Typing is not limited. */
+      lastDate?: string;
       onChange: (value: string) => void;
     })
   | (Common & {
@@ -62,6 +64,12 @@ export interface FieldHandle {
   destroy(): void;
 }
 
+/** The calendar's days are local midnights. */
+const localDay = (day: Date) =>
+  [day.getFullYear(), day.getMonth() + 1, day.getDate()]
+    .map((part) => String(part).padStart(2, '0'))
+    .join('-');
+
 function control(p: FieldProps): ReactNode {
   switch (p.kind) {
     case 'input':
@@ -72,6 +80,7 @@ function control(p: FieldProps): ReactNode {
             disabled: p.disabled,
             invalid: p.invalid,
             ariaLabel: p.ariaLabel ?? p.label,
+            isDateEnabled: p.lastDate ? (day) => localDay(day) <= p.lastDate! : undefined,
             openCalendarAriaLabel: (selected) =>
               `Choose date${p.label ? `, ${p.label}` : ''}${selected ? `, selected date is ${selected}` : ''}`,
             nextMonthAriaLabel: 'Next month',
