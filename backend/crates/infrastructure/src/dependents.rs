@@ -165,11 +165,15 @@ async fn step(
     if !asked.is_empty() {
         rows.extend(
             diesel::sql_query(
-                "SELECT DISTINCT 'pkg'::text AS from_kind, ''::text AS from_ctx, d.target_package_id::text AS from_id, \
-                    'sv'::text AS to_kind, ''::text AS to_ctx, d.service_version_id::text AS to_id \
-                 FROM dependencies d \
-                 WHERE d.tenant_id = current_tenant_id() AND d.target_package_id = ANY($1::text[]::uuid[]) \
-                 ORDER BY to_id LIMIT $2",
+                // Distinct and limited on the IDs, before they become text:
+                // the other way round sorts every dependent first.
+                "SELECT 'pkg'::text AS from_kind, ''::text AS from_ctx, x.from_id::text AS from_id, \
+                    'sv'::text AS to_kind, ''::text AS to_ctx, x.id::text AS to_id \
+                 FROM (SELECT DISTINCT d.service_version_id AS id, d.target_package_id AS from_id \
+                       FROM dependencies d \
+                       WHERE d.tenant_id = current_tenant_id() AND d.target_package_id = ANY($1::text[]::uuid[]) \
+                       ORDER BY 1, 2 LIMIT $2) x \
+                 ORDER BY x.id",
             )
             .bind::<Array<Text>, _>(&asked)
             .bind::<BigInt, _>(most)
