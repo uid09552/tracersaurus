@@ -2,7 +2,7 @@ import { AppCheckbox, AppInput, AppTextarea } from '../../shared/fields';
 import { VersionList } from '../versions/version-list';
 import { HistoryTable } from '../../shared/history-table';
 import { Icon } from '../dashboard/icon';
-import { CUSTOM_ELEMENTS_SCHEMA, Component, OnInit, inject, signal } from '@angular/core';
+import { CUSTOM_ELEMENTS_SCHEMA, Component, OnInit, computed, inject, signal } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { provideSettingsApi } from '../../api/settings-api';
 import {
@@ -159,7 +159,7 @@ import { ServiceSnippets } from './service-snippets';
           }
         </div>
         <div data-board-item="snippets">
-          <app-service-snippets [serviceId]="serviceId" [stages]="stages()" />
+          <app-service-snippets [service]="target()" [stages]="stages()" />
         </div>
         <div data-board-item="history"><app-history [filter]="{ serviceId: serviceId }" /></div>
       </app-board>
@@ -236,6 +236,13 @@ export class ServiceDetail implements OnInit {
     { id: 'history', title: 'History', columnSpan: 2, rowSpan: 4 },
     { id: 'snippets', title: 'API snippets', columnSpan: 2, rowSpan: 4 },
   ];
+
+  /** What the curl snippets fill in; the name is the saved one. */
+  protected readonly target = computed(() => ({
+    projectId: this.projectId,
+    id: this.serviceId,
+    name: this.service()?.name ?? '',
+  }));
 
   protected purl = '';
   protected description = '';

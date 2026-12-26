@@ -1,5 +1,5 @@
 import { CUSTOM_ELEMENTS_SCHEMA, Component, computed, input, signal } from '@angular/core';
-import { Snippet, versionSnippets } from './snippets.logic';
+import { Snippet, SnippetTarget, versionSnippets } from './snippets.logic';
 
 /**
  * Ready-made curl commands for the versions of one service (REQ-SVC-007),
@@ -14,7 +14,7 @@ import { Snippet, versionSnippets } from './snippets.logic';
       <a href="/settings">Settings</a>; changes need the role <code>user</code>.
     </p>
     @for (s of snippets(); track s.id) {
-      <details [attr.data-testid]="'snippet-' + s.id" [open]="s.id === 'add'">
+      <details [attr.data-testid]="'snippet-' + s.id" [open]="s.id === 'register'">
         <summary>{{ s.title }}</summary>
         <pre tabindex="0">{{ s.command }}</pre>
         <ix-button variant="secondary" data-testid="copy-snippet" (click)="copy(s)">Copy</ix-button>
@@ -47,11 +47,11 @@ import { Snippet, versionSnippets } from './snippets.logic';
   `,
 })
 export class ServiceSnippets {
-  readonly serviceId = input.required<string>();
+  readonly service = input.required<SnippetTarget>();
   readonly stages = input.required<{ id: string; name: string }[]>();
 
   protected readonly snippets = computed(() =>
-    versionSnippets(location.origin, this.serviceId(), this.stages()),
+    versionSnippets(location.origin, this.service(), this.stages()),
   );
   protected readonly copied = signal('');
 

@@ -78,18 +78,21 @@ test.describe('movable boxes (REQ-NAV-004)', () => {
 });
 
 test.describe('curl snippets of a service (REQ-SVC-007)', () => {
-  test('show the command for a new version with the key placeholder, and copy it', async ({
+  test('show the one call for a release with the key placeholder, and copy it', async ({
     page,
     context,
   }) => {
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
     await openService(page);
-    const add = page.getByTestId('snippet-add');
-    await expect(add).toContainText(`/api/v1/services/${SERVICE}/versions/1.0.0`);
-    await expect(add).toContainText('-H "X-API-Key: ${TRACERSAURUS_KEY}"');
-    await add.getByTestId('copy-snippet').click();
-    await expect(add.getByTestId('copied-snippet')).toBeVisible();
-    expect(await page.evaluate(() => navigator.clipboard.readText())).toContain('curl -X PUT');
+    const release = page.getByTestId('snippet-register');
+    await expect(release).toContainText('/api/v1/releases');
+    await expect(release).toContainText(`"project": "${PROJECT}"`);
+    await expect(release).toContainText('"service": "orders"');
+    await expect(page.getByTestId('snippet-add')).not.toHaveAttribute('open');
+    await expect(release).toContainText('-H "X-API-Key: ${TRACERSAURUS_KEY}"');
+    await release.getByTestId('copy-snippet').click();
+    await expect(release.getByTestId('copied-snippet')).toBeVisible();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toContain('curl -X POST');
 
     await page.getByTestId('snippet-archive').locator('summary').click();
     await expect(page.getByTestId('snippet-archive')).toContainText('"archived": true');
