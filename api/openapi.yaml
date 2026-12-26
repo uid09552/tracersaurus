@@ -876,7 +876,7 @@ paths:
         Idempotent by `Idempotency-Key`: the same key and body returns the original event (200);
         the same key with a different body returns 409.
         A `released` event for a stage that is released and not rolled back returns 409
-        unless it has the same actual time or supersedes the earlier event.
+        unless it supersedes the earlier event.
         A `rolledBack` event ends a release (a rollback). Releases and rollbacks of a version at a stage alternate by actual time; an event that breaks this gets 409.
         After a rollback the version can be released again.
         A `skipped` event on a mandatory stage returns 422, and so does a `planned` event without `plannedDate`.
