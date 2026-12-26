@@ -9,7 +9,7 @@ use tracersaurus_domain::{FieldProblem, TenantId};
 use crate::{auth::AuthContext, projects::is_id};
 
 /// The kinds of records the history holds.
-pub const ENTITIES: [&str; 12] = [
+pub const ENTITIES: [&str; 13] = [
     "project",
     "stage",
     "service",
@@ -22,6 +22,7 @@ pub const ENTITIES: [&str; 12] = [
     "dependency",
     "sbom",
     "sprint",
+    "webhook",
 ];
 
 pub const SEARCH_MAX: usize = 200;

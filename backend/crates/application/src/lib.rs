@@ -30,6 +30,7 @@ pub mod tenants;
 pub mod testing;
 pub mod trains;
 pub mod versions;
+pub mod webhooks;
 
 #[cfg(test)]
 mod api_keys_tests;
@@ -66,3 +67,5 @@ mod stages_tests;
 mod staging_board_tests;
 #[cfg(test)]
 mod versions_tests;
+#[cfg(test)]
+mod webhooks_tests;
