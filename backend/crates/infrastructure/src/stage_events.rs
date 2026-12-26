@@ -191,7 +191,7 @@ async fn stages_of(
     .await
 }
 
-async fn events_of(
+pub(crate) async fn events_of(
     conn: &mut AsyncPgConnection,
     version_id: &str,
 ) -> Result<Vec<StageEventItem>, diesel::result::Error> {
@@ -281,7 +281,7 @@ impl PgStageEventRepository {
     }
 }
 
-async fn insert(
+pub(crate) async fn insert(
     conn: &mut AsyncPgConnection,
     version_id: &str,
     stage_id: &str,

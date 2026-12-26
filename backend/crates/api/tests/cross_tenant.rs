@@ -27,9 +27,9 @@ use serde_json::{Value, json};
 use tower::ServiceExt;
 use tracersaurus_api::{
     Authentication, Limits, Metrics, TrainApi, api_key_routes, builtin_operations, history_routes,
-    project_routes, router_observed, schedule_routes, service_routes, sprint_routes,
-    stage_event_routes, stage_routes, stage_rule_routes, staging_routes, train_routes, v1,
-    v1_with_mcp, version_routes,
+    project_routes, release_routes, router_observed, schedule_routes, service_routes,
+    sprint_routes, stage_event_routes, stage_routes, stage_rule_routes, staging_routes,
+    train_routes, v1, v1_with_mcp, version_routes,
 };
 use tracersaurus_application::{
     api_keys::ApiKeys,
@@ -37,6 +37,7 @@ use tracersaurus_application::{
     history::{ChangeItem, ChangeQuery, History, HistoryError, HistoryRepository},
     ports::{AuditEvent, AuditLog, FixedClock, Readiness, TokenVerifier},
     projects::{Actor, ProjectRepository, Projects},
+    releases::Releases,
     schedule::Schedule,
     services::Services,
     sprints::{SprintError, SprintRepository, SprintState, Sprints},
@@ -112,6 +113,7 @@ fn fixtures() -> Vec<(&'static str, Fixture)> {
         ("setStageRules", Project),
         ("listServiceVersions", Project),
         ("putServiceVersion", Project),
+        ("registerRelease", Project),
         ("getServiceVersion", Project),
         ("updateServiceVersion", Project),
         ("listStageEvents", Project),
@@ -215,6 +217,12 @@ fn pending_means_no_route_and_a_checked_operation_has_one() -> TestResult {
                 .cloned(),
         )
         .chain(stage_event_routes(events()).operations().iter().cloned())
+        .chain(
+            release_routes(releases(), events())
+                .operations()
+                .iter()
+                .cloned(),
+        )
         .chain(train_routes(train_api()).operations().iter().cloned())
         .chain(api_key_routes(keys()).operations().iter().cloned())
         .chain(
@@ -538,8 +546,17 @@ fn app_over(
                 events: events.clone(),
             }))
             .merge(version_routes(versions, events.clone()))
+            .merge(release_routes(releases(), events.clone()))
             .merge(stage_event_routes(events)),
     )
+}
+
+fn releases_over(store: Arc<InMemoryProjects>) -> Arc<Releases> {
+    Arc::new(Releases::new(store, clock(), Arc::new(Quiet)))
+}
+
+fn releases() -> Arc<Releases> {
+    releases_over(Arc::new(InMemoryProjects::default()))
 }
 
 fn app_with_routes(routes: tracersaurus_api::Secured) -> Router {
@@ -1054,6 +1071,45 @@ async fn version_operations_never_reach_another_tenants_versions() -> TestResult
     Ok(())
 }
 
+/// `registerRelease` names its project in the body: acme's project, by name or
+/// ID, answers like one that does not exist, and nothing is stored in it.
+#[tokio::test]
+async fn registering_a_release_never_reaches_another_tenants_project() -> TestResult {
+    let store = Arc::new(InMemoryProjects::default());
+    let events = Arc::new(StageEvents::new(store.clone(), clock(), Arc::new(Quiet)));
+    let app = app_with_routes(
+        project_routes(Arc::new(Projects::new(
+            store.clone(),
+            clock(),
+            Arc::new(Quiet),
+        )))
+        .merge(service_routes(Arc::new(Services::new(
+            store.clone(),
+            clock(),
+            Arc::new(Quiet),
+        ))))
+        .merge(release_routes(releases_over(store), events)),
+    );
+    let new = Some(r#"{"name":"Secret","stages":["hidden"]}"#);
+    let (_, _, made) = send(&app, "acme", "POST", "/projects", None, new).await?;
+    let id = made["id"].as_str().ok_or("id")?.to_owned();
+    let mut answers = Vec::new();
+    for project in ["Secret", &id, "99999999-9999-4999-8999-999999999999"] {
+        let body =
+            json!({"project": project, "service": "s", "version": "1", "stage": "x"}).to_string();
+        let (status, _, mut answer) =
+            send(&app, "other", "POST", "/releases", None, Some(&body)).await?;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{project}");
+        answer["traceId"] = json!("");
+        answers.push(answer);
+    }
+    assert!(answers.iter().all(|a| *a == answers[2]), "{answers:?}");
+    let list = format!("/projects/{id}/services");
+    let (_, _, services) = send(&app, "acme", "GET", &list, None, None).await?;
+    assert_eq!(services["items"].as_array().map(Vec::len), Some(0));
+    Ok(())
+}
+
 /// Stage events of another tenant's version: listing and recording both answer
 /// 404, and the version's own history and status stay as they were.
 #[tokio::test]
@@ -1562,6 +1618,10 @@ async fn mcp_tools_never_reach_another_tenants_data() -> TestResult {
         events: stage_events.clone(),
     }))
     .merge(version_routes(version_uc, stage_events.clone()))
+    .merge(release_routes(
+        releases_over(store.clone()),
+        stage_events.clone(),
+    ))
     .merge(stage_event_routes(stage_events))
     .merge(schedule_routes(schedule_over(store.clone())))
     .merge(sprint_routes(sprints_over(store.clone())))
@@ -1689,6 +1749,12 @@ async fn mcp_tools_never_reach_another_tenants_data() -> TestResult {
     )
     .await?;
     assert_eq!(members["items"].as_array().map(Vec::len), Some(1));
+    for named in ["Secret-Project", project.as_str()] {
+        let body = json!({"project": named, "service": "s", "version": "1", "stage": "x"});
+        let denied = mcp_call(&app, "other", "register_release", json!({"body": body})).await?;
+        assert_eq!(denied["result"]["structuredContent"]["status"], 422);
+        assert!(!denied.to_string().contains("Secret"), "{denied}");
+    }
     let ids = json!({
         "projectId": project,
         "stageId": id_of(&stage)?,
@@ -1710,6 +1776,7 @@ async fn mcp_tools_never_reach_another_tenants_data() -> TestResult {
         stage_rule_routes(rules()).operations().to_vec(),
         version_routes(versions(), events()).operations().to_vec(),
         stage_event_routes(events()).operations().to_vec(),
+        release_routes(releases(), events()).operations().to_vec(),
         history_routes(history()).operations().to_vec(),
         train_routes(train_api()).operations().to_vec(),
         schedule_routes(schedule_over(Arc::new(InMemoryProjects::default())))
@@ -1743,6 +1810,7 @@ async fn mcp_tools_never_reach_another_tenants_data() -> TestResult {
         let has_path_id = path.contains('{');
         if !has_path_id && method != "GET" {
             // Creating something names no foreign id: it makes the caller's own.
+            // `register_release` names its project in the body: probed above.
             continue;
         }
         let mut arguments = serde_json::Map::new();

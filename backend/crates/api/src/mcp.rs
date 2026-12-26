@@ -246,6 +246,14 @@ fn tools() -> Vec<Tool> {
             "/services/{serviceId}/versions/{version}",
             Optional,
         ),
+        write(
+            "register_release",
+            "Register a version of a service in one call, and optionally its release or plan at a \
+             stage. Creates the service and the version if they do not exist.",
+            Method::POST,
+            "/releases",
+            No,
+        ),
         read(
             "get_service_version",
             "One service version with stage status; the result carries its etag.",

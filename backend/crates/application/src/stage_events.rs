@@ -445,6 +445,14 @@ fn decide(
     })))
 }
 
+/// A session records `manual`; an API key records `ci` (REQ-EVT-008).
+pub(crate) fn source_of(context: &AuthContext) -> EventSource {
+    match context.method {
+        AuthMethod::Jwt | AuthMethod::Dev => EventSource::Manual,
+        AuthMethod::ApiKey => EventSource::Ci,
+    }
+}
+
 /// The stage event use cases.
 pub struct StageEvents {
     repository: Arc<dyn StageEventRepository>,
@@ -485,11 +493,7 @@ impl StageEvents {
         }
         let request = normalized(&input);
         let actor = Actor::of(context);
-        // A session records `manual`; an API key records `ci` (REQ-EVT-008).
-        let source = match context.method {
-            AuthMethod::Jwt | AuthMethod::Dev => EventSource::Manual,
-            AuthMethod::ApiKey => EventSource::Ci,
-        };
+        let source = source_of(context);
         let now = truncate_to_micros(self.clock.now());
         let stage_id = input.stage_id.clone();
         let decider: Decider =

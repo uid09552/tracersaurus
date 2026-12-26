@@ -138,6 +138,18 @@ impl ApiError {
             .with_detail("the version is archived; restore it with PATCH before changing it")
     }
 
+    /// `POST /releases` with another date for a stage that is released already.
+    pub fn stage_already_released(at: &str) -> Self {
+        Self::new(
+            StatusCode::CONFLICT,
+            "stage-already-released",
+            "Stage already released",
+        )
+        .with_detail(format!(
+            "the version was released at this stage at {at}; correct it with a stage event that supersedes the release"
+        ))
+    }
+
     pub fn precondition_failed() -> Self {
         Self::new(
             StatusCode::PRECONDITION_FAILED,

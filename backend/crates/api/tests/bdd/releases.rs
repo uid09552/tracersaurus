@@ -439,3 +439,137 @@ async fn planned_is_refused(world: &mut Scenario, version: String, stage: String
     world.record_event(SERVICE, &version, &stage, event).await;
     assert_eq!(world.status, status, "{:?}", world.body);
 }
+
+// ---- versions.feature: one call for a release (REQ-VER-009 to 011) ----
+
+/// The date `days` after the scenario's clock.
+fn day(days: i64) -> String {
+    let today = 1_803_859_200_i64;
+    let seconds = u64::try_from(today + days * 86_400).unwrap_or_default();
+    tracersaurus_domain::utc_date(
+        std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(seconds),
+    )
+}
+
+impl Scenario {
+    async fn service_names_of(&mut self, project: &str) -> Vec<(String, String)> {
+        let kept = (self.status, self.body.clone());
+        let path = format!("/projects/{}/services", self.project(project));
+        self.call("GET", &path, None, None).await;
+        let found = self.body["items"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default()
+            .iter()
+            .map(|s| {
+                (
+                    s["name"].as_str().unwrap_or_default().to_owned(),
+                    s["id"].as_str().unwrap_or_default().to_owned(),
+                )
+            })
+            .collect();
+        (self.status, self.body) = kept;
+        found
+    }
+}
+
+#[given(regex = r#"^the project "([^"]+)" has no service "([^"]+)"$"#)]
+#[then(regex = r#"^"([^"]+)" has no service "([^"]+)"$"#)]
+async fn no_service(world: &mut Scenario, project: String, service: String) {
+    let names = world.service_names_of(&project).await;
+    assert!(names.iter().all(|(name, _)| *name != service), "{names:?}");
+}
+
+#[then(regex = r#"^"([^"]+)" has the service "([^"]+)"$"#)]
+async fn the_service(world: &mut Scenario, project: String, service: String) {
+    let names = world.service_names_of(&project).await;
+    assert!(names.iter().any(|(name, _)| *name == service), "{names:?}");
+}
+
+#[given(
+    regex = r#"^I registered the (release|plan) "([^"]+)" of "([^"]+)" in "([^"]+)"(?: at stage "([^"]+)")?(?: for (yesterday|tomorrow))?$"#
+)]
+async fn registered_release(
+    world: &mut Scenario,
+    what: String,
+    version: String,
+    service: String,
+    project: String,
+    stage: String,
+    date: String,
+) {
+    register_release(world, what, version, service, project, stage, date).await;
+    assert!(world.status < 300, "{:?}", world.body);
+}
+
+#[when(
+    regex = r#"^I register the (release|plan) "([^"]+)" of "([^"]+)" in "([^"]+)"(?: at stage "([^"]+)")?(?: for (yesterday|tomorrow))?$"#
+)]
+async fn register_release(
+    world: &mut Scenario,
+    what: String,
+    version: String,
+    service: String,
+    project: String,
+    stage: String,
+    date: String,
+) {
+    let mut body = json!({ "project": project, "service": service, "version": version });
+    if !stage.is_empty() {
+        body["stage"] = json!(stage);
+    }
+    if !date.is_empty() {
+        body["date"] = json!(day(if date == "tomorrow" { 1 } else { -1 }));
+    }
+    if what == "plan" {
+        body["kind"] = json!("planned");
+    }
+    world.call("POST", "/releases", None, Some(body)).await;
+    if world.status < 300 {
+        let id = world.body["id"].as_str().unwrap_or_default().to_owned();
+        world.version_ids.insert(format!("{service} {version}"), id);
+    }
+}
+
+#[given(regex = r#"^the service "([^"]+)" is archived$"#)]
+async fn archived_service(world: &mut Scenario, service: String) {
+    let path = format!("/services/{}", world.service(&service));
+    let tag = world.call("GET", &path, None, None).await;
+    let change = json!({ "archived": true });
+    world
+        .call("PATCH", &path, tag.as_deref(), Some(change))
+        .await;
+    assert_eq!(world.status, 200, "{:?}", world.body);
+}
+
+#[then(regex = r#"^the stage "([^"]+)" of "([^" ]+) ([^"]+)" is "released" today$"#)]
+async fn released_today(world: &mut Scenario, stage: String, service: String, version: String) {
+    world.read_version(&service, &version).await;
+    let found = world.stage_status(&stage);
+    assert_eq!(found["state"], "released");
+    let at = found["actualAt"].as_str().unwrap_or_default().to_owned();
+    assert!(at.starts_with(&day(0)), "{at}");
+}
+
+#[then(regex = r#"^the stage "([^"]+)" of "([^" ]+) ([^"]+)" is "planned" for tomorrow$"#)]
+async fn planned_tomorrow(world: &mut Scenario, stage: String, service: String, version: String) {
+    world.read_version(&service, &version).await;
+    let found = world.stage_status(&stage);
+    assert_eq!(found["state"], "planned");
+    assert_eq!(found["plannedDate"], day(1).as_str());
+}
+
+#[then(regex = r#"^"([^" ]+) ([^"]+)" has (no|\d+) stage events?$"#)]
+async fn stage_event_count(world: &mut Scenario, service: String, version: String, count: String) {
+    let id = world.version_ids[&format!("{service} {version}")].clone();
+    let path = format!("/service-versions/{id}/stage-events");
+    world.call("GET", &path, None, None).await;
+    let found = world.body["items"].as_array().map(Vec::len);
+    assert_eq!(found, Some(count.parse().unwrap_or(0)));
+}
+
+#[then(regex = r#"^the problem names the stages "([^"]+)" and "([^"]+)"$"#)]
+fn names_stages(world: &mut Scenario, one: String, two: String) {
+    assert_eq!(world.body["allowed"], json!([one, two]));
+    assert_eq!(world.body["errors"][0]["pointer"], "/stage");
+}

@@ -184,6 +184,34 @@ async fn project_visible(
         .is_some())
 }
 
+/// Stores a service. The project was found in this transaction.
+pub(crate) async fn insert(
+    conn: &mut diesel_async::AsyncPgConnection,
+    record: &ServiceRecord,
+) -> Result<ServiceItem, diesel::result::Error> {
+    let row: Row = diesel::insert_into(services::table)
+        .values((
+            services::tenant_id.eq(current_tenant_id()),
+            services::project_id.eq(sql::<diesel::sql_types::Uuid>("CAST(")
+                .bind::<Text, _>(&record.project_id)
+                .sql(" AS uuid)")),
+            services::name.eq(&record.name),
+            services::description.eq(&record.description),
+            services::purl.eq(&record.purl),
+            services::tags.eq(sql::<Text>("CAST(")
+                .bind::<Text, _>(json(&record.tags))
+                .sql(" AS jsonb)")),
+            services::created_at.eq(ts!(record.at)),
+            services::created_by_kind.eq(record.actor.kind.as_str()),
+            services::created_by_id.eq(&record.actor.id),
+            services::created_by_name.eq(&record.actor.display_name),
+        ))
+        .returning(columns!())
+        .get_result(conn)
+        .await?;
+    Ok(item_from(row))
+}
+
 enum Outcome<T> {
     Done(T),
     NoProject,
@@ -202,27 +230,7 @@ impl ServiceRepository for PgServiceRepository {
                     if !project_visible(conn, &record.project_id).await? {
                         return Ok(Outcome::NoProject);
                     }
-                    let row: Row = diesel::insert_into(services::table)
-                        .values((
-                            services::tenant_id.eq(current_tenant_id()),
-                            services::project_id.eq(sql::<diesel::sql_types::Uuid>("CAST(")
-                                .bind::<Text, _>(&record.project_id)
-                                .sql(" AS uuid)")),
-                            services::name.eq(&record.name),
-                            services::description.eq(&record.description),
-                            services::purl.eq(&record.purl),
-                            services::tags.eq(sql::<Text>("CAST(")
-                                .bind::<Text, _>(json(&record.tags))
-                                .sql(" AS jsonb)")),
-                            services::created_at.eq(ts!(record.at)),
-                            services::created_by_kind.eq(record.actor.kind.as_str()),
-                            services::created_by_id.eq(&record.actor.id),
-                            services::created_by_name.eq(&record.actor.display_name),
-                        ))
-                        .returning(columns!())
-                        .get_result(conn)
-                        .await?;
-                    Ok(Outcome::Done(item_from(row)))
+                    Ok(Outcome::Done(insert(conn, &record).await?))
                 }
                 .boxed()
             })

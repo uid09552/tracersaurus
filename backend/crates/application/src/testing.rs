@@ -12,6 +12,9 @@ use crate::projects::{
     CreatedProject, LabelUsage, Project, ProjectChange, ProjectError, ProjectQuery, ProjectRecord,
     ProjectRepository, SortField, Stage,
 };
+use crate::releases::{
+    Place, ReleaseError, ReleaseRecord, ReleaseRepository, Stored, archived, event_key,
+};
 use crate::schedule::{ScheduleError, SchedulePair, ScheduleRepository, ScheduleScan};
 use crate::services::{
     ServiceChange, ServiceError, ServiceItem, ServiceQuery, ServiceRecord, ServiceRepository,
@@ -932,6 +935,122 @@ fn ordered(mut events: Vec<StageEventItem>) -> Vec<StageEventItem> {
     }
     events.sort_by(|a, b| (a.recorded_at, &a.id).cmp(&(b.recorded_at, &b.id)));
     events
+}
+
+impl ReleaseRepository for InMemoryProjects {
+    fn place<'a>(
+        &'a self,
+        tenant: &'a TenantId,
+        project: &'a str,
+        service: &'a str,
+    ) -> Fut<'a, Result<Option<Place>, ReleaseError>> {
+        Box::pin(async move {
+            let rows = lock(&self.rows);
+            let own = || {
+                rows.iter()
+                    .filter(|(t, _)| t == tenant.as_str())
+                    .map(|(_, p)| p)
+            };
+            let Some(found) = own()
+                .find(|p| p.id == project)
+                .or_else(|| own().find(|p| p.name == project))
+            else {
+                return Ok(None);
+            };
+            Ok(Some(Place {
+                project_id: found.id.clone(),
+                archived: found.archived,
+                stages: self
+                    .stages_of(&found.id)
+                    .into_iter()
+                    .map(|s| (s.id, s.name))
+                    .collect(),
+                has_service: lock(&self.services)
+                    .iter()
+                    .any(|(_, s)| s.project_id == found.id && s.name == service),
+            }))
+        })
+    }
+
+    fn store<'a>(
+        &'a self,
+        tenant: &'a TenantId,
+        record: ReleaseRecord,
+    ) -> Fut<'a, Result<Stored, ReleaseError>> {
+        Box::pin(async move {
+            let known = lock(&self.services)
+                .iter()
+                .find(|(_, s)| {
+                    s.project_id == record.service.project_id && s.name == record.service.name
+                })
+                .map(|(_, s)| s.clone());
+            if known.as_ref().is_some_and(|s| s.archived) {
+                return Err(archived("service"));
+            }
+            let service_created = known.is_none();
+            let service = match known {
+                Some(service) => service,
+                None => ServiceRepository::create(self, tenant, record.service.clone())
+                    .await
+                    .map_err(|_| ReleaseError::Unavailable)?,
+            };
+            let known = lock(&self.versions)
+                .iter()
+                .find(|(_, v)| v.service_id == service.id && v.version == record.version.version)
+                .map(|(_, v)| v.clone());
+            if known.as_ref().is_some_and(|v| v.archived) {
+                return Err(ReleaseError::VersionArchived);
+            }
+            let version_created = known.is_none();
+            let mut version = match known {
+                Some(version) => version,
+                None => {
+                    let mut new = record.version.clone();
+                    new.service_id = service.id.clone();
+                    VersionRepository::create(self, tenant, new)
+                        .await
+                        .map_err(|_| ReleaseError::Unavailable)?
+                }
+            };
+            let mut row = None;
+            if let Some(stage) = &record.stage {
+                let all = self.events_of(tenant.as_str(), &version.id);
+                let last = all.iter().map(|e| e.recorded_at).max();
+                let at_stage: Vec<_> = all
+                    .into_iter()
+                    .filter(|e| e.stage_id == stage.stage_id)
+                    .collect();
+                row = stage
+                    .decide(&service.project_id, &at_stage, last)?
+                    .map(|row| (stage.stage_id.clone(), row));
+            }
+            let change = record.change_to(&version);
+            let version_changed = change.is_some();
+            if let Some(change) = change {
+                let etag = version.etag();
+                version = VersionRepository::update(self, tenant, &version.id, &etag, change)
+                    .await
+                    .map_err(|_| ReleaseError::Unavailable)?;
+            }
+            let mut event_id = None;
+            if let Some((stage_id, row)) = row {
+                let key = event_key(&row);
+                let decide: Decider = Box::new(move |_| Ok(Decision::Insert(Box::new(row))));
+                let recorded = self
+                    .record(tenant, &version.id, &stage_id, &key, decide)
+                    .await
+                    .map_err(|_| ReleaseError::Unavailable)?;
+                event_id = Some(recorded.event.id);
+            }
+            Ok(Stored {
+                version,
+                service_created,
+                version_created,
+                version_changed,
+                event_id,
+            })
+        })
+    }
 }
 
 impl StageEventRepository for InMemoryProjects {

@@ -198,7 +198,10 @@ pub trait VersionRepository: Send + Sync {
     ) -> Fut<'a, Result<VersionItem, VersionError>>;
 }
 
-fn check_body(notes: Option<&str>, tags: Option<&BTreeMap<String, String>>) -> Vec<FieldProblem> {
+pub(crate) fn check_body(
+    notes: Option<&str>,
+    tags: Option<&BTreeMap<String, String>>,
+) -> Vec<FieldProblem> {
     let mut problems = Vec::new();
     if notes.is_some_and(|n| n.chars().count() > NOTES_MAX) {
         problems.push(FieldProblem {
@@ -210,6 +213,12 @@ fn check_body(notes: Option<&str>, tags: Option<&BTreeMap<String, String>>) -> V
         problems.extend(check_tags("/tags", tags));
     }
     problems
+}
+
+/// The ETag is the update time, so it must move on every change.
+pub(crate) fn change_time(now: SystemTime, current: &VersionItem) -> SystemTime {
+    let last = current.updated_at.unwrap_or(current.created_at);
+    now.max(last + Duration::from_micros(1))
 }
 
 /// The version use cases.
@@ -248,10 +257,8 @@ impl Versions {
         Actor::of(context)
     }
 
-    /// The ETag is the update time, so it must move on every change.
     fn next_time(&self, current: &VersionItem) -> SystemTime {
-        let last = current.updated_at.unwrap_or(current.created_at);
-        truncate_to_micros(self.clock.now()).max(last + Duration::from_micros(1))
+        change_time(truncate_to_micros(self.clock.now()), current)
     }
 
     /// Creates or updates a version by its string. `true` if it was created.
