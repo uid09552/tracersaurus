@@ -1,4 +1,4 @@
-export type EventKind = 'planned' | 'released' | 'skipped';
+export type EventKind = 'planned' | 'released' | 'skipped' | 'rolledBack';
 
 export interface EventInfo {
   id: string;
@@ -41,6 +41,58 @@ export function liveEvent(events: readonly EventInfo[], stageId: string): EventI
 }
 
 /**
+ * The event a correction replaces: a release or a rollback itself, because both
+ * stay live; for a plan or a skip the event that counts for the stage.
+ */
+export function amendTarget(events: readonly EventInfo[], event: EventInfo): EventInfo {
+  if (event.kind === 'released' || event.kind === 'rolledBack') return event;
+  return liveEvent(events, event.stageId) ?? event;
+}
+
+/** The stage status fields that say whether a version counts there. */
+export interface ReleaseStatus {
+  state: string;
+  /** Set while a released version is rolled back; `state` stays `released`. */
+  rolledBackAt?: string;
+}
+
+/** Published: released to the stage and not rolled back from it. */
+export function isPublished(s: ReleaseStatus): boolean {
+  return s.state === 'released' && !s.rolledBackAt;
+}
+
+/** Whether the stage needs nothing more: published, or skipped. */
+export function isDone(s: ReleaseStatus): boolean {
+  return isPublished(s) || s.state === 'skipped';
+}
+
+export function statusLabel(s: ReleaseStatus): string {
+  return s.rolledBackAt ? 'Rolled back' : stateLabel(s.state);
+}
+
+/**
+ * The `actualAt` of a rollback from a date (`YYYY-MM-DD`) and time (`HH:MM`), both
+ * UTC. Both blank, or today without a time, is left to the server, which records now.
+ */
+export function rollbackTime(
+  date: string,
+  time: string,
+  now: Date,
+): { actualAt?: string; error?: string } {
+  const today = now.toISOString().slice(0, 10);
+  const clock = time.trim();
+  if (clock === '') {
+    if (date === '' || date === today) return {};
+    return { error: date > today ? FUTURE : 'Enter the time.' };
+  }
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(clock)) return { error: 'Enter the time as HH:MM.' };
+  const actualAt = `${date || today}T${clock}:00Z`;
+  return Date.parse(actualAt) > now.getTime() ? { error: FUTURE } : { actualAt };
+}
+
+const FUTURE = 'The time must not be in the future.';
+
+/**
  * The `actualAt` of a release on the picked date (`YYYY-MM-DD`, UTC). Blank or
  * today is left to the server, which records now; another day is its midnight,
  * as `registerRelease` does.
@@ -62,6 +114,8 @@ export function checkEvent(draft: EventDraft, amending: boolean): Record<string,
   if (draft.kind === 'planned' && !draft.plannedDate) problems['plannedDate'] = 'Pick a date.';
   if (draft.kind === 'skipped' && reason === '') {
     problems['reason'] = 'Say why the stage is skipped.';
+  } else if (draft.kind === 'rolledBack' && reason === '') {
+    problems['reason'] = 'Say why the version is rolled back.';
   } else if (amending && reason === '') {
     problems['reason'] = 'Say why the event is corrected.';
   }

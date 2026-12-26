@@ -317,6 +317,131 @@ test.describe('version detail', () => {
   });
 });
 
+test.describe('rolled back releases', () => {
+  const PROD = STAGES[2].id;
+  const released = (actualAt: string, kind: 'released' | 'rolledBack' = 'released') => ({
+    id: `00000000-0000-4000-8000-0000009100${kind === 'released' ? '01' : '02'}`,
+    serviceVersionId: V240,
+    stageId: PROD,
+    kind,
+    actualAt,
+    source: 'ci' as const,
+    recordedAt: actualAt,
+    recordedBy: { kind: 'user' as const, id: 'user-1', displayName: 'Release Manager' },
+  });
+
+  async function openReleased(page: Page, scenario: Scenario, rolledBack = false) {
+    await page.clock.setFixedTime(new Date('2027-01-20T12:00:00Z'));
+    await mockBackend(page, scenario);
+    const state = await mockVersions(page);
+    // The other panels of the page have nothing to show.
+    await page.route(/\/(sboms|dependents|dependencies|changes)(\?.*)?$/, (route) =>
+      route.fulfill({ json: { items: [] } }),
+    );
+    state.events.push(released('2027-01-16T09:30:00Z'));
+    if (rolledBack) state.events.push(released('2027-01-16T11:00:00Z', 'rolledBack'));
+    await page.goto(detail(V240));
+    return state;
+  }
+  const prod = (page: Page) => card(page, 'prod');
+  const stateOf = (page: Page) => prod(page).locator('[data-testid="stage-state"]');
+  const step = (page: Page) => page.locator('.stepper li').filter({ hasText: 'prod' });
+
+  test('REQ-VER-014: a user rolls back and releases again', async ({ page }) => {
+    const v = await openReleased(page, user);
+    await expect(step(page)).toHaveAttribute('data-phase', 'done');
+    await prod(page).locator('[data-testid="roll-back"]').click();
+    await expect(page.getByRole('dialog')).toContainText('Roll back');
+    await expect(byId(page, 'event-kind')).toHaveCount(0);
+    await byId(page, 'save-event').click();
+    await expect(byId(page, 'error-reason')).toHaveText('Say why the version is rolled back.');
+    expect(v.writes).toHaveLength(0);
+    await textarea(page, 'event-reason-input').fill('Checkout errors');
+    await byId(page, 'save-event').click();
+    await closed(page, 'event-dialog');
+    expect(v.writes.at(-1)?.body).toEqual({
+      stageId: PROD,
+      kind: 'rolledBack',
+      reason: 'Checkout errors',
+    });
+    await expect(stateOf(page)).toHaveText('Rolled back');
+    await expect(prod(page).locator('.stage-date')).toHaveText('01-02-2027 08:00');
+    await expect(prod(page).locator('[data-testid="roll-back"]')).toHaveCount(0);
+    await expect(step(page)).not.toHaveAttribute('data-phase', 'done');
+    await prod(page).locator('[data-testid="release-again"]').click();
+    await expect(page.getByRole('dialog')).toContainText('Release again');
+    await byId(page, 'save-event').click();
+    await closed(page, 'event-dialog');
+    expect(v.writes.at(-1)?.body).toEqual({ stageId: PROD, kind: 'released' });
+    await expect(stateOf(page)).toHaveText('Released');
+    await expect(step(page)).toHaveAttribute('data-phase', 'done');
+  });
+
+  test('REQ-VER-014: the rollback takes a time that is not in the future', async ({ page }) => {
+    const v = await openReleased(page, user);
+    await prod(page).locator('[data-testid="roll-back"]').click();
+    await textarea(page, 'event-reason-input').fill('Checkout errors');
+    await input(page, 'rollback-time').fill('13:00');
+    await byId(page, 'save-event').click();
+    await expect(byId(page, 'error-actual')).toHaveText('The time must not be in the future.');
+    expect(v.writes).toHaveLength(0);
+    await input(page, 'rollback-time').fill('11:15');
+    await byId(page, 'save-event').click();
+    await closed(page, 'event-dialog');
+    expect(v.writes.at(-1)?.body).toMatchObject({ actualAt: '2027-01-20T11:15:00Z' });
+  });
+
+  test('REQ-VER-014: a refused rollback shows the server message and trace', async ({ page }) => {
+    await openReleased(page, user);
+    await page.route(/\/stage-events$/, (route) =>
+      route.fulfill({
+        status: 409,
+        contentType: 'application/problem+json',
+        json: {
+          type: 'about:blank',
+          title: 'Conflict',
+          status: 409,
+          detail: 'the version is not published to the stage',
+          traceId: 'trace-409',
+        },
+      }),
+    );
+    await prod(page).locator('[data-testid="roll-back"]').click();
+    await textarea(page, 'event-reason-input').fill('Checkout errors');
+    await byId(page, 'save-event').click();
+    await expect(byId(page, 'error-event')).toHaveText(
+      'the version is not published to the stage (trace trace-409)',
+    );
+  });
+
+  test('REQ-VER-014: a wrong rollback time is amended, not moved to now', async ({ page }) => {
+    const v = await openReleased(page, user, true);
+    await prod(page).locator('[data-testid="history-toggle"]').click();
+    const rollback = prod(page)
+      .locator('[data-testid="event-row"]')
+      .filter({ hasText: 'Rolled back' });
+    await rollback.locator('[data-testid="amend-event"]').click();
+    await expect(input(page, 'rollback-time')).toHaveValue('11:00');
+    await textarea(page, 'event-reason-input').fill('Wrong reason before');
+    await byId(page, 'save-event').click();
+    await closed(page, 'event-dialog');
+    expect(v.writes.at(-1)?.body).toMatchObject({
+      kind: 'rolledBack',
+      actualAt: '2027-01-16T11:00:00Z',
+      supersedes: '00000000-0000-4000-8000-000000910002',
+    });
+  });
+
+  test('REQ-VER-014: a viewer sees the state only', async ({ page }) => {
+    await openReleased(page, viewer, true);
+    await expect(stateOf(page)).toHaveText('Rolled back');
+    await expect(prod(page).locator('.stage-date')).toHaveText('16-01-2027 11:00');
+    await expect(byId(page, 'roll-back')).toHaveCount(0);
+    await expect(byId(page, 'release-again')).toHaveCount(0);
+    expect(await axe(page)).toEqual([]);
+  });
+});
+
 test.describe('staging board', () => {
   test('shows the newest released version per service and stage', async ({ page }) => {
     await open(page, user, `/projects/${PROJECT}/staging`);

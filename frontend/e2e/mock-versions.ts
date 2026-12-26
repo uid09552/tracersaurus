@@ -17,7 +17,7 @@ interface MockEvent {
   id: string;
   serviceVersionId: string;
   stageId: string;
-  kind: 'planned' | 'released' | 'skipped';
+  kind: 'planned' | 'released' | 'skipped' | 'rolledBack';
   plannedDate?: string;
   actualAt?: string;
   reason?: string;
@@ -132,13 +132,17 @@ export async function mockVersions(page: Page): Promise<Versions> {
     }),
   );
 
-  const live = (versionId: string, stageId: string) =>
+  const live = (versionId: string, stageId: string, keep: (e: MockEvent) => boolean = () => true) =>
     state.events
       .filter((e) => e.serviceVersionId === versionId && e.stageId === stageId && !e.supersededBy)
+      .filter(keep)
       .sort((a, b) => b.recordedAt.localeCompare(a.recordedAt))[0];
   const stageStatus = (versionId: string) =>
     STAGES.map((s) => {
-      const e = live(versionId, s.id);
+      const newest = live(versionId, s.id);
+      // A rollback ends the release before it: the state stays `released`.
+      const rolledBack = newest?.kind === 'rolledBack' ? newest : undefined;
+      const e = rolledBack ? live(versionId, s.id, (x) => x.kind === 'released') : newest;
       return {
         stageId: s.id,
         stageName: s.name,
@@ -146,10 +150,11 @@ export async function mockVersions(page: Page): Promise<Versions> {
         state: e ? e.kind : 'notPlanned',
         ...(e?.plannedDate ? { plannedDate: e.plannedDate } : {}),
         ...(e?.actualAt ? { actualAt: e.actualAt } : {}),
+        ...(rolledBack ? { rolledBackAt: rolledBack.actualAt } : {}),
       };
     });
   const view = (v: MockVersion) => {
-    const prod = live(v.id, STAGES[2].id);
+    const prod = live(v.id, STAGES[2].id, (e) => e.kind !== 'rolledBack');
     return {
       id: v.id,
       serviceId: SERVICE,
@@ -251,6 +256,20 @@ export async function mockVersions(page: Page): Promise<Versions> {
           );
         }
         const liveReleased = live(v.id, body.stageId ?? '');
+        if (body.kind === 'rolledBack') {
+          if (!body.reason) {
+            return route.fulfill(
+              problem(422, 'Unprocessable', {
+                errors: [{ pointer: '/reason', message: 'a reason is required' }],
+              }),
+            );
+          }
+          if (liveReleased?.kind !== 'released' && !body.supersedes) {
+            return route.fulfill(
+              problem(409, 'Conflict', { detail: 'the version is not published to the stage' }),
+            );
+          }
+        }
         if (body.kind === 'released' && liveReleased?.kind === 'released' && !body.supersedes) {
           return route.fulfill(
             problem(409, 'Conflict', { detail: 'the stage already has a release' }),
@@ -261,13 +280,13 @@ export async function mockVersions(page: Page): Promise<Versions> {
           stageId: body.stageId ?? '',
           kind: body.kind ?? 'planned',
           ...(body.plannedDate ? { plannedDate: body.plannedDate } : {}),
-          ...(body.kind === 'released'
+          ...(body.kind === 'released' || body.kind === 'rolledBack'
             ? { actualAt: body.actualAt ?? '2027-02-01T08:00:00Z' }
             : {}),
           ...(body.reason ? { reason: body.reason } : {}),
           ...(body.supersedes ? { supersedes: body.supersedes } : {}),
           source: 'manual',
-          recordedAt: '2027-02-01T08:00:00Z',
+          recordedAt: `2027-02-01T08:00:00.${String(counter).padStart(3, '0')}Z`,
         });
         const old = state.events.find((e) => e.id === body.supersedes);
         if (old) old.supersededBy = made.id;

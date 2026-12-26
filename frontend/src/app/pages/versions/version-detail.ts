@@ -32,14 +32,18 @@ import { HistoryTable } from '../../shared/history-table';
 import { SbomPanel } from './sbom-panel';
 import { ComponentsPanel } from './components-panel';
 import {
+  amendTarget,
   backLabel,
   EventInfo,
   EventKind,
   checkEvent,
   historyOf,
-  liveEvent,
+  isDone,
+  isPublished,
+  statusLabel,
   stateLabel,
   releasedAt,
+  rollbackTime,
 } from './versions.logic';
 import { BoardEntry, BoardPanel } from '../../shared/board';
 
@@ -253,12 +257,28 @@ function cameFrom(router: Router): { url: string; label: string } | null {
                 class="stage"
                 data-testid="stage-card"
                 [attr.data-state]="stateOf(h.stageId)"
+                [attr.title]="stateOf(h.stageId) === 'rolledBack' ? 'Rolled back' : null"
                 [attr.aria-label]="stageName(h.stageId)"
               >
                 <h3 data-testid="stage-name">{{ stageName(h.stageId) }}</h3>
                 <span data-testid="stage-state">{{ stateText(h.stageId) }}</span>
                 <span class="stage-date">{{ stageDate(h.stageId) }}</span>
                 @if (session.canWrite() && !v.archived) {
+                  @if (published(h.stageId)) {
+                    <ix-button
+                      variant="secondary"
+                      data-testid="roll-back"
+                      (click)="openRollback(h.stageId)"
+                      >Roll back</ix-button
+                    >
+                  } @else if (stateOf(h.stageId) === 'rolledBack') {
+                    <ix-button
+                      variant="secondary"
+                      data-testid="release-again"
+                      (click)="openReleaseAgain(h.stageId)"
+                      >Release again</ix-button
+                    >
+                  }
                   <ix-button
                     variant="secondary"
                     data-testid="record-event"
@@ -319,22 +339,27 @@ function cameFrom(router: Router): { url: string; label: string } | null {
     }
 
     <app-modal size="720" data-testid="event-dialog">
-      <ix-modal-header>{{ amending() ? 'Amend event' : 'Record event' }}</ix-modal-header>
+      <ix-modal-header>{{ dialogTitle() }}</ix-modal-header>
       <ix-modal-content>
         <p data-testid="event-stage">{{ stageName(draftStage) }}</p>
         @if (messages()['event']; as message) {
           <p role="alert" data-testid="error-event">{{ message }}</p>
         }
-        <app-select
-          data-testid="event-kind"
-          label="What happened"
-          [value]="kind"
-          (valueChange)="pickKind($event.detail)"
-        >
-          <ix-select-item label="Planned" value="planned" />
-          <ix-select-item label="Released" value="released" />
-          <ix-select-item label="Skipped" value="skipped" />
-        </app-select>
+        @if (!fixedKind()) {
+          <app-select
+            data-testid="event-kind"
+            label="What happened"
+            [value]="kind"
+            (valueChange)="pickKind($event.detail)"
+          >
+            <ix-select-item label="Planned" value="planned" />
+            <ix-select-item label="Released" value="released" />
+            <ix-select-item label="Skipped" value="skipped" />
+            @if (amendsRollback()) {
+              <ix-select-item label="Rolled back" value="rolledBack" />
+            }
+          </app-select>
+        }
         @if (kind === 'planned') {
           <app-input
             data-testid="event-date"
@@ -356,6 +381,26 @@ function cameFrom(router: Router): { url: string; label: string } | null {
             [value]="actualAt"
             (valueChange)="actualAt = $event.detail"
           ></app-input>
+        }
+        @if (kind === 'rolledBack') {
+          <app-input
+            data-testid="rollback-date"
+            label="Rollback date (blank: today)"
+            type="date"
+            [value]="rollbackDate"
+            (valueChange)="rollbackDate = $event.detail"
+          ></app-input>
+          <app-input
+            data-testid="rollback-time"
+            label="Time, UTC, as HH:MM (blank: now)"
+            placeholder="HH:MM"
+            [value]="rollbackClock"
+            (valueChange)="rollbackClock = $event.detail"
+            [invalid]="!!messages()['actualAt']"
+          ></app-input>
+        }
+        @if (messages()['actualAt']; as message) {
+          <p role="alert" data-testid="error-actual">{{ message }}</p>
         }
         <app-textarea
           data-testid="event-reason-input"
@@ -599,6 +644,10 @@ function cameFrom(router: Router): { url: string; label: string } | null {
       border-color: var(--si-sys-color-border-warning);
       background: var(--si-sys-color-background-warning-subtle);
     }
+    .stage[data-state='rolledBack'] {
+      border-style: dashed;
+      color: var(--si-sys-color-text-weak);
+    }
     .stage h3 {
       font-weight: 600;
     }
@@ -659,7 +708,13 @@ export class VersionDetail implements OnInit {
   protected kind: EventKind = 'released';
   protected plannedDate = '';
   protected actualAt = '';
+  protected rollbackDate = '';
+  protected rollbackClock = '';
   protected reason = '';
+  protected readonly dialogTitle = signal('');
+  /** Whether the dialog was opened for one thing, so there is nothing to choose. */
+  protected readonly fixedKind = signal(false);
+  protected readonly amendsRollback = signal(false);
   private amends: EventInfo | null = null;
   private idempotencyKey = '';
 
@@ -689,23 +744,36 @@ export class VersionDetail implements OnInit {
 
   protected readonly steps = computed(() => {
     const stages = this.version()?.stages ?? [];
-    const finished = (state: string) => state === 'released' || state === 'skipped';
-    const current = stages.find((s) => !finished(s.state));
+    const current = stages.find((s) => !isDone(s));
     return stages.map((s) => ({
       id: s.stageId,
       name: s.stageName,
-      phase: finished(s.state) ? 'done' : s === current ? 'current' : 'open',
-      date: formatDate(s.actualAt ?? s.plannedDate),
+      phase: isDone(s) ? 'done' : s === current ? 'current' : 'open',
+      date: s.rolledBackAt
+        ? `Rolled back ${formatDate(s.rolledBackAt)}`
+        : formatDate(s.actualAt ?? s.plannedDate),
     }));
   });
 
+  private statusOf(stageId: string) {
+    return this.version()?.stages.find((s) => s.stageId === stageId);
+  }
+
+  /** The API's state, or `rolledBack` for a release that was rolled back. */
   protected stateOf(stageId: string): string {
-    return this.version()?.stages.find((s) => s.stageId === stageId)?.state ?? 'notPlanned';
+    const status = this.statusOf(stageId);
+    return status?.rolledBackAt ? 'rolledBack' : (status?.state ?? 'notPlanned');
+  }
+
+  protected published(stageId: string): boolean {
+    const status = this.statusOf(stageId);
+    return !!status && isPublished(status);
   }
 
   protected stageDate(stageId: string): string {
-    const status = this.version()?.stages.find((s) => s.stageId === stageId);
-    return status?.actualAt ? formatDateTime(status.actualAt) : formatDate(status?.plannedDate);
+    const status = this.statusOf(stageId);
+    const at = status?.rolledBackAt ?? status?.actualAt;
+    return at ? formatDateTime(at) : formatDate(status?.plannedDate);
   }
 
   protected dashboardHref(): string {
@@ -789,8 +857,8 @@ export class VersionDetail implements OnInit {
   }
 
   protected stateText(stageId: string): string {
-    const status = this.version()?.stages.find((s) => s.stageId === stageId);
-    return status ? stateLabel(status.state) : stateLabel('notPlanned');
+    const status = this.statusOf(stageId);
+    return status ? statusLabel(status) : stateLabel('notPlanned');
   }
 
   protected eventText(e: EventInfo): string {
@@ -799,6 +867,8 @@ export class VersionDetail implements OnInit {
         return `Planned for ${formatDate(e.plannedDate)}`;
       case 'released':
         return `Released ${formatDateTime(e.actualAt)}`;
+      case 'rolledBack':
+        return `Rolled back ${formatDateTime(e.actualAt)}`;
       default:
         return 'Skipped';
     }
@@ -895,37 +965,59 @@ export class VersionDetail implements OnInit {
   // Stage events
 
   protected openRecord(stageId: string): void {
+    this.openNew(stageId, 'released', 'Record event', false);
+  }
+
+  protected openRollback(stageId: string): void {
+    this.openNew(stageId, 'rolledBack', 'Roll back', true);
+  }
+
+  protected openReleaseAgain(stageId: string): void {
+    this.openNew(stageId, 'released', 'Release again', true);
+  }
+
+  private openNew(stageId: string, kind: EventKind, title: string, fixed: boolean): void {
     this.amends = null;
     this.amending.set(false);
+    this.amendsRollback.set(false);
+    this.dialogTitle.set(title);
+    this.fixedKind.set(fixed);
     this.draftStage = stageId;
-    this.kind = 'released';
+    this.kind = kind;
     this.plannedDate = '';
     this.actualAt = '';
+    this.rollbackDate = '';
+    this.rollbackClock = '';
     this.reason = '';
     this.open();
   }
 
   protected openAmend(event: EventInfo): void {
-    const live = liveEvent(this.events(), event.stageId);
-    this.amends = live ?? event;
+    this.amends = amendTarget(this.events(), event);
     this.amending.set(true);
+    this.amendsRollback.set(this.amends.kind === 'rolledBack');
+    this.dialogTitle.set('Amend event');
+    this.fixedKind.set(false);
     this.draftStage = event.stageId;
     this.kind = this.amends.kind;
     this.plannedDate = this.amends.plannedDate ?? '';
     this.actualAt = '';
+    const rolledBack = this.amendsRollback() ? this.amends.actualAt : undefined;
+    this.rollbackDate = rolledBack?.slice(0, 10) ?? '';
+    this.rollbackClock = rolledBack?.slice(11, 16) ?? '';
     this.reason = '';
     this.open();
   }
 
   private open(): void {
     this.idempotencyKey = crypto.randomUUID();
-    this.messages.update((m) => ({ ...m, event: '', plannedDate: '', reason: '' }));
+    this.messages.update((m) => ({ ...m, event: '', plannedDate: '', reason: '', actualAt: '' }));
     void this.dialog('eventDialog').showModal();
   }
 
   protected pickKind(value: string | string[]): void {
     const v = Array.isArray(value) ? value[0] : value;
-    if (v === 'planned' || v === 'released' || v === 'skipped') this.kind = v;
+    if (v === 'planned' || v === 'released' || v === 'skipped' || v === 'rolledBack') this.kind = v;
   }
 
   protected async saveEvent(): Promise<void> {
@@ -933,13 +1025,23 @@ export class VersionDetail implements OnInit {
       { kind: this.kind, plannedDate: this.plannedDate, reason: this.reason },
       this.amending(),
     );
-    this.messages.update((m) => ({ ...m, event: '', plannedDate: '', reason: '', ...problems }));
+    const rollback = this.kind === 'rolledBack' ? this.rollbackAt() : {};
+    if (rollback.error) problems['actualAt'] = rollback.error;
+    this.messages.update((m) => ({
+      ...m,
+      event: '',
+      plannedDate: '',
+      reason: '',
+      actualAt: '',
+      ...problems,
+    }));
     if (Object.keys(problems).length > 0) return;
     const body: NewEvent = {
       stageId: this.draftStage,
       kind: this.kind,
       ...(this.kind === 'planned' ? { plannedDate: this.plannedDate } : {}),
       ...(this.kind === 'released' ? { actualAt: releasedAt(this.actualAt, new Date()) } : {}),
+      ...(rollback.actualAt ? { actualAt: rollback.actualAt } : {}),
       ...(this.reason.trim() ? { reason: this.reason.trim() } : {}),
       ...(this.amends ? { supersedes: this.amends.id } : {}),
     };
@@ -953,13 +1055,26 @@ export class VersionDetail implements OnInit {
       this.adopt(version, etag);
       this.events.set(events);
     } catch (e) {
-      const errors = fieldErrors(this.problems(e));
+      const { plannedDate, reason, actualAt, ...others } = fieldErrors(this.problems(e));
+      const { traceId } = this.asError(e);
+      const rest = Object.values(others).join(' ') || (traceId ? 'Not saved.' : '');
       this.messages.update((m) => ({
         ...m,
-        plannedDate: errors['plannedDate'] ?? '',
-        reason: errors['reason'] ?? '',
-        event: errors['form'] ?? '',
+        plannedDate: plannedDate ?? '',
+        reason: reason ?? '',
+        actualAt: actualAt ?? '',
+        event: traceId ? `${rest} (trace ${traceId})` : rest,
       }));
     }
+  }
+
+  /** The time of the rollback; an amended one that was not edited keeps its exact time. */
+  private rollbackAt(): { actualAt?: string; error?: string } {
+    const old = this.amends?.kind === 'rolledBack' ? this.amends.actualAt : undefined;
+    const kept =
+      old && this.rollbackDate === old.slice(0, 10) && this.rollbackClock === old.slice(11, 16);
+    return kept
+      ? { actualAt: old }
+      : rollbackTime(this.rollbackDate, this.rollbackClock, new Date());
   }
 }
