@@ -3,7 +3,7 @@
 
 use std::{collections::HashMap, sync::Mutex, time::SystemTime};
 
-use tracersaurus_domain::TenantId;
+use tracersaurus_domain::{TenantId, published_at};
 
 use crate::api_keys::{
     ApiKeyError, ApiKeyItem, ApiKeyRepository, KeyGenerator, KeyOwner, KeyRecord,
@@ -914,6 +914,36 @@ impl InMemoryProjects {
             .get(service_id)
             .and_then(|(_, items)| items.iter().find(|r| r.stage_id == stage_id))
             .map_or(Requirement::Optional, |r| r.requirement)
+    }
+
+    /// Service and stage of every version of the project published at `time`.
+    fn published(&self, tenant: &str, project_id: &str, time: SystemTime) -> Vec<(String, String)> {
+        let versions: Vec<VersionItem> = lock(&self.versions)
+            .iter()
+            .filter(|(t, v)| t == tenant && v.project_id == project_id)
+            .map(|(_, v)| v.clone())
+            .collect();
+        let stages: Vec<String> = lock(&self.stages)
+            .get(project_id)
+            .into_iter()
+            .flatten()
+            .map(|s| s.id.clone())
+            .collect();
+        let mut found = Vec::new();
+        for version in versions {
+            let events = self.events_of(tenant, &version.id);
+            for stage in &stages {
+                let facts: Vec<_> = events
+                    .iter()
+                    .filter(|e| e.stage_id == *stage)
+                    .map(StageEventItem::facts)
+                    .collect();
+                if published_at(&facts, time).is_some() {
+                    found.push((version.service_id.clone(), stage.clone()));
+                }
+            }
+        }
+        found
     }
 
     /// The events of a version, oldest first, with `superseded_by` filled in.
@@ -1960,9 +1990,14 @@ impl StagingBoardRepository for InMemoryProjects {
             }
             let mut services: Vec<ServiceItem> = lock(&self.services)
                 .iter()
-                .filter(|(t, s)| t == tenant.as_str() && s.project_id == project_id && !s.archived)
+                .filter(|(t, s)| t == tenant.as_str() && s.project_id == project_id)
                 .map(|(_, s)| s.clone())
                 .collect();
+            // With `as_of`, the service and stage of every publication then.
+            let published: Vec<(String, String)> = query.as_of.map_or_else(Vec::new, |time| {
+                self.published(tenant.as_str(), project_id, time)
+            });
+            services.retain(|s| !s.archived || published.iter().any(|(id, _)| *id == s.id));
             services.sort_by(|a, b| (&a.name, &a.id).cmp(&(&b.name, &b.id)));
             let services: Vec<BoardService> = services
                 .into_iter()
@@ -1992,7 +2027,7 @@ impl StagingBoardRepository for InMemoryProjects {
                 .filter(|(t, v)| {
                     t == tenant.as_str()
                         && page.contains(&v.service_id.as_str())
-                        && (query.include_archived || !v.archived)
+                        && (query.as_of.is_some() || query.include_archived || !v.archived)
                 })
                 .map(|(_, v)| v.clone())
                 .collect();
@@ -2012,7 +2047,18 @@ impl StagingBoardRepository for InMemoryProjects {
                     version: v.version,
                 })
                 .collect();
-            Ok(BoardData { services, versions })
+            let past_stages = lock(&self.stages)
+                .get(project_id)
+                .into_iter()
+                .flatten()
+                .filter(|s| s.archived && published.iter().any(|(_, id)| *id == s.id))
+                .map(|s| s.id.clone())
+                .collect();
+            Ok(BoardData {
+                services,
+                versions,
+                past_stages,
+            })
         })
     }
 }

@@ -173,6 +173,7 @@ async fn get_staging_board(
                 include_archived,
                 limit: parsed.limit,
                 after,
+                as_of: None,
             },
         )
         .await

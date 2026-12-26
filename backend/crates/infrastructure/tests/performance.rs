@@ -24,7 +24,7 @@ use tracersaurus_application::{
     staging_board::{BoardQuery, StagingBoard},
     tenants::{NewTenant, TenantRepository},
 };
-use tracersaurus_domain::{Role, TenantName};
+use tracersaurus_domain::{Role, TenantName, parse_rfc3339};
 use tracersaurus_infrastructure::{
     PgDependentRepository, PgGraphRepository, PgScheduleRepository, PgStageEventRepository,
     PgStageRepository, PgStagingBoardRepository, PgTenantRepository, TracingAuditLog,
@@ -358,6 +358,25 @@ async fn the_reverse_lookups_and_the_graph_meet_their_latency_limits() -> TestRe
             p95(|| async {
                 board
                     .get(&context, &project.id, BoardQuery::default())
+                    .await
+                    .map(|_| ())
+                    .map_err(|e| format!("{e:?}").into())
+            })
+            .await?,
+        ),
+        (
+            "staging board, one project, as of a past date",
+            Duration::from_secs(1),
+            p95(|| async {
+                board
+                    .get(
+                        &context,
+                        &project.id,
+                        BoardQuery {
+                            as_of: parse_rfc3339("2027-02-01T00:00:00Z"),
+                            ..BoardQuery::default()
+                        },
+                    )
                     .await
                     .map(|_| ())
                     .map_err(|e| format!("{e:?}").into())

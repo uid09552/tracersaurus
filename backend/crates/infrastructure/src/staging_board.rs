@@ -2,6 +2,10 @@
 //! active services, their rules, and the events of their versions in a single
 //! join, so the cost does not grow with the number of versions asked for one by
 //! one. Row-level security keeps every read inside the tenant.
+//!
+//! The board at a time (`asOf`) reads `stage_publications`, one index lookup
+//! per cell on `stage_publications_cell_idx`, so its cost does not grow with
+//! the releases made since.
 
 use std::{collections::BTreeMap, future::Future, pin::Pin};
 
@@ -22,7 +26,7 @@ use tracersaurus_domain::{EventFacts, EventKind, TenantId};
 
 use crate::{
     db::{self, Pool},
-    sqltime::from_micros,
+    sqltime::{from_micros, micros},
 };
 
 type Fut<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
@@ -33,6 +37,12 @@ struct ServiceRow {
     id: String,
     #[diesel(sql_type = Text)]
     name: String,
+}
+
+#[derive(QueryableByName)]
+struct StageRow {
+    #[diesel(sql_type = Text)]
+    id: String,
 }
 
 #[derive(QueryableByName)]
@@ -73,6 +83,101 @@ struct Exists {
     found: bool,
 }
 
+/// The columns of [`EventRow`], up to the choice of the versions.
+macro_rules! events_of_versions {
+    () => {
+        "SELECT v.id::text AS version_id, v.service_id::text AS service_id, \
+                v.version AS version, e.stage_id::text AS stage_id, \
+                e.kind AS kind, e.planned_date::text AS planned_date, \
+                (extract(epoch from e.actual_at) * 1000000)::bigint AS actual_at, \
+                (extract(epoch from e.recorded_at) * 1000000)::bigint AS recorded_at, \
+                EXISTS (SELECT 1 FROM stage_events n WHERE n.supersedes = e.id) AS superseded \
+         FROM service_versions v JOIN stage_events e ON e.service_version_id = v.id \
+         WHERE v.id IN ( "
+    };
+}
+
+/// Whether a publication `c` covers the time given in microseconds by the
+/// bind parameter `$at`.
+macro_rules! published_then {
+    ($at:literal) => {
+        concat!(
+            "c.released_at <= TIMESTAMPTZ 'epoch' + ",
+            $at,
+            " * INTERVAL '1 microsecond' \
+             AND (c.rolled_back_at IS NULL OR c.rolled_back_at > TIMESTAMPTZ 'epoch' + ",
+            $at,
+            " * INTERVAL '1 microsecond')"
+        )
+    };
+}
+
+/// A page of the services at a time: the active ones, and the archived ones
+/// that had a published version then (REQ-BOARD-006).
+const SERVICES_THEN: &str = concat!(
+    "SELECT s.id::text AS id, s.name AS name FROM services s \
+     WHERE s.project_id = $1::uuid \
+       AND (NOT s.archived OR EXISTS ( \
+         SELECT 1 FROM stages st WHERE st.project_id = $1::uuid AND EXISTS ( \
+           SELECT 1 FROM stage_publications c \
+           WHERE c.service_id = s.id AND c.stage_id = st.id AND ",
+    published_then!("$5"),
+    "))) \
+       AND ($2::text IS NULL OR (s.name, s.id::text) > ($2::text, $3::text)) \
+     ORDER BY s.name, s.id LIMIT $4 + 1"
+);
+
+/// The archived stages that had a published version at the time.
+const STAGES_THEN: &str = concat!(
+    "SELECT st.id::text AS id FROM stages st \
+     WHERE st.project_id = $1::uuid AND st.archived AND EXISTS ( \
+       SELECT 1 FROM services s WHERE s.project_id = $1::uuid AND EXISTS ( \
+         SELECT 1 FROM stage_publications c \
+         WHERE c.service_id = s.id AND c.stage_id = st.id AND ",
+    published_then!("$2"),
+    "))"
+);
+
+/// The events of the versions shown in the cells of the current board: per cell
+/// the newest published release and the next plan.
+const EVENTS_NOW: &str = concat!(
+    events_of_versions!(),
+    "SELECT best.service_version_id \
+     FROM unnest($1::text[]::uuid[]) AS s(id) \
+     CROSS JOIN (SELECT id FROM stages WHERE project_id = $3::uuid) AS st \
+     CROSS JOIN LATERAL ( \
+       (SELECT c.service_version_id FROM stage_publications c \
+        WHERE c.service_id = s.id AND c.stage_id = st.id \
+          AND c.rolled_back_at IS NULL AND ($2 OR NOT c.archived) \
+        ORDER BY c.released_at DESC, c.sort_parseable DESC, c.sort_key DESC, \
+                 c.service_version_id LIMIT 1) \
+       UNION ALL \
+       (SELECT c.service_version_id FROM stage_status c \
+        WHERE c.service_id = s.id AND c.stage_id = st.id \
+          AND c.state = 'planned' AND ($2 OR NOT c.archived) \
+        ORDER BY c.planned_date, c.sort_parseable, c.sort_key, \
+                 c.service_version_id LIMIT 1) \
+     ) AS best) \
+     ORDER BY v.id, e.recorded_at, e.id"
+);
+
+/// The same at a time: per cell the newest release published then, archived
+/// versions included, and no plans.
+const EVENTS_THEN: &str = concat!(
+    events_of_versions!(),
+    "SELECT best.service_version_id \
+     FROM unnest($1::text[]::uuid[]) AS s(id) \
+     CROSS JOIN (SELECT id FROM stages WHERE project_id = $3::uuid) AS st \
+     CROSS JOIN LATERAL ( \
+       SELECT c.service_version_id FROM stage_publications c \
+       WHERE c.service_id = s.id AND c.stage_id = st.id AND ",
+    published_then!("$2"),
+    "  ORDER BY c.released_at DESC, c.sort_parseable DESC, c.sort_key DESC, \
+                c.service_version_id LIMIT 1 \
+     ) AS best) \
+     ORDER BY v.id, e.recorded_at, e.id"
+);
+
 /// The staging board, kept in Postgres.
 #[derive(Clone)]
 pub struct PgStagingBoardRepository {
@@ -99,6 +204,7 @@ impl StagingBoardRepository for PgStagingBoardRepository {
                 None => (None, None),
             };
             let (limit, include_archived) = (i64::from(query.limit), query.include_archived);
+            let as_of = query.as_of.map(micros);
             let answer = db::with_tenant(&self.pool, tenant, move |conn| {
                 async move {
                     let found: Exists = sql_query(
@@ -110,19 +216,32 @@ impl StagingBoardRepository for PgStagingBoardRepository {
                     if !found.found {
                         return Ok(None);
                     }
-                    let of_project = project.clone();
-                    let services: Vec<ServiceRow> = sql_query(
-                        "SELECT s.id::text AS id, s.name AS name FROM services s \
-                         WHERE s.project_id = $1::uuid AND NOT s.archived \
-                           AND ($2::text IS NULL OR (s.name, s.id::text) > ($2::text, $3::text)) \
-                         ORDER BY s.name, s.id LIMIT $4 + 1",
-                    )
-                    .bind::<Text, _>(project)
-                    .bind::<Nullable<Text>, _>(after_name)
-                    .bind::<Nullable<Text>, _>(after_id)
-                    .bind::<BigInt, _>(limit)
-                    .load(conn)
-                    .await?;
+                    let services: Vec<ServiceRow> = match as_of {
+                        None => {
+                            sql_query(
+                                "SELECT s.id::text AS id, s.name AS name FROM services s \
+                                 WHERE s.project_id = $1::uuid AND NOT s.archived \
+                                   AND ($2::text IS NULL OR (s.name, s.id::text) > ($2::text, $3::text)) \
+                                 ORDER BY s.name, s.id LIMIT $4 + 1",
+                            )
+                            .bind::<Text, _>(project.clone())
+                            .bind::<Nullable<Text>, _>(after_name)
+                            .bind::<Nullable<Text>, _>(after_id)
+                            .bind::<BigInt, _>(limit)
+                            .load(conn)
+                            .await?
+                        }
+                        Some(at) => {
+                            sql_query(SERVICES_THEN)
+                                .bind::<Text, _>(project.clone())
+                                .bind::<Nullable<Text>, _>(after_name)
+                                .bind::<Nullable<Text>, _>(after_id)
+                                .bind::<BigInt, _>(limit)
+                                .bind::<BigInt, _>(at)
+                                .load(conn)
+                                .await?
+                        }
+                    };
                     let page: Vec<String> = services
                         .iter()
                         .take(usize::try_from(limit).unwrap_or(usize::MAX))
@@ -136,46 +255,42 @@ impl StagingBoardRepository for PgStagingBoardRepository {
                     .bind::<Array<Text>, _>(page.clone())
                     .load(conn)
                     .await?;
-                    let events: Vec<EventRow> = sql_query(
-                        "SELECT v.id::text AS version_id, v.service_id::text AS service_id, \
-                                v.version AS version, e.stage_id::text AS stage_id, \
-                                e.kind AS kind, e.planned_date::text AS planned_date, \
-                                (extract(epoch from e.actual_at) * 1000000)::bigint AS actual_at, \
-                                (extract(epoch from e.recorded_at) * 1000000)::bigint AS recorded_at, \
-                                EXISTS (SELECT 1 FROM stage_events n WHERE n.supersedes = e.id) AS superseded \
-                         FROM service_versions v JOIN stage_events e ON e.service_version_id = v.id \
-                         WHERE v.id IN ( \
-                           SELECT best.service_version_id \
-                           FROM unnest($1::text[]::uuid[]) AS s(id) \
-                           CROSS JOIN (SELECT id FROM stages WHERE project_id = $3::uuid) AS st \
-                           CROSS JOIN LATERAL ( \
-                             (SELECT c.service_version_id FROM stage_publications c \
-                              WHERE c.service_id = s.id AND c.stage_id = st.id \
-                                AND c.rolled_back_at IS NULL AND ($2 OR NOT c.archived) \
-                              ORDER BY c.released_at DESC, c.sort_parseable DESC, c.sort_key DESC, \
-                                       c.service_version_id LIMIT 1) \
-                             UNION ALL \
-                             (SELECT c.service_version_id FROM stage_status c \
-                              WHERE c.service_id = s.id AND c.stage_id = st.id \
-                                AND c.state = 'planned' AND ($2 OR NOT c.archived) \
-                              ORDER BY c.planned_date, c.sort_parseable, c.sort_key, \
-                                       c.service_version_id LIMIT 1) \
-                           ) AS best) \
-                         ORDER BY v.id, e.recorded_at, e.id",
-                    )
-                    .bind::<Array<Text>, _>(page)
-                    .bind::<Bool, _>(include_archived)
-                    .bind::<Text, _>(of_project)
-                    .load(conn)
-                    .await?;
-                    Ok(Some((services, rules, events)))
+                    let (events, past_stages) = match as_of {
+                        None => {
+                            let events: Vec<EventRow> = sql_query(EVENTS_NOW)
+                                .bind::<Array<Text>, _>(page)
+                                .bind::<Bool, _>(include_archived)
+                                .bind::<Text, _>(project)
+                                .load(conn)
+                                .await?;
+                            (events, Vec::new())
+                        }
+                        Some(at) => {
+                            let events: Vec<EventRow> = sql_query(EVENTS_THEN)
+                                .bind::<Array<Text>, _>(page)
+                                .bind::<BigInt, _>(at)
+                                .bind::<Text, _>(project.clone())
+                                .load(conn)
+                                .await?;
+                            let stages: Vec<StageRow> = sql_query(STAGES_THEN)
+                                .bind::<Text, _>(project)
+                                .bind::<BigInt, _>(at)
+                                .load(conn)
+                                .await?;
+                            (events, stages)
+                        }
+                    };
+                    Ok(Some((services, rules, events, past_stages)))
                 }
                 .boxed()
             })
             .await
             .map_err(|_| BoardError::Unavailable)?;
-            let (services, rules, events) = answer.ok_or(BoardError::NotFound)?;
-            Ok(assemble(services, rules, events))
+            let (services, rules, events, past_stages) = answer.ok_or(BoardError::NotFound)?;
+            Ok(BoardData {
+                past_stages: past_stages.into_iter().map(|s| s.id).collect(),
+                ..assemble(services, rules, events)
+            })
         })
     }
 }
@@ -225,5 +340,6 @@ fn assemble(services: Vec<ServiceRow>, rules: Vec<RuleRow>, events: Vec<EventRow
     BoardData {
         services,
         versions: versions.into_values().collect(),
+        past_stages: Vec::new(),
     }
 }

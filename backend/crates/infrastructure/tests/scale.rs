@@ -302,6 +302,7 @@ async fn reads_stay_fast_with_very_many_versions() -> TestResult {
         include_archived: false,
         limit: 50,
         after: None,
+        as_of: None,
     };
     let taken = slowest(async || {
         board

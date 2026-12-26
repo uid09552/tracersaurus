@@ -21,7 +21,9 @@ use tracersaurus_application::{
     tenants::{NewTenant, TenantRepository},
     versions::{VersionRecord, VersionRepository},
 };
-use tracersaurus_domain::{EventKind, Role, TenantId, TenantName, sort_key};
+use tracersaurus_domain::{
+    EventKind, Role, TenantId, TenantName, parse_rfc3339, rfc3339, sort_key,
+};
 use tracersaurus_infrastructure::{
     PgProjectRepository, PgServiceRepository, PgStageEventRepository, PgStageRepository,
     PgStageRuleRepository, PgStagingBoardRepository, PgTenantRepository, PgVersionRepository,
@@ -480,5 +482,209 @@ async fn a_rolled_back_version_is_not_the_latest() -> TestResult {
         let latest = cell(&board, "orders", 1)?.latest_released.as_ref();
         assert_eq!(latest.map(|r| r.version.as_str()), expected);
     }
+    f.db.drop().await
+}
+
+fn at_time(text: &str) -> BoardQuery {
+    BoardQuery {
+        as_of: parse_rfc3339(text),
+        ..BoardQuery::default()
+    }
+}
+
+fn released_at(stage: &str, at: &str) -> NewStageEvent {
+    event(stage, EventKind::Released, None, Some(at))
+}
+
+/// The version and release time of a cell.
+fn latest(
+    board: &Board,
+    service: &str,
+    stage: usize,
+) -> Result<Option<(String, String)>, Box<dyn std::error::Error>> {
+    Ok(cell(board, service, stage)?
+        .latest_released
+        .as_ref()
+        .map(|r| (r.version.clone(), rfc3339(r.actual_at))))
+}
+
+fn shown(version: &str, at: &str) -> Option<(String, String)> {
+    Some((version.to_owned(), at.to_owned()))
+}
+
+/// REQ-BOARD-005: by the events as they are corrected today, ties to the higher
+/// version, and no planned versions.
+#[tokio::test]
+async fn the_past_board_follows_rollbacks_corrections_and_ties() -> TestResult {
+    let f = fixture().await?;
+    let orders = f.service("orders").await?;
+    let v240 = f.version(&orders, "2.4.0").await?;
+    let v241 = f.version(&orders, "2.4.1").await?;
+    let v250 = f.version(&orders, "2.5.0").await?;
+    let v260 = f.version(&orders, "2.6.0").await?;
+    // Equal times on dev.
+    for (key, version) in [("key-00000101", &v241), ("key-00000102", &v240)] {
+        f.record(version, key, released_at(&f.dev, "2027-01-02T10:00:00Z"))
+            .await?;
+    }
+    f.record(
+        &v240,
+        "key-00000103",
+        released_at(&f.prod, "2027-01-02T10:00:00Z"),
+    )
+    .await?;
+    f.record(
+        &v250,
+        "key-00000104",
+        released_at(&f.prod, "2027-01-10T09:30:00Z"),
+    )
+    .await?;
+    let mut back = event(
+        &f.prod,
+        EventKind::RolledBack,
+        None,
+        Some("2027-01-10T11:00:00Z"),
+    );
+    back.reason = Some("errors".to_owned());
+    f.record(&v250, "key-00000105", back).await?;
+    // Released on the 3rd, corrected later to the 5th.
+    let wrong = f
+        .record(
+            &v260,
+            "key-00000106",
+            released_at(&f.prod, "2027-01-03T10:00:00Z"),
+        )
+        .await?;
+    let mut correction = released_at(&f.prod, "2027-01-05T10:00:00Z");
+    correction.supersedes = Some(wrong);
+    correction.reason = Some("wrong day".to_owned());
+    f.record(&v260, "key-00000107", correction).await?;
+    f.record(
+        &v260,
+        "key-00000108",
+        event(&f.dev, EventKind::Planned, Some("2027-02-01"), None),
+    )
+    .await?;
+
+    for (when, prod) in [
+        ("2027-01-01T00:00:00Z", None),
+        (
+            "2027-01-02T10:00:00Z",
+            shown("2.4.0", "2027-01-02T10:00:00Z"),
+        ),
+        (
+            "2027-01-04T00:00:00Z",
+            shown("2.4.0", "2027-01-02T10:00:00Z"),
+        ),
+        (
+            "2027-01-05T10:00:00Z",
+            shown("2.6.0", "2027-01-05T10:00:00Z"),
+        ),
+        (
+            "2027-01-10T10:00:00Z",
+            shown("2.5.0", "2027-01-10T09:30:00Z"),
+        ),
+        (
+            "2027-01-10T11:00:00Z",
+            shown("2.6.0", "2027-01-05T10:00:00Z"),
+        ),
+    ] {
+        let board = f.get(at_time(when)).await?;
+        assert_eq!(latest(&board, "orders", 1)?, prod, "{when}");
+        assert!(cell(&board, "orders", 0)?.next_planned.is_none(), "{when}");
+        assert_eq!(board.as_of, parse_rfc3339(when));
+    }
+    let board = f.get(at_time("2027-01-03T00:00:00Z")).await?;
+    assert_eq!(
+        latest(&board, "orders", 0)?,
+        shown("2.4.1", "2027-01-02T10:00:00Z")
+    );
+    f.db.drop().await
+}
+
+/// REQ-BOARD-006: archived rows that were published then, with correct paging.
+#[tokio::test]
+async fn the_past_board_includes_what_was_archived_since_and_pages() -> TestResult {
+    let f = fixture().await?;
+    let cart = f.service("cart").await?;
+    let legacy = f.service("legacy").await?;
+    let orders = f.service("orders").await?;
+    let unused = f.service("unused").await?;
+    let c1 = f.version(&cart, "1.0.0").await?;
+    let l1 = f.version(&legacy, "1.0.0").await?;
+    let o1 = f.version(&orders, "1.0.0").await?;
+    let o2 = f.version(&orders, "2.0.0").await?;
+    for (key, version, stage, at) in [
+        ("key-00000201", &c1, &f.prod, "2027-01-02T10:00:00Z"),
+        ("key-00000202", &l1, &f.dev, "2027-01-02T10:00:00Z"),
+        ("key-00000203", &o1, &f.dev, "2027-01-01T10:00:00Z"),
+        ("key-00000204", &o2, &f.dev, "2027-01-02T10:00:00Z"),
+    ] {
+        f.record(version, key, released_at(stage, at)).await?;
+    }
+    {
+        use diesel::{sql_query, sql_types::Text};
+        use diesel_async::RunQueryDsl;
+        let mut conn = f.db.owner().await?;
+        for (table, id) in [
+            ("services", &legacy),
+            ("services", &unused),
+            ("service_versions", &o2),
+            // The release-of-record flag is on prod, so dev can be archived.
+            ("stages", &f.dev),
+        ] {
+            sql_query(format!(
+                "UPDATE {table} SET archived = true WHERE id = $1::uuid"
+            ))
+            .bind::<Text, _>(id.clone())
+            .execute(&mut conn)
+            .await?;
+        }
+    }
+    let now = f.get(BoardQuery::default()).await?;
+    let names = |board: &Board| -> Vec<String> {
+        board.rows.iter().map(|r| r.service_name.clone()).collect()
+    };
+    assert_eq!(names(&now), ["cart", "orders"]);
+    assert_eq!(now.stages.len(), 1);
+
+    let then = f.get(at_time("2027-01-03T00:00:00Z")).await?;
+    assert_eq!(names(&then), ["cart", "legacy", "orders"]);
+    assert_eq!(then.stages.len(), 2);
+    assert_eq!(
+        latest(&then, "legacy", 0)?,
+        shown("1.0.0", "2027-01-02T10:00:00Z")
+    );
+    assert_eq!(
+        latest(&then, "orders", 0)?,
+        shown("2.0.0", "2027-01-02T10:00:00Z")
+    );
+
+    // Pages of one, over the archived service.
+    let mut query = BoardQuery {
+        limit: 1,
+        ..at_time("2027-01-03T00:00:00Z")
+    };
+    let mut seen = Vec::new();
+    loop {
+        let page = f.get(query.clone()).await?;
+        seen.extend(names(&page));
+        if page.next.is_none() {
+            break;
+        }
+        query.after = page.next;
+    }
+    assert_eq!(seen, ["cart", "legacy", "orders"]);
+
+    // Before anything was released, nothing archived is shown.
+    let before = f.get(at_time("2027-01-01T00:00:00Z")).await?;
+    assert_eq!(names(&before), ["cart", "orders"]);
+    assert_eq!(before.stages.len(), 1);
+
+    let other = f
+        .board
+        .get(&f.globex, &f.project, at_time("2027-01-03T00:00:00Z"))
+        .await;
+    assert_eq!(other.err(), Some(BoardError::NotFound));
     f.db.drop().await
 }
