@@ -31,6 +31,7 @@ What Tracersaurus does for users and API clients, as identified requirements (`R
 | NAV | [navigation.md](navigation.md) | [navigation.feature](features/navigation.feature) |
 | SCOPE | [scope.md](scope.md) | [scope.feature](features/scope.feature) |
 | DOC | [api-docs.md](api-docs.md) | [api-docs.feature](features/api-docs.feature) |
+| WHK | [webhooks.md](webhooks.md) | [webhooks.feature](features/webhooks.feature), [webhooks-delivery.feature](features/webhooks-delivery.feature), [webhooks-ui.feature](features/webhooks-ui.feature) |
 
 ## Traceability: README feature to requirements
 
