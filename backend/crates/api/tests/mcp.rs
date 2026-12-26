@@ -15,7 +15,8 @@ use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use tower::ServiceExt;
 use tracersaurus_api::{
-    Authentication, Limits, Metrics, dependency_routes, router_observed, v1_with_mcp,
+    Authentication, Limits, Metrics, dependency_routes, router_observed, staging_routes,
+    v1_with_mcp,
 };
 use tracersaurus_application::{
     auth::{AuthContext, AuthMethod},
@@ -25,7 +26,9 @@ use tracersaurus_application::{
     },
     packages::{PackageError, PackageRecord, PackageRepository, Packages},
     ports::{AuditEvent, AuditLog, FixedClock, Readiness},
-    projects::Actor,
+    projects::{Actor, NewProject, Projects},
+    staging_board::StagingBoard,
+    testing::InMemoryProjects,
 };
 use tracersaurus_domain::{PackageIdentity, Role, TenantId, TenantName};
 
@@ -307,6 +310,63 @@ async fn a_viewer_sees_no_write_tools_and_cannot_call_one() -> TestResult {
     )
     .await?;
     assert_eq!(denied["error"]["data"]["status"], 403);
+    Ok(())
+}
+
+/// REQ-BOARD-005: the MCP tool takes `asOf` and answers like REST.
+#[tokio::test]
+async fn the_staging_board_tool_takes_as_of() -> TestResult {
+    let store = Arc::new(InMemoryProjects::default());
+    let context = AuthContext {
+        method: AuthMethod::Dev,
+        tenant_id: TenantId::new(ACME)?,
+        tenant: TenantName::new("acme")?,
+        user_id: "user-1".to_owned(),
+        subject: "sub".to_owned(),
+        display_name: "Release Manager".to_owned(),
+        role: Role::Viewer,
+        api_key_id: None,
+    };
+    let clock = Arc::new(FixedClock(SystemTime::UNIX_EPOCH));
+    let project = Projects::new(store.clone(), clock, Arc::new(Quiet))
+        .create(
+            &AuthContext {
+                role: Role::User,
+                ..context.clone()
+            },
+            NewProject {
+                name: "shop".to_owned(),
+                description: None,
+                labels: vec![],
+                stages: None,
+            },
+        )
+        .await
+        .map_err(|e| format!("{e:?}"))?
+        .project
+        .id;
+    let app = router_observed(
+        Limits::default(),
+        Arc::new(Ready),
+        v1_with_mcp(
+            Authentication::Dev(Box::new(context)),
+            staging_routes(Arc::new(StagingBoard::new(store.clone(), store))),
+        ),
+        Arc::new(Metrics::new()),
+    );
+    let as_of = "2027-01-03T00:00:00+01:00";
+    let (_, answer) = rpc(
+        app,
+        call(
+            "get_staging_board",
+            json!({"projectId": project, "asOf": as_of}),
+        ),
+    )
+    .await?;
+    assert_eq!(
+        answer["result"]["structuredContent"]["data"]["asOf"], "2027-01-02T23:00:00Z",
+        "{answer}"
+    );
     Ok(())
 }
 

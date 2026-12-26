@@ -1431,6 +1431,10 @@ async fn the_staging_board_never_reaches_another_tenants_project() -> TestResult
     let (status, _, body) = send(&app, "other", "GET", &path, None, None).await?;
     assert_eq!(status, StatusCode::NOT_FOUND);
     assert!(!body.to_string().contains("Secret-Service"), "{body}");
+    let past = format!("{path}?asOf=2027-01-03T00:00:00Z");
+    let (status, _, body) = send(&app, "other", "GET", &past, None, None).await?;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert!(!body.to_string().contains("Secret-Service"), "{body}");
     let (status, _, own) = send(&app, "acme", "GET", &path, None, None).await?;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(own["rows"][0]["serviceName"], "Secret-Service");

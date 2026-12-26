@@ -480,9 +480,16 @@ paths:
       tags: [stages]
       operationId: getStagingBoard
       summary: For each service, the latest version that reached each stage
+      description: |
+        With `asOf` the board shows what was published at that time, by the events as corrected today, without `nextPlanned`.
+        Versions, services and stages archived since are included when they were published then. Names and `requirement` are today's.
       x-roles: [viewer, user]
       parameters:
         - $ref: '#/components/parameters/IncludeArchived'
+        - name: asOf
+          in: query
+          description: Show the state at this time (RFC 3339).
+          schema: { $ref: '#/components/schemas/Timestamp' }
         - $ref: '#/components/parameters/Limit'
         - $ref: '#/components/parameters/Cursor'
       responses:
@@ -2413,6 +2420,9 @@ components:
                         version: { $ref: '#/components/schemas/VersionString' }
                         plannedDate: { type: string, format: date }
         nextCursor: { type: string }
+        asOf:
+          description: The requested time. Absent on the current board.
+          allOf: [{ $ref: '#/components/schemas/Timestamp' }]
 
     StageEventKind:
       type: string

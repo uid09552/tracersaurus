@@ -306,3 +306,65 @@ async fn the_board_pages_and_rejects_bad_queries() -> TestResult {
     assert_eq!(unknown.status, StatusCode::NOT_FOUND);
     Ok(())
 }
+
+/// REQ-BOARD-005: `asOf` is repeated in the answer, in UTC, and a cursor
+/// belongs to one `asOf`.
+#[tokio::test]
+async fn the_past_board_repeats_its_time_and_binds_the_cursor_to_it() -> TestResult {
+    let w = world();
+    let (project, stages) = setup(&w).await?;
+    let prod = stages.last().ok_or("stage")?;
+    for (n, name) in ["a", "b", "c"].into_iter().enumerate() {
+        let id = version(&w, &project, name, "1.0.0").await?;
+        record(
+            &w,
+            &id,
+            &format!("past-key-000{n}"),
+            json!({"stageId": prod, "kind": "released", "actualAt": "2027-01-02T10:00:00Z"}),
+        )
+        .await?;
+    }
+    let path = format!("/projects/{project}/staging");
+    let get = async |query: &str| {
+        send(
+            &w,
+            Role::Viewer,
+            "GET",
+            &format!("{path}{query}"),
+            &[],
+            None,
+        )
+        .await
+    };
+    let then = get("?limit=2&asOf=2027-01-03T01:00:00%2B01:00").await?;
+    assert_eq!(then.status, StatusCode::OK, "{}", then.body);
+    assert_eq!(then.body["asOf"], "2027-01-03T00:00:00Z");
+    let cursor = text(&then.body["nextCursor"])?;
+    // The same time written differently is the same asOf.
+    let second = get(&format!(
+        "?limit=2&asOf=2027-01-03T00:00:00Z&cursor={cursor}"
+    ))
+    .await?;
+    assert_eq!(second.status, StatusCode::OK, "{}", second.body);
+    assert_eq!(second.body["rows"][0]["serviceName"], "c");
+
+    let current = get("?limit=2").await?;
+    assert!(current.body.get("asOf").is_none(), "{}", current.body);
+    let plain = text(&current.body["nextCursor"])?;
+    for refused in [
+        format!("?limit=2&asOf=2027-01-04T00:00:00Z&cursor={cursor}"),
+        format!("?limit=2&cursor={cursor}"),
+        format!("?limit=2&asOf=2027-01-03T00:00:00Z&cursor={plain}"),
+    ] {
+        let answer = get(&refused).await?;
+        assert_eq!(answer.status, StatusCode::BAD_REQUEST, "{refused}");
+    }
+    for bad in ["yesterday", "2027-01-03", "", "2027-01-03T00:00:00"] {
+        let answer = get(&format!("?asOf={bad}")).await?;
+        assert_eq!(answer.status, StatusCode::BAD_REQUEST, "{bad}");
+        assert_eq!(answer.body["errors"][0]["pointer"], "#/query/asOf", "{bad}");
+    }
+    let twice = get("?asOf=2027-01-03T00:00:00Z&asOf=2027-01-03T00:00:00Z").await?;
+    assert_eq!(twice.status, StatusCode::BAD_REQUEST);
+    Ok(())
+}

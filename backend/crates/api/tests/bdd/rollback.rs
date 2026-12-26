@@ -386,20 +386,6 @@ async fn published(world: &mut Scenario, version: String) {
     assert!(stage.get("rolledBackAt").is_none(), "{stage}");
 }
 
-#[then(regex = r#"^the cell "orders" / "prod" has latestReleased "([^"]+)"$"#)]
-fn latest_released(world: &mut Scenario, version: String) {
-    assert_eq!(world.status, 200, "{:?}", world.body);
-    let prod = world.prod();
-    let cell = world.body["rows"]
-        .as_array()
-        .and_then(|rows| rows.iter().find(|r| r["serviceName"] == SERVICE))
-        .and_then(|row| row["cells"].as_array())
-        .and_then(|cells| cells.iter().find(|c| c["stageId"] == prod.as_str()))
-        .cloned()
-        .unwrap_or_default();
-    assert_eq!(cell["latestReleased"]["version"], version.as_str());
-}
-
 #[then(regex = r#"^"orders ([^"]+)" is not listed$"#)]
 fn not_listed(world: &mut Scenario, _version: String) {
     assert_eq!(world.status, 200, "{:?}", world.body);

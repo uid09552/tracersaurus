@@ -192,7 +192,7 @@ fn tools() -> Vec<Tool> {
             "get_staging_board",
             "The latest version per stage for each service of a project.",
             "/projects/{projectId}/staging",
-            &["includeArchived", "limit", "cursor"],
+            &["includeArchived", "asOf", "limit", "cursor"],
         ),
         read(
             "list_services",

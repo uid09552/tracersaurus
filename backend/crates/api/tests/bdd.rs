@@ -37,6 +37,8 @@ use tracersaurus_application::{
 };
 use tracersaurus_domain::{Role, TenantId, TenantName};
 
+#[path = "bdd/as_of.rs"]
+mod as_of;
 #[path = "bdd/releases.rs"]
 mod releases;
 #[path = "bdd/rollback.rs"]
@@ -49,6 +51,7 @@ const FEATURES: &[&str] = &[
     // 1, 2, 3 and the API contract starts at 0. A person decides which is right.
     "../../../docs/requirements/features/versions.feature",
     "../../../docs/requirements/features/rollback.feature",
+    "../../../docs/requirements/features/as-of-board.feature",
 ];
 const ACME: &str = "0b6f6a3e-1f6e-4c8b-9a7e-0f4b8c1d2e3f";
 const GLOBEX: &str = "7c1d2e3f-4a5b-4c6d-8e7f-1a2b3c4d5e6f";

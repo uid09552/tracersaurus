@@ -35,7 +35,13 @@ impl Scenario {
         self.stage_ids[&(PROJECT.to_owned(), name.to_owned())].clone()
     }
 
-    async fn record_event(&mut self, service: &str, version: &str, stage: &str, mut event: Value) {
+    pub(super) async fn record_event(
+        &mut self,
+        service: &str,
+        version: &str,
+        stage: &str,
+        mut event: Value,
+    ) {
         let id = self.version(service, version).await;
         event["stageId"] = json!(self.stage(stage));
         let path = format!("/service-versions/{id}/stage-events");
@@ -212,10 +218,16 @@ async fn put_plain(world: &mut Scenario, version: String) {
     world.put_version(SERVICE, &version, json!({})).await;
 }
 
-#[given(regex = r#"^"orders ([^"]+)" was released to "([^"]+)" at "([^"]+)"$"#)]
-async fn released_at(world: &mut Scenario, version: String, stage: String, at: String) {
+#[given(regex = r#"^"(orders|cart) ([^"]+)" was released to "([^"]+)" at "([^"]+)"$"#)]
+async fn released_at(
+    world: &mut Scenario,
+    service: String,
+    version: String,
+    stage: String,
+    at: String,
+) {
     let event = json!({ "kind": "released", "actualAt": at });
-    world.record_event(SERVICE, &version, &stage, event).await;
+    world.record_event(&service, &version, &stage, event).await;
     assert_eq!(world.status, 201, "{:?}", world.body);
 }
 

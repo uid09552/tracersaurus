@@ -2,7 +2,7 @@
 //! HTTP; the rules for "newest released" and "next planned" live in the
 //! application's [`StagingBoard`] use case.
 
-use std::sync::Arc;
+use std::{sync::Arc, time::SystemTime};
 
 use axum::{
     Extension, Json,
@@ -15,7 +15,7 @@ use tracersaurus_application::{
     auth::AuthContext,
     staging_board::{Board, BoardCell, BoardError, BoardQuery, StagingBoard},
 };
-use tracersaurus_domain::{Role, rfc3339};
+use tracersaurus_domain::{Role, parse_rfc3339, rfc3339, truncate_to_micros, unix_micros};
 use utoipa::ToSchema;
 
 use crate::{
@@ -28,7 +28,7 @@ const READ: &[Role] = &[Role::Viewer, Role::User];
 const BOARD_QUERY: QuerySpec = QuerySpec {
     sorts: &["name"],
     default_sort: "name",
-    filters: &[("includeArchived", false)],
+    filters: &[("includeArchived", false), ("asOf", false)],
 };
 
 /// The staging board route, wired to `board`.
@@ -90,6 +90,10 @@ pub(crate) struct StagingBoardView {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     next_cursor: Option<String>,
+    /// The requested time. Absent on the current board.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false, schema_with = crate::services::a_string)]
+    as_of: Option<String>,
 }
 
 fn cell_view(cell: &BoardCell) -> CellView {
@@ -125,7 +129,34 @@ fn view(board: &Board) -> StagingBoardView {
         next_cursor: board
             .next
             .as_ref()
-            .map(|(name, id)| Cursor::new(vec![name.clone(), id.clone()]).encode()),
+            .map(|(name, id)| cursor_after(name, id, board.as_of).encode()),
+        as_of: board.as_of.map(rfc3339),
+    }
+}
+
+/// The cursor after a row. On a past board it also carries the time, because a
+/// page of one time says nothing about another.
+fn cursor_after(name: &str, id: &str, as_of: Option<SystemTime>) -> Cursor {
+    let mut values = vec![name.to_owned(), id.to_owned()];
+    // Microseconds, shorter than the text form: a cursor has a length limit.
+    values.extend(as_of.map(|at| unix_micros(at).to_string()));
+    Cursor::new(values)
+}
+
+/// Where the page starts, from a cursor made for the same `asOf`.
+fn start_after(
+    cursor: Option<&Cursor>,
+    as_of: Option<SystemTime>,
+) -> Result<Option<(String, String)>, ApiError> {
+    let Some(values) = cursor.map(Cursor::values) else {
+        return Ok(None);
+    };
+    match (values, as_of) {
+        ([name, id], None) => Ok(Some((name.clone(), id.clone()))),
+        ([name, id, time], Some(at)) if *time == unix_micros(at).to_string() => {
+            Ok(Some((name.clone(), id.clone())))
+        }
+        _ => Err(ApiError::invalid_cursor()),
     }
 }
 
@@ -160,11 +191,16 @@ async fn get_staging_board(
             )]));
         }
     };
-    let after = match parsed.cursor.as_ref().map(Cursor::values) {
+    let as_of = match parsed.filter_value("asOf") {
         None => None,
-        Some([name, id]) => Some((name.clone(), id.clone())),
-        Some(_) => return Err(ApiError::invalid_cursor()),
+        Some(text) => Some(parse_rfc3339(text).map(truncate_to_micros).ok_or_else(|| {
+            ApiError::validation(vec![FieldError::new(
+                "#/query/asOf".to_owned(),
+                "must be an RFC 3339 time",
+            )])
+        })?),
     };
+    let after = start_after(parsed.cursor.as_ref(), as_of)?;
     let answer = board
         .get(
             context,
@@ -173,7 +209,7 @@ async fn get_staging_board(
                 include_archived,
                 limit: parsed.limit,
                 after,
-                as_of: None,
+                as_of,
             },
         )
         .await
