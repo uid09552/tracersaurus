@@ -71,3 +71,62 @@ Feature: Service versions and release notes
     Then I see "Fixed" in bold
     And no script from the release notes ran
     And the page has no javascript: link and no onerror attribute
+
+  # REQ-VER-009 to REQ-VER-011 scenarios approved by uid09552, 2026-12-26.
+  @REQ-VER-009 @REQ-VER-010
+  Scenario: One call registers a new service, its version and its release
+    Given the project "shop" has no service "billing"
+    When I register the release "1.0.0" of "billing" in "shop" at stage "prod"
+    Then the response status is 201
+    And "shop" has the service "billing"
+    And the stage "prod" of "billing 1.0.0" is "released" today
+
+  @REQ-VER-009
+  Scenario: Only the version is registered without a stage
+    When I register the release "1.0.0" of "orders" in "shop"
+    Then the response status is 201
+    And "orders 1.0.0" has no stage events
+
+  @REQ-VER-010
+  Scenario: A plan needs to be asked for
+    When I register the release "1.0.0" of "orders" in "shop" at stage "prod" for tomorrow
+    Then the response status is 422
+    And "orders" has no versions
+    When I register the plan "1.0.0" of "orders" in "shop" at stage "prod" for tomorrow
+    Then the response status is 201
+    And the stage "prod" of "orders 1.0.0" is "planned" for tomorrow
+
+  @REQ-VER-011
+  Scenario: Repeating the call changes nothing
+    Given I registered the release "1.0.0" of "orders" in "shop" at stage "prod"
+    When I register the release "1.0.0" of "orders" in "shop" at stage "prod"
+    Then the response status is 200
+    And "orders 1.0.0" has 1 stage event
+
+  @REQ-VER-011
+  Scenario: Another date for a released stage is refused
+    Given I registered the release "1.0.0" of "orders" in "shop" at stage "prod"
+    When I register the release "1.0.0" of "orders" in "shop" at stage "prod" for yesterday
+    Then the response status is 409
+    And "orders 1.0.0" has 1 stage event
+
+  @REQ-VER-011
+  Scenario: A plan sent again after the release changes nothing
+    Given I registered the plan "1.0.0" of "orders" in "shop" at stage "prod" for tomorrow
+    And I registered the release "1.0.0" of "orders" in "shop" at stage "prod"
+    When I register the plan "1.0.0" of "orders" in "shop" at stage "prod" for tomorrow
+    Then the response status is 200
+    And the stage "prod" of "orders 1.0.0" is "released" today
+
+  @REQ-VER-009
+  Scenario: An archived service is not restored
+    Given the service "orders" is archived
+    When I register the release "1.0.0" of "orders" in "shop"
+    Then the response status is 409
+
+  @REQ-VER-009
+  Scenario: An unknown stage stores nothing and names the valid ones
+    When I register the release "1.0.0" of "billing" in "shop" at stage "nope"
+    Then the response status is 422
+    And the problem names the stages "int" and "prod"
+    And "shop" has no service "billing"

@@ -1,6 +1,6 @@
 # One call to register a release from a pipeline
 
-Status: draft, **awaiting approval**. Nothing in `api/`, `docs/requirements/` or the code has changed.
+Status: approved by `uid09552` on 2026-12-26 and implemented.
 
 ## Problem
 

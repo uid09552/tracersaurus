@@ -155,6 +155,7 @@ An adapter, like REST. It calls the same application use cases and gets no datab
 | `set_stage_rules` | Replace rules | `setStageRules` | user |
 | `list_service_versions`, `get_service_version` | Versions with stage status and notes | `listServiceVersions`, `getServiceVersion` | viewer |
 | `put_service_version`, `update_service_version` | Create or change a version, release notes, tags | `putServiceVersion`, `updateServiceVersion` | user |
+| `register_release` | Register a version, and optionally its release or plan at a stage, in one call | `registerRelease` | user |
 | `list_stage_events` | History | `listStageEvents` | viewer |
 | `record_stage_event` | Plan, release, skip, correct | `recordStageEvent` | user |
 | `list_dependencies`, `get_dependency_graph` | Tree and graph | `listDependencies`, `getDependencyGraph` | viewer |

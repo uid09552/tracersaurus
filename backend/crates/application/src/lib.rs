@@ -17,6 +17,7 @@ pub mod packages;
 pub mod ports;
 pub mod projects;
 pub mod quotas;
+pub mod releases;
 pub mod sboms;
 pub mod schedule;
 pub mod services;
@@ -40,6 +41,8 @@ mod package_search_tests;
 mod packages_tests;
 #[cfg(test)]
 mod projects_tests;
+#[cfg(test)]
+mod releases_tests;
 #[cfg(test)]
 mod sboms_tests;
 #[cfg(test)]

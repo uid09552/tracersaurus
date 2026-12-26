@@ -10,13 +10,15 @@ use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use tower::ServiceExt;
 use tracersaurus_api::{
-    Authentication, Limits, Metrics, TrainApi, project_routes, router_observed, service_routes,
-    stage_event_routes, stage_routes, stage_rule_routes, train_routes, v1, version_routes,
+    Authentication, Limits, Metrics, TrainApi, project_routes, release_routes, router_observed,
+    service_routes, stage_event_routes, stage_routes, stage_rule_routes, train_routes, v1,
+    version_routes,
 };
 use tracersaurus_application::{
     auth::{AuthContext, AuthMethod},
     ports::{AuditEvent, AuditLog, FixedClock, Readiness},
     projects::Projects,
+    releases::Releases,
     services::Services,
     stage_events::StageEvents,
     stage_rules::StageRules,
@@ -64,6 +66,7 @@ struct Scenario {
     versions: Arc<Versions>,
     events: Arc<StageEvents>,
     trains: Arc<Trains>,
+    releases: Arc<Releases>,
     /// (project name, what) to the path that reads it back.
     records: Vec<(String, String)>,
     role: Role,
@@ -114,6 +117,7 @@ impl Scenario {
                 clock.clone(),
                 Arc::new(Quiet),
             )),
+            releases: Arc::new(Releases::new(store.clone(), clock.clone(), Arc::new(Quiet))),
             trains: Arc::new(Trains::new(store.clone(), store, clock, Arc::new(Quiet))),
             records: Vec::new(),
             role: Role::User,
@@ -158,6 +162,7 @@ impl Scenario {
                     .merge(stage_rule_routes(self.rules.clone()))
                     .merge(version_routes(self.versions.clone(), self.events.clone()))
                     .merge(stage_event_routes(self.events.clone()))
+                    .merge(release_routes(self.releases.clone(), self.events.clone()))
                     .merge(train_routes(TrainApi {
                         trains: self.trains.clone(),
                         versions: self.versions.clone(),

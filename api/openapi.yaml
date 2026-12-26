@@ -560,6 +560,59 @@ paths:
         '422': { $ref: '#/components/responses/Unprocessable' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
 
+  /releases:
+    post:
+      tags: [versions]
+      operationId: registerRelease
+      summary: Register a version, and optionally its stage and date, in one call (for pipelines)
+      description: |
+        Creates the service and the version if they do not exist, updates the fields that are sent, and records the stage event.
+        Without `stage` only the version is registered. `kind` is `released` unless sent; a release without `date` is recorded now, and a plan needs a `date`.
+        Repeating a call records nothing new. A stage that is already released on another date is 409 with the problem type `https://tracersaurus.dev/problems/stage-already-released`: correct it with `recordStageEvent` and `supersedes`.
+        An archived project, service or version is 409 and is not restored. A refused call stores nothing.
+      x-roles: [user]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ReleaseRegister' }
+            examples:
+              release:
+                value: { project: shop, service: payment-gateway, version: 2.4.0, stage: prod }
+              plan:
+                value: { project: shop, service: payment-gateway, version: 2.5.0, stage: prod, date: '2027-01-15', kind: planned }
+              full:
+                value:
+                  project: shop
+                  service: payment-gateway
+                  version: 2.4.0
+                  stage: prod
+                  date: '2027-01-10'
+                  releaseNotes: "## 2.4.0\n\n* Adds SEPA payouts"
+                  tags: { commit: 4f2a9c1 }
+      responses:
+        '200':
+          description: The version existed; what was sent is applied
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ServiceVersion' }
+        '201':
+          description: The version was created
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+            Location: { $ref: '#/components/headers/Location' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ServiceVersion' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+
   /services/{serviceId}:
     parameters:
       - $ref: '#/components/parameters/ServiceId'
@@ -2472,6 +2525,23 @@ components:
       type: object
       additionalProperties: false
       properties:
+        releaseNotes: { $ref: '#/components/schemas/Markdown' }
+        tags: { $ref: '#/components/schemas/Tags' }
+    ReleaseRegister:
+      type: object
+      additionalProperties: false
+      required: [project, service, version]
+      properties:
+        project: { type: string, minLength: 1, maxLength: 120, description: Name or ID of a project. An ID wins over a name. }
+        service: { $ref: '#/components/schemas/Name' }
+        version: { $ref: '#/components/schemas/VersionString' }
+        stage: { type: string, minLength: 1, maxLength: 120, description: Name (any case) or ID of an active stage of the project. An ID wins over a name. }
+        date: { type: string, format: date, description: 'UTC. Today when omitted; required for `planned`. Needs `stage`.' }
+        kind:
+          type: string
+          enum: [released, planned]
+          default: released
+          description: 'Needs `stage`. A date after today needs `planned`.'
         releaseNotes: { $ref: '#/components/schemas/Markdown' }
         tags: { $ref: '#/components/schemas/Tags' }
     ServiceVersionUpdate:

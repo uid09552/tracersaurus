@@ -16,6 +16,7 @@ mod package_search;
 mod packages;
 mod projects;
 mod quotas;
+mod releases;
 mod retention;
 mod sbom_cyclonedx;
 #[cfg(test)]
@@ -47,6 +48,7 @@ pub use package_search::PgPackageSearchRepository;
 pub use packages::PgPackageRepository;
 pub use projects::PgProjectRepository;
 pub use quotas::PgQuotaUsage;
+pub use releases::PgReleaseRepository;
 pub use retention::{ChangeLogRetention, RetentionSchedule, RetentionStats};
 pub use sbom_cyclonedx::{ParseError, ParsedComponent, ParsedSbom, parse_cyclonedx};
 pub use sbom_spdx::parse_spdx;

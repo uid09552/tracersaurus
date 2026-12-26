@@ -245,7 +245,7 @@ fn query_problem(error: VersionError) -> ApiError {
     }
 }
 
-async fn with_etag(
+pub(crate) async fn with_etag(
     events: &StageEvents,
     context: &AuthContext,
     status: StatusCode,

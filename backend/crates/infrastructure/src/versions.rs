@@ -187,6 +187,104 @@ async fn project_of(
         .optional()
 }
 
+/// Stores a version. The service was found in this transaction.
+pub(crate) async fn insert(
+    conn: &mut diesel_async::AsyncPgConnection,
+    project_id: &str,
+    record: &VersionRecord,
+) -> Result<VersionItem, diesel::result::Error> {
+    let uuid = |text: &str| {
+        sql::<diesel::sql_types::Uuid>("CAST(")
+            .bind::<Text, _>(text.to_owned())
+            .sql(" AS uuid)")
+    };
+    let row: Row = diesel::insert_into(service_versions::table)
+        .values((
+            service_versions::tenant_id.eq(current_tenant_id()),
+            service_versions::project_id.eq(uuid(project_id)),
+            service_versions::service_id.eq(uuid(&record.service_id)),
+            service_versions::version.eq(&record.version),
+            service_versions::sort_parseable.eq(record.sort.parseable),
+            service_versions::sort_key.eq(&record.sort.key),
+            service_versions::release_notes.eq(&record.release_notes),
+            service_versions::tags.eq(sql::<Text>("CAST(")
+                .bind::<Text, _>(json(&record.tags))
+                .sql(" AS jsonb)")),
+            service_versions::created_at.eq(ts!(record.at)),
+            service_versions::created_by_kind.eq(record.actor.kind.as_str()),
+            service_versions::created_by_id.eq(&record.actor.id),
+            service_versions::created_by_name.eq(&record.actor.display_name),
+        ))
+        .returning(columns!())
+        .get_result(conn)
+        .await?;
+    Ok(item_from(row))
+}
+
+/// The version with this string, locked until the transaction ends.
+pub(crate) async fn locked(
+    conn: &mut diesel_async::AsyncPgConnection,
+    service_id: &str,
+    version: &str,
+) -> Result<Option<VersionItem>, diesel::result::Error> {
+    let row: Option<Row> = service_versions::table
+        .filter(
+            sql::<Bool>("service_versions.service_id = as_uuid(")
+                .bind::<Text, _>(service_id.to_owned())
+                .sql(")"),
+        )
+        .filter(service_versions::version.eq(version.to_owned()))
+        .select(columns!())
+        .for_update()
+        .first(conn)
+        .await
+        .optional()?;
+    Ok(row.map(item_from))
+}
+
+/// Changes a version if its last change was at `expected`, else gives `None`.
+pub(crate) async fn change(
+    conn: &mut diesel_async::AsyncPgConnection,
+    id: &str,
+    expected: std::time::SystemTime,
+    change: &VersionChange,
+) -> Result<Option<VersionItem>, diesel::result::Error> {
+    let tags = change.patch.tags.as_ref().map(json);
+    let changes = Changes {
+        release_notes: change.patch.release_notes.clone(),
+        archived: change.patch.archived,
+    };
+    // The ETag is compared in the UPDATE itself, so two writers
+    // holding the same ETag cannot both succeed.
+    let row: Option<Row> = diesel::update(
+        service_versions::table
+            .filter(
+                sql::<Bool>("service_versions.id = as_uuid(")
+                    .bind::<Text, _>(id)
+                    .sql(")"),
+            )
+            .filter(
+                sql::<Bool>(
+                    "coalesce(service_versions.updated_at, service_versions.created_at) = ",
+                )
+                .bind::<BigInt, _>(micros(expected))
+                .sql(" * INTERVAL '1 microsecond' + TIMESTAMPTZ 'epoch'"),
+            ),
+    )
+    .set((
+        &changes,
+        service_versions::tags.eq(sql::<Text>("COALESCE(CAST(")
+            .bind::<Nullable<Text>, _>(tags)
+            .sql(" AS jsonb), service_versions.tags)")),
+        service_versions::updated_at.eq(ts_opt!(change.at)),
+    ))
+    .returning(columns!())
+    .get_result(conn)
+    .await
+    .optional()?;
+    Ok(row.map(item_from))
+}
+
 enum Outcome<T> {
     Done(T),
     NoService,
@@ -238,32 +336,7 @@ impl VersionRepository for PgVersionRepository {
                     let Some(project_id) = project_of(conn, &record.service_id).await? else {
                         return Ok(Outcome::NoService);
                     };
-                    let uuid = |text: &str| {
-                        sql::<diesel::sql_types::Uuid>("CAST(")
-                            .bind::<Text, _>(text.to_owned())
-                            .sql(" AS uuid)")
-                    };
-                    let row: Row = diesel::insert_into(service_versions::table)
-                        .values((
-                            service_versions::tenant_id.eq(current_tenant_id()),
-                            service_versions::project_id.eq(uuid(&project_id)),
-                            service_versions::service_id.eq(uuid(&record.service_id)),
-                            service_versions::version.eq(&record.version),
-                            service_versions::sort_parseable.eq(record.sort.parseable),
-                            service_versions::sort_key.eq(&record.sort.key),
-                            service_versions::release_notes.eq(&record.release_notes),
-                            service_versions::tags.eq(sql::<Text>("CAST(")
-                                .bind::<Text, _>(json(&record.tags))
-                                .sql(" AS jsonb)")),
-                            service_versions::created_at.eq(ts!(record.at)),
-                            service_versions::created_by_kind.eq(record.actor.kind.as_str()),
-                            service_versions::created_by_id.eq(&record.actor.id),
-                            service_versions::created_by_name.eq(&record.actor.display_name),
-                        ))
-                        .returning(columns!())
-                        .get_result(conn)
-                        .await?;
-                    Ok(Outcome::Done(item_from(row)))
+                    Ok(Outcome::Done(insert(conn, &project_id, &record).await?))
                 }
                 .boxed()
             })
@@ -433,44 +506,18 @@ impl VersionRepository for PgVersionRepository {
             let id = id.to_owned();
             let outcome = db::with_tenant(&self.pool, tenant, move |conn| {
                 async move {
-                    let tags = change.patch.tags.as_ref().map(json);
                     let archive_change = change.patch.archived.is_some();
-                    let changes = Changes {
-                        release_notes: change.patch.release_notes,
-                        archived: change.patch.archived,
-                    };
-                    // The ETag is compared in the UPDATE itself, so two writers
-                    // holding the same ETag cannot both succeed.
-                    let row: Option<Row> = diesel::update(
-                        service_versions::table
-                            .filter(
-                                sql::<Bool>("service_versions.id = as_uuid(").bind::<Text, _>(&id).sql(")"),
-                            )
-                            .filter(
-                                sql::<Bool>(
-                                    "coalesce(service_versions.updated_at, service_versions.created_at) = ",
-                                )
-                                .bind::<BigInt, _>(micros(expected))
-                                .sql(" * INTERVAL '1 microsecond' + TIMESTAMPTZ 'epoch'"),
-                            ),
-                    )
-                    .set((
-                        &changes,
-                        service_versions::tags.eq(sql::<Text>("COALESCE(CAST(")
-                            .bind::<Nullable<Text>, _>(tags)
-                            .sql(" AS jsonb), service_versions.tags)")),
-                        service_versions::updated_at.eq(ts_opt!(change.at)),
-                    ))
-                    .returning(columns!())
-                    .get_result(conn)
-                    .await
-                    .optional()?;
-                    if let Some(row) = row {
+                    let changed = self::change(conn, &id, expected, &change).await?;
+                    if let Some(item) = changed {
                         if archive_change {
                             // Who and when archived or restored, in the same transaction.
-                            diesel::update(archive_audit::table.filter(
-                                sql::<Bool>("service_versions.id = as_uuid(").bind::<Text, _>(&id).sql(")"),
-                            ))
+                            diesel::update(
+                                archive_audit::table.filter(
+                                    sql::<Bool>("service_versions.id = as_uuid(")
+                                        .bind::<Text, _>(&id)
+                                        .sql(")"),
+                                ),
+                            )
                             .set((
                                 archive_audit::archive_changed_at.eq(ts_opt!(change.at)),
                                 archive_audit::archive_changed_by_kind
@@ -482,11 +529,15 @@ impl VersionRepository for PgVersionRepository {
                             .execute(conn)
                             .await?;
                         }
-                        return Ok(Outcome::Done(item_from(row)));
+                        return Ok(Outcome::Done(item));
                     }
                     // No row changed: the version is missing, or its ETag moved.
                     let exists: Option<String> = service_versions::table
-                        .filter(sql::<Bool>("service_versions.id = as_uuid(").bind::<Text, _>(&id).sql(")"))
+                        .filter(
+                            sql::<Bool>("service_versions.id = as_uuid(")
+                                .bind::<Text, _>(&id)
+                                .sql(")"),
+                        )
                         .select(sql::<Text>("service_versions.id::text"))
                         .first(conn)
                         .await
