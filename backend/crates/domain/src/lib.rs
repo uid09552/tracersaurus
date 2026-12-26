@@ -36,7 +36,7 @@ pub use service::{check_purl, check_tags};
 pub use sprints::{SprintError, SprintSchedule, SprintSegment};
 pub use stage_state::{
     EventFacts, EventKind, Publication, StageState, StageStatus, alternates, derive_status,
-    is_date, publications,
+    is_date, publications, published_at,
 };
 pub use tenant::{
     DEV_TENANT_NAME, TenantDisplayName, TenantDisplayNameError, TenantId, TenantIdError,

@@ -120,6 +120,16 @@ pub fn publications(events: &[EventFacts]) -> Vec<Publication> {
         .collect()
 }
 
+/// When the release was made under which one version was published to a stage
+/// at `at`, by the events as they are corrected today (REQ-BOARD-005); `None`
+/// if it was not published then. `events` are those of one version at one stage.
+pub fn published_at(events: &[EventFacts], at: SystemTime) -> Option<SystemTime> {
+    publications(events)
+        .into_iter()
+        .rfind(|p| p.released_at <= at && p.rolled_back_at.is_none_or(|back| back > at))
+        .map(|p| p.released_at)
+}
+
 /// Whether releases and rollbacks alternate, starting with a release
 /// (REQ-EVT-012). Two releases with the same time count as one.
 pub fn alternates(events: &[EventFacts]) -> bool {
@@ -378,6 +388,36 @@ mod tests {
             rolled_back(25, 3, false),
         ];
         assert_eq!(publications(&events), [period(10, Some(25))]);
+    }
+
+    /// REQ-BOARD-005: a version is published from the release on, and no longer
+    /// from the rollback on.
+    #[test]
+    fn what_was_published_at_a_time() {
+        let events = [
+            released(10, 1, false),
+            rolled_back(20, 2, false),
+            released(30, 3, false),
+        ];
+        for (when, expected) in [
+            (9, None),
+            (10, Some(10)),
+            (19, Some(10)),
+            (20, None),
+            (30, Some(30)),
+            (1000, Some(30)),
+        ] {
+            assert_eq!(
+                published_at(&events, at(when)),
+                expected.map(at),
+                "at {when}"
+            );
+        }
+        // A correction entered later counts: the superseded release does not.
+        let events = [released(10, 1, true), released(15, 2, false)];
+        assert_eq!(published_at(&events, at(12)), None);
+        assert_eq!(published_at(&events, at(15)), Some(at(15)));
+        assert_eq!(published_at(&[skipped(1, false)], at(50)), None);
     }
 
     #[test]
