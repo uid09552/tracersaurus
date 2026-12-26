@@ -161,7 +161,9 @@ export class StagingBoard implements OnInit {
 
   private async load(): Promise<void> {
     try {
-      this.board.set(await this.api.board(this.projectId, this.includeArchived()));
+      this.board.set(
+        await this.api.board(this.projectId, { includeArchived: this.includeArchived() }),
+      );
       this.error.set(null);
     } catch (e) {
       this.error.set(e instanceof ApiError ? e : new ApiError(0, 'Request failed'));
@@ -172,7 +174,10 @@ export class StagingBoard implements OnInit {
     const current = this.board();
     if (!current?.nextCursor) return;
     try {
-      const page = await this.api.board(this.projectId, this.includeArchived(), current.nextCursor);
+      const page = await this.api.board(this.projectId, {
+        includeArchived: this.includeArchived(),
+        cursor: current.nextCursor,
+      });
       this.board.set({
         ...current,
         rows: [...current.rows, ...page.rows],

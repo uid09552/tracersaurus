@@ -17,6 +17,12 @@ export type EventRecord = StageEvent;
 export type NewEvent = StageEventCreate;
 export type VersionChange = ServiceVersionUpdate;
 export type BoardInfo = StagingBoard;
+export interface BoardQuery {
+  includeArchived: boolean;
+  /** The time whose state is shown; none for the current board. A cursor belongs to one. */
+  asOf?: string;
+  cursor?: string;
+}
 
 /** Versions, their stage history and the staging board (T4.6). */
 export interface VersionsApi {
@@ -32,7 +38,7 @@ export interface VersionsApi {
   create(serviceId: string, version: string): Promise<{ id: string; created: boolean }>;
   events(id: string): Promise<EventRecord[]>;
   record(id: string, key: string, body: NewEvent): Promise<EventRecord>;
-  board(projectId: string, includeArchived: boolean, cursor?: string): Promise<BoardInfo>;
+  board(projectId: string, query: BoardQuery): Promise<BoardInfo>;
 }
 export const VERSIONS_API = new InjectionToken<VersionsApi>('VERSIONS_API');
 
@@ -114,12 +120,12 @@ export function createVersionsApi(
         }),
       );
     },
-    async board(projectId, includeArchived, cursor) {
+    async board(projectId, { includeArchived, asOf, cursor }) {
       return need(
         await client.get<{ 200: BoardInfo }>({
           url: '/projects/{projectId}/staging',
           path: { projectId },
-          query: { includeArchived, cursor, limit: 100 },
+          query: { includeArchived, asOf, cursor, limit: 100 },
         }),
       );
     },
