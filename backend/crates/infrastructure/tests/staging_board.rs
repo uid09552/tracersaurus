@@ -450,3 +450,35 @@ async fn another_tenant_gets_not_found_and_sees_nothing() -> TestResult {
     assert_eq!(answer.err(), Some(BoardError::NotFound));
     f.db.drop().await
 }
+
+/// REQ-BOARD-004: a rolled back version gives way to the one still published.
+#[tokio::test]
+async fn a_rolled_back_version_is_not_the_latest() -> TestResult {
+    let f = fixture().await?;
+    let orders = f.service("orders").await?;
+    let old = f.version(&orders, "2.4.0").await?;
+    let new = f.version(&orders, "2.5.0").await?;
+    for (n, (version, at)) in [
+        (&old, "2027-01-02T10:00:00Z"),
+        (&new, "2027-01-10T09:30:00Z"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let released = event(&f.prod, EventKind::Released, None, Some(at));
+        f.record(version, &format!("key-0000000{n}"), released)
+            .await?;
+    }
+    for (version, key, expected) in [
+        (&new, "key-00000010", Some("2.4.0")),
+        (&old, "key-00000011", None),
+    ] {
+        let mut back = event(&f.prod, EventKind::RolledBack, None, None);
+        back.reason = Some("errors".to_owned());
+        f.record(version, key, back).await?;
+        let board = f.get(BoardQuery::default()).await?;
+        let latest = cell(&board, "orders", 1)?.latest_released.as_ref();
+        assert_eq!(latest.map(|r| r.version.as_str()), expected);
+    }
+    f.db.drop().await
+}

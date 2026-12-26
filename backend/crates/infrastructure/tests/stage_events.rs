@@ -12,7 +12,7 @@ use std::{
 };
 
 use diesel::{QueryableByName, sql_query, sql_types::BigInt};
-use diesel_async::{AsyncConnection, AsyncPgConnection, RunQueryDsl};
+use diesel_async::{AsyncConnection, AsyncPgConnection, RunQueryDsl, SimpleAsyncConnection};
 use tracersaurus_application::{
     auth::{AuthContext, AuthMethod},
     ports::FixedClock,
@@ -22,7 +22,10 @@ use tracersaurus_application::{
     tenants::{NewTenant, TenantRepository},
     versions::{VersionRecord, VersionRepository},
 };
-use tracersaurus_domain::{EventKind, Role, StageState, TenantId, TenantName, sort_key};
+use tracersaurus_domain::{
+    EventFacts, EventKind, Role, StageState, TenantId, TenantName, alternates, publications,
+    sort_key, unix_micros,
+};
 use tracersaurus_infrastructure::{
     PgProjectRepository, PgServiceRepository, PgStageEventRepository, PgTenantRepository,
     PgVersionRepository, TracingAuditLog,
@@ -67,8 +70,23 @@ fn context(tenant: TenantId, name: &str) -> Result<AuthContext, Box<dyn std::err
 }
 
 async fn fixture() -> Result<Fixture, Box<dyn std::error::Error>> {
-    let db = TestDb::create().await?;
-    db::migrate(&db.url).await?;
+    fixture_owned_by(None).await
+}
+
+/// `owner` is the URL that migrates, for a test that needs an ordinary owner.
+async fn fixture_owned_by(owner: Option<TestDb>) -> Result<Fixture, Box<dyn std::error::Error>> {
+    let (db, owner_url) = match owner {
+        Some(db) => {
+            let url = ordinary_owner(&db).await?;
+            (db, url)
+        }
+        None => {
+            let db = TestDb::create().await?;
+            let url = db.url.clone();
+            (db, url)
+        }
+    };
+    db::migrate(&owner_url).await?;
     let app_url = db.app_url().await?;
     let pool = db::pool(&DbSettings {
         url: app_url.clone(),
@@ -163,6 +181,22 @@ async fn fixture() -> Result<Fixture, Box<dyn std::error::Error>> {
         dev,
         prod,
     })
+}
+
+/// Makes an ordinary role the owner of the database, as in production: the
+/// other tests migrate as a superuser, whom row-level security never binds.
+async fn ordinary_owner(db: &TestDb) -> Result<String, Box<dyn std::error::Error>> {
+    let role = format!("owner_{}", db.name);
+    db.owner()
+        .await?
+        .batch_execute(&format!(
+            "CREATE ROLE {role} LOGIN PASSWORD 'test' NOSUPERUSER CREATEROLE;
+             ALTER DATABASE {} OWNER TO {role};",
+            db.name
+        ))
+        .await?;
+    let (_, host_and_db) = db.url.rsplit_once('@').ok_or("no user in the URL")?;
+    Ok(format!("postgres://{role}:test@{host_and_db}"))
 }
 
 fn released(stage: &str, at: Option<&str>) -> NewStageEvent {
@@ -586,5 +620,297 @@ async fn the_stored_stage_status_follows_the_derivation_rules() -> TestResult {
         "after the correction"
     );
     assert_eq!(stored(&f).await?.len(), 2);
+    f.db.drop().await
+}
+
+// ---- rollbacks (REQ-EVT-011 to 013) ----
+
+fn rolled_back(stage: &str, at: Option<&str>) -> NewStageEvent {
+    NewStageEvent {
+        kind: EventKind::RolledBack,
+        reason: Some("checkout errors".to_owned()),
+        ..released(stage, at)
+    }
+}
+
+impl Fixture {
+    async fn put(&self, n: usize, event: NewStageEvent) -> Result<String, StageEventError> {
+        self.events
+            .record(
+                &self.acme,
+                &self.version,
+                Some(&format!("rollback-{n:08}")),
+                event,
+            )
+            .await
+            .map(|r| r.event.id)
+    }
+}
+
+async fn cells(
+    conn: &mut AsyncPgConnection,
+    query: String,
+) -> Result<Vec<String>, Box<dyn std::error::Error>> {
+    let rows: Vec<Stored> = sql_query(query).load(conn).await?;
+    Ok(rows.into_iter().map(|r| r.cell).collect())
+}
+
+/// `stage released-at rolled-back-at` of every stored publication.
+async fn stored_publications(
+    conn: &mut AsyncPgConnection,
+) -> Result<Vec<String>, Box<dyn std::error::Error>> {
+    cells(
+        conn,
+        "SELECT stage_id::text || ' ' || (extract(epoch from released_at) * 1000000)::bigint \
+           || ' ' || coalesce((extract(epoch from rolled_back_at) * 1000000)::bigint::text, '-') \
+           AS cell FROM stage_publications ORDER BY 1"
+            .to_owned(),
+    )
+    .await
+}
+
+/// The publications and the newest releases, as the domain derives them.
+async fn derived_publications(
+    f: &Fixture,
+) -> Result<(Vec<String>, Vec<String>), Box<dyn std::error::Error>> {
+    let history = f
+        .events
+        .list(&f.acme, &f.version, None, None, 1000)
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    let (mut periods, mut newest) = (Vec::new(), Vec::new());
+    for stage in [&f.dev, &f.prod] {
+        let facts: Vec<EventFacts> = history
+            .iter()
+            .filter(|e| &e.stage_id == stage)
+            .map(|e| EventFacts {
+                kind: e.kind,
+                planned_date: e.planned_date.clone(),
+                actual_at: e.actual_at,
+                recorded_at: e.recorded_at,
+                superseded: e.superseded_by.is_some(),
+            })
+            .collect();
+        assert!(alternates(&facts), "{facts:?}");
+        let found = publications(&facts);
+        for p in &found {
+            periods.push(format!(
+                "{stage} {} {}",
+                unix_micros(p.released_at),
+                p.rolled_back_at
+                    .map_or("-".to_owned(), |at| unix_micros(at).to_string())
+            ));
+        }
+        if let Some(last) = found.last() {
+            newest.push(format!("{stage} {}", unix_micros(last.released_at)));
+        }
+    }
+    periods.sort();
+    newest.sort();
+    Ok((periods, newest))
+}
+
+#[tokio::test]
+async fn the_stored_publications_follow_the_domain_for_random_histories() -> TestResult {
+    let f = fixture().await?;
+    let mut owner = f.db.owner().await?;
+    // A fixed seed: the same histories on every run.
+    let mut seed = 0x5eed_u64;
+    let mut pick = move |n: usize| {
+        seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+        usize::try_from(seed >> 33).unwrap_or_default() % n
+    };
+    let (mut ids, mut rollbacks, mut corrections) = (Vec::new(), 0, 0);
+    for n in 0..1500 {
+        let stage = if pick(4) == 0 { &f.dev } else { &f.prod };
+        // Few times, so that equal ones happen.
+        let at = format!("2027-01-0{}T08:00:00Z", 1 + pick(6));
+        // Without a time it is the server's, later than all the fixed ones.
+        let at = (pick(3) > 0).then_some(at.as_str());
+        let mut event = match pick(8) {
+            0..=2 => released(stage, at),
+            3..=6 => rolled_back(stage, at),
+            _ => planned(stage, "2027-02-01"),
+        };
+        if !ids.is_empty() && pick(3) == 0 {
+            // Mostly a recent event, which is more often still live.
+            let back = pick(ids.len().min(4));
+            event.supersedes = ids.get(ids.len() - 1 - back).cloned();
+            event.reason = Some("correction".to_owned());
+        }
+        let (kind, corrects) = (event.kind, event.supersedes.is_some());
+        let Ok(id) = f.put(n, event).await else {
+            continue;
+        };
+        ids.push(id);
+        rollbacks += usize::from(kind == EventKind::RolledBack);
+        corrections += usize::from(corrects);
+        let (periods, newest) = derived_publications(&f).await?;
+        assert_eq!(stored_publications(&mut owner).await?, periods, "after {n}");
+        let released = cells(
+            &mut owner,
+            "SELECT stage_id::text || ' ' || (extract(epoch from actual_at) * 1000000)::bigint \
+               AS cell FROM stage_status WHERE state = 'released' ORDER BY 1"
+                .to_owned(),
+        )
+        .await?;
+        assert_eq!(released, newest, "after {n}");
+    }
+    assert!(
+        rollbacks > 20 && corrections > 10,
+        "{rollbacks} {corrections}"
+    );
+    // Archiving the version is copied to both derived tables.
+    sql_query("UPDATE service_versions SET archived = true")
+        .execute(&mut owner)
+        .await?;
+    let rows: Vec<Count> = sql_query(
+        "SELECT (SELECT count(*) FROM stage_publications WHERE NOT archived) \
+              + (SELECT count(*) FROM stage_status WHERE NOT archived) AS n",
+    )
+    .load(&mut owner)
+    .await?;
+    assert_eq!(rows[0].n, 0);
+    f.db.drop().await
+}
+
+#[tokio::test]
+async fn concurrent_rollbacks_leave_exactly_one() -> TestResult {
+    let f = fixture().await?;
+    f.put(0, released(&f.prod, Some("2027-01-05T08:00:00Z")))
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    let calls: Vec<_> = (1..9)
+        .map(|n| f.put(n, rolled_back(&f.prod, None)))
+        .collect();
+    let results = join_all(calls).await;
+    let won = results.iter().filter(|r| r.is_ok()).count();
+    let conflicts = results
+        .iter()
+        .filter(|r| matches!(r, Err(StageEventError::Conflict(_))))
+        .count();
+    assert_eq!((won, conflicts), (1, 7), "{results:?}");
+    let mut owner = f.db.owner().await?;
+    assert_eq!(stored_publications(&mut owner).await?.len(), 1);
+    f.db.drop().await
+}
+
+#[tokio::test]
+async fn the_database_refuses_an_incomplete_rollback() -> TestResult {
+    let f = fixture().await?;
+    f.put(0, released(&f.prod, Some("2027-01-05T08:00:00Z")))
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    let mut owner = f.db.owner().await?;
+    for (reason, actual_at, planned) in [
+        ("NULL", "now()", "NULL"),
+        ("'x'", "NULL", "NULL"),
+        ("'x'", "now()", "DATE '2027-01-01'"),
+    ] {
+        let refused = sql_query(format!(
+            "INSERT INTO stage_events (tenant_id, project_id, service_version_id, stage_id, kind, \
+               reason, actual_at, planned_date, source, recorded_at, recorded_by_kind, \
+               recorded_by_id, recorded_by_name) \
+             SELECT tenant_id, project_id, service_version_id, stage_id, 'rolledBack', {reason}, \
+               {actual_at}, {planned}, source, now(), recorded_by_kind, recorded_by_id, \
+               recorded_by_name FROM stage_events"
+        ))
+        .execute(&mut owner)
+        .await;
+        assert!(refused.is_err(), "{reason} {actual_at} {planned}");
+    }
+    f.db.drop().await
+}
+
+#[tokio::test]
+async fn publications_are_isolated_and_read_only_for_the_application() -> TestResult {
+    let f = fixture().await?;
+    f.put(0, released(&f.prod, Some("2027-01-05T08:00:00Z")))
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    let mut app = AsyncPgConnection::establish(&f.app_url).await?;
+    let count = "SELECT count(*) AS n FROM stage_publications";
+    for (tenant, expected) in [
+        (None, 0),
+        (Some(&f.globex.tenant_id), 0),
+        (Some(&f.acme.tenant_id), 1),
+    ] {
+        if let Some(tenant) = tenant {
+            app.batch_execute(&format!(
+                "SELECT set_config('app.tenant_id', '{tenant}', false)"
+            ))
+            .await?;
+        }
+        let rows: Vec<Count> = sql_query(count).load(&mut app).await?;
+        assert_eq!(rows[0].n, expected, "{tenant:?}");
+    }
+    for statement in [
+        "INSERT INTO stage_publications SELECT * FROM stage_publications",
+        "UPDATE stage_publications SET rolled_back_at = now()",
+        "DELETE FROM stage_publications",
+    ] {
+        let refused = sql_query(statement).execute(&mut app).await;
+        assert!(
+            refused.is_err_and(|e| e.to_string().contains("permission denied")),
+            "{statement}"
+        );
+    }
+    f.db.drop().await
+}
+
+#[tokio::test]
+async fn permanent_project_deletion_removes_rolled_back_releases() -> TestResult {
+    let f = fixture().await?;
+    f.put(0, released(&f.prod, Some("2027-01-05T08:00:00Z")))
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    f.put(1, rolled_back(&f.prod, None))
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    let mut owner = f.db.owner().await?;
+    owner
+        .batch_execute(&format!(
+            "SELECT set_config('app.tenant_id', '{}', false); UPDATE projects SET archived = true",
+            f.acme.tenant_id
+        ))
+        .await?;
+    let outcome = cells(
+        &mut owner,
+        "SELECT purge_project(id, coalesce(updated_at, created_at)) AS cell FROM projects"
+            .to_owned(),
+    )
+    .await?;
+    assert_eq!(outcome, ["deleted"]);
+    assert!(stored_publications(&mut owner).await?.is_empty());
+    f.db.drop().await
+}
+
+#[tokio::test]
+async fn the_rollback_migration_fills_for_an_ordinary_owner_and_keeps_history() -> TestResult {
+    let f = fixture_owned_by(Some(TestDb::create().await?)).await?;
+    let down = include_str!("../../../migrations/2027-01-06-000000_stage_rollback/down.sql");
+    let up = include_str!("../../../migrations/2027-01-06-000000_stage_rollback/up.sql");
+    let (_, host_and_db) = f.db.url.rsplit_once('@').ok_or("no user in the URL")?;
+    let url = format!("postgres://owner_{}:test@{host_and_db}", f.db.name);
+    let mut owner = AsyncPgConnection::establish(&url).await?;
+    let mut all = f.db.owner().await?;
+    f.put(0, released(&f.dev, Some("2027-01-04T08:00:00Z")))
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    f.put(1, released(&f.prod, Some("2027-01-05T08:00:00Z")))
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    let filled = stored_publications(&mut all).await?;
+    assert_eq!(filled.len(), 2);
+    owner.batch_execute(down).await?;
+    owner.batch_execute(up).await?;
+    assert_eq!(stored_publications(&mut all).await?, filled);
+    // History is not deleted: with a rollback recorded the migration stays.
+    f.put(2, rolled_back(&f.prod, None))
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    assert!(owner.batch_execute(down).await.is_err());
+    assert_eq!(stored_publications(&mut all).await?.len(), 2);
+    drop(owner);
     f.db.drop().await
 }

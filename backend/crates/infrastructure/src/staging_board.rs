@@ -149,10 +149,10 @@ impl StagingBoardRepository for PgStagingBoardRepository {
                            FROM unnest($1::text[]::uuid[]) AS s(id) \
                            CROSS JOIN (SELECT id FROM stages WHERE project_id = $3::uuid) AS st \
                            CROSS JOIN LATERAL ( \
-                             (SELECT c.service_version_id FROM stage_status c \
+                             (SELECT c.service_version_id FROM stage_publications c \
                               WHERE c.service_id = s.id AND c.stage_id = st.id \
-                                AND c.state = 'released' AND ($2 OR NOT c.archived) \
-                              ORDER BY c.actual_at DESC, c.sort_parseable DESC, c.sort_key DESC, \
+                                AND c.rolled_back_at IS NULL AND ($2 OR NOT c.archived) \
+                              ORDER BY c.released_at DESC, c.sort_parseable DESC, c.sort_key DESC, \
                                        c.service_version_id LIMIT 1) \
                              UNION ALL \
                              (SELECT c.service_version_id FROM stage_status c \

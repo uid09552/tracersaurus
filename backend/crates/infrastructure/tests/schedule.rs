@@ -460,3 +460,39 @@ async fn the_scan_stops_one_pair_after_the_most_asked_for() -> TestResult {
     assert_eq!(pairs.len(), 2);
     f.db.drop().await
 }
+
+/// REQ-SCH-015
+#[tokio::test]
+async fn a_rolled_back_release_keeps_its_date() -> TestResult {
+    let f = fixture().await?;
+    let orders = f.service("orders").await?;
+    let v = f.version(&orders, "2.5.0").await?;
+    let released = event(
+        &f.prod,
+        EventKind::Released,
+        None,
+        Some("2027-01-05T09:30:00Z"),
+    );
+    f.record(&v, "key-00000001", released).await?;
+    let mut back = event(
+        &f.prod,
+        EventKind::RolledBack,
+        None,
+        Some("2027-01-06T11:00:00Z"),
+    );
+    back.reason = Some("errors".to_owned());
+    f.record(&v, "key-00000002", back).await?;
+    let page = f
+        .get(ScheduleQuery::range("2027-01-01", "2027-01-31"))
+        .await?;
+    let item = page.items.first().ok_or("no entry")?;
+    assert_eq!(
+        item.actual_at,
+        tracersaurus_domain::parse_rfc3339("2027-01-05T09:30:00Z")
+    );
+    assert_eq!(
+        item.rolled_back_at,
+        tracersaurus_domain::parse_rfc3339("2027-01-06T11:00:00Z")
+    );
+    f.db.drop().await
+}
