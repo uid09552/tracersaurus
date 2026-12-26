@@ -2,6 +2,8 @@
 
 Status: **proposal, awaiting approval.** Nothing here is implemented. It changes the API contract, the database schema and release semantics (AGENTS.md rules 1, 2 and 9).
 
+**Partly replaced (2026-12-26):** the `withdrawn` event is now proposed on its own, as `rolledBack`, in [roll-back-release.md](roll-back-release.md), which wins where the two differ. The modes `block` and `overwrite` remain here and must be adapted to it before they are approved. The requirement numbers REQ-EVT-011 to 014 below are then to be replaced by free ones.
+
 ## Behavior
 
 Each stage of a project gets one setting, `publishMode`. It applies per service: "is a version of *this service* already published to *this stage*?"
