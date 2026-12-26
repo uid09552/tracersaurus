@@ -894,6 +894,8 @@ test.describe('context menus (REQ-DSH-029 to 031)', () => {
     await expect(page).toHaveURL(new RegExp(`/projects/${PROJECT_ID}/services/svc-orders$`));
 
     await page.goBack();
+    // The board places the table only after the data is back; focusing before that does nothing.
+    await expect(row(page, 'cart')).toBeVisible();
     await row(page, 'cart').locator('[data-testid="row-select"]').focus();
     await page.keyboard.press('ContextMenu');
     await expect(menu(page)).toBeVisible();
