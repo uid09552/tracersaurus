@@ -47,6 +47,8 @@ async function past(page: Page, date: string) {
   await expect(cells(page).nth(0)).toContainText('2.4.0');
   await expect(cells(page).nth(1)).not.toContainText('Next:');
   await expect(cells(page).nth(2)).toContainText('Not reached (mandatory)');
+  // Withdrawn versions published then are always shown, so there is no choice to make.
+  await expect(page.getByTestId('include-archived')).toHaveCount(0);
 }
 
 test.describe('the staging board on a past date (REQ-BOARD-007)', () => {

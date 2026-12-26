@@ -54,12 +54,14 @@ type BoardRow = { id: string; serviceName: string; cells: Cell[] };
     @if (error(); as e) {
       <app-error-state [title]="e.title" [traceId]="e.traceId" />
     } @else {
-      <app-checkbox
-        data-testid="include-archived"
-        label="Include withdrawn versions"
-        [checked]="includeArchived()"
-        (checkedChange)="toggleArchived($event.detail)"
-      ></app-checkbox>
+      @if (!asOf()) {
+        <app-checkbox
+          data-testid="include-archived"
+          label="Include withdrawn versions"
+          [checked]="includeArchived()"
+          (checkedChange)="toggleArchived($event.detail)"
+        ></app-checkbox>
+      }
 
       @if (board(); as b) {
         @if (b.rows.length === 0) {
