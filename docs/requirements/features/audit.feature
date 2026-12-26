@@ -34,3 +34,23 @@ Feature: Change history and audit log
   Scenario: Keys and users are not recorded
     When an API key is created
     Then no entry appears in the history
+
+  # REQ-AUD-008 scenarios approved by uid09552, 2026-12-25.
+  @REQ-AUD-008
+  Scenario: Old history is removed after the retention period
+    Given the retention period is 90 days
+    And changes 91 and 89 days old in the tenants "acme" and "globex"
+    When the worker removes old history
+    Then only the changes 89 days old are left
+
+  @REQ-AUD-008
+  Scenario: Without a retention period everything is kept
+    Given no retention period is set
+    And a change 3650 days old
+    When the worker runs
+    Then the change is still there
+
+  @REQ-AUD-008
+  Scenario: A period under 30 days is refused
+    Given the retention period is set to 29 days
+    Then the service does not start

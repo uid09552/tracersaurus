@@ -35,6 +35,10 @@ spec:
                 secretKeyRef:
                   name: {{ required "database.existingSecret is required" .Values.database.existingSecret }}
                   key: {{ .Values.database.key }}
+            {{- with .Values.migration.changeLogRetentionDays }}
+            - name: TRACERSAURUS_CHANGE_LOG_RETENTION_DAYS
+              value: {{ . | int | quote }}
+            {{- end }}
           resources:
             {{- toYaml .Values.migration.resources | nindent 12 }}
           {{- include "tracersaurus.containerSecurity" . | nindent 10 }}

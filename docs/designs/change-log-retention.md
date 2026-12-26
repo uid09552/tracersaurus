@@ -1,7 +1,7 @@
 # Retention of the change history (issue #244)
 
-Status: draft, not approved. Direction chosen by uid09552 on 2026-12-25: one
-retention period for the whole installation.
+Status: approved by uid09552 on 2026-12-25 ([ADR 0027](../decisions/0027-change-history-retention.md)):
+one retention period for the whole installation.
 
 ## Problem
 
@@ -27,8 +27,8 @@ At that size, 1,000 changes a day are about 0.4 GB a year.
 * The `worker` command runs the removal as its own task, apart from SBOM jobs:
   once at start, then every 24 hours; 10,000 rows per transaction with a short
   pause between, until a batch removes none. A failure is logged, retried
-  after 5 minutes, and does not stop SBOM parsing. Shutdown is honoured
-  between batches.
+  after 5 minutes, and does not stop SBOM parsing. At shutdown the task is
+  stopped; a batch is one statement, so it happens whole or not at all.
 * Metrics: `change_log_purged_total` and `change_log_purge_failures_total`, on
   the worker's metrics listener where one is configured.
 * The entry that records a permanent project deletion is kept (REQ-AUD-006).
@@ -36,8 +36,8 @@ At that size, 1,000 changes a day are about 0.4 GB a year.
   11). `listChanges` and `list_changes` return fewer entries.
 * Without a running worker (`worker.enabled=false` or zero replicas) nothing is
   removed.
-* Deployment: `worker.extraEnv` and the migration job's environment in Helm;
-  the `migrate` and `worker` services in compose.
+* Deployment: only `migrate` needs the setting. Helm
+  `migration.changeLogRetentionDays`, compose `CHANGE_LOG_RETENTION_DAYS`.
 
 ## Database (needs an approved migration)
 

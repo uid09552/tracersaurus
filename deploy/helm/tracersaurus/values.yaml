@@ -89,6 +89,9 @@ migration:
   # lock in the command serializes concurrent runs.
   activeDeadlineSeconds: 600
   backoffLimit: 2
+  # Days the change history is kept (30 to 36500); the worker removes older
+  # entries. Empty keeps everything. Takes effect with the next install or upgrade.
+  changeLogRetentionDays: null
   resources:
     requests: { cpu: 50m, memory: 64Mi }
     limits: { cpu: 500m, memory: 256Mi }

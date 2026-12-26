@@ -208,6 +208,29 @@ pub async fn migrate(url: &str) -> Result<Vec<String>, DbError> {
     .map_err(|error| DbError::Migration(error.to_string()))?
 }
 
+/// Writes how long the change history is kept (ADR 0027), or with `None` that
+/// it is kept for ever. Only the owner of the tables can do this.
+pub async fn set_change_log_retention(url: &str, keep_days: Option<u32>) -> Result<(), DbError> {
+    let mut connection = AsyncPgConnection::establish(url)
+        .await
+        .map_err(|error| DbError::Connect(redact(error.to_string(), url)))?;
+    let keep = keep_days.map(|days| i32::try_from(days).unwrap_or(i32::MAX));
+    // One statement: the period is replaced or removed as a whole.
+    let statement = match keep {
+        Some(_) => {
+            "INSERT INTO retention_settings (keep_days) VALUES ($1) \
+             ON CONFLICT (id) DO UPDATE SET keep_days = EXCLUDED.keep_days"
+        }
+        None => "DELETE FROM retention_settings WHERE $1::integer IS NULL",
+    };
+    let query = diesel::sql_query(statement)
+        .bind::<diesel::sql_types::Nullable<diesel::sql_types::Integer>, _>(keep);
+    diesel_async::RunQueryDsl::execute(query, &mut connection)
+        .await
+        .map_err(|error| DbError::Migration(redact(error.to_string(), url)))?;
+    Ok(())
+}
+
 /// Readiness: the database is reachable and every embedded migration is applied.
 pub struct DatabaseReadiness {
     pool: Option<Pool>,
@@ -317,7 +340,12 @@ where
 }
 
 /// Tables that have no `tenant_id` by design.
-const GLOBAL_TABLES: [&str; 3] = ["tenants", "api_key_index", "__diesel_schema_migrations"];
+const GLOBAL_TABLES: [&str; 4] = [
+    "tenants",
+    "api_key_index",
+    "retention_settings",
+    "__diesel_schema_migrations",
+];
 
 #[derive(diesel::QueryableByName)]
 struct TableRow {
