@@ -54,6 +54,8 @@ export interface Versions {
   writes: { method: string; path: string; body: unknown }[];
   /** `Idempotency-Key` headers of the event posts. */
   keys: string[];
+  /** The queries of the staging board reads. */
+  boards: URLSearchParams[];
   /** Another editor changes the version: the next change with an old ETag gets 412. */
   changeElsewhere(versionId: string): void;
 }
@@ -100,6 +102,7 @@ export async function mockVersions(page: Page): Promise<Versions> {
     events: [],
     writes: [],
     keys: [],
+    boards: [],
     changeElsewhere(versionId) {
       const v = state.versions.find((x) => x.id === versionId);
       if (v) v.etag += 1;
@@ -299,16 +302,22 @@ export async function mockVersions(page: Page): Promise<Versions> {
     },
   );
   await page.route(/\/api\/v1\/projects\/[0-9a-f-]+\/staging(\?.*)?$/, (route) => {
-    const all = new URL(route.request().url()).searchParams.get('includeArchived') === 'true';
+    const query = new URL(route.request().url()).searchParams;
+    state.boards.push(query);
+    const asOf = query.get('asOf');
+    // On a past date archived versions always count, and there are no plans.
+    const all = asOf !== null || query.get('includeArchived') === 'true';
     const eligible = state.versions.filter((v) => all || !v.archived);
+    // Times compare to the second here: `10:00:00Z` sorts after `10:00:00.000001Z`.
+    const by = (e: MockEvent) => !asOf || (e.actualAt ?? '') <= asOf;
     const cells = STAGES.map((s) => {
       const released = eligible
-        .map((v) => ({ v, e: live(v.id, s.id) }))
+        .map((v) => ({ v, e: live(v.id, s.id, by) }))
         .filter((x) => x.e?.kind === 'released')
         .sort((a, b) => (b.e?.actualAt ?? '').localeCompare(a.e?.actualAt ?? ''))[0];
       const planned = eligible
         .map((v) => ({ v, e: live(v.id, s.id) }))
-        .filter((x) => x.e?.kind === 'planned')
+        .filter((x) => !asOf && x.e?.kind === 'planned')
         .sort((a, b) => (a.e?.plannedDate ?? '').localeCompare(b.e?.plannedDate ?? ''))[0];
       return {
         stageId: s.id,
@@ -336,6 +345,7 @@ export async function mockVersions(page: Page): Promise<Versions> {
     return route.fulfill({
       json: {
         projectId: PROJECT,
+        ...(asOf ? { asOf } : {}),
         stages: STAGES.map((s, i) => ({
           id: s.id,
           projectId: PROJECT,
