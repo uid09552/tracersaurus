@@ -75,3 +75,20 @@ describe('trainStatus', () => {
     expect(trainStatus([], '2026-12-14')).toBe('on-track');
   });
 });
+
+describe('a rolled back member (REQ-TRN-017)', () => {
+  it('does not count as done, so the train is not released', () => {
+    const rows = [
+      [
+        {
+          stageName: 'prod',
+          actualAt: '2027-01-16T09:30:00Z',
+          rolledBackAt: '2027-01-16T11:00:00Z',
+        },
+      ],
+    ];
+    const progress = progressOf(rows, ['prod']);
+    expect(progress).toEqual([{ stage: 'prod', state: 'open' }]);
+    expect(trainStatus(progress, '2027-01-17')).toBe('on-track');
+  });
+});

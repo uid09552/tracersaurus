@@ -184,12 +184,21 @@ interface BandSegment {
                       [attr.data-stage]="b.stage"
                       [attr.data-kind]="b.kind"
                       [attr.title]="b.text"
-                      [attr.class]="'bar ' + b.kind + ' tone-' + tone(b.stage)"
+                      [attr.class]="
+                        'bar ' +
+                        b.kind +
+                        ' tone-' +
+                        tone(b.stage) +
+                        (b.rolledBack ? ' rolled-back' : '')
+                      "
                     >
                       <span aria-hidden="true" class="stage-name">{{ b.stage }}</span>
                       <span aria-hidden="true" class="stage-date" data-testid="bar-date">{{
                         formatDayMonth(b.date)
                       }}</span>
+                      @if (b.rolledBack) {
+                        <span aria-hidden="true" class="stage-date">rolled back</span>
+                      }
                       <span class="visually-hidden">{{ b.text }}</span>
                     </span>
                   }
@@ -438,6 +447,12 @@ interface BandSegment {
     }
     .bar.planned {
       background-image: linear-gradient(var(--cs-planned-overlay), var(--cs-planned-overlay));
+    }
+    .bar.rolled-back {
+      height: auto;
+      border: 1px dashed var(--cs-input-border);
+      background-color: var(--cs-raised);
+      color: var(--si-sys-color-text-weak);
     }
     .today,
     .today-line {

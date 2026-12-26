@@ -135,3 +135,21 @@ describe('windowOf', () => {
     });
   });
 });
+
+describe('a rolled back bar (REQ-SCH-015)', () => {
+  it('stays in the week of its release, marked and named', () => {
+    const [bar] = barsOf(
+      [
+        {
+          stageName: 'prod',
+          actualAt: '2027-01-05T09:30:00Z',
+          rolledBackAt: '2027-01-13T11:00:00Z',
+        },
+      ],
+      ['prod'],
+      weeksOf('2027-01-04', '2027-01-24'),
+    );
+    expect(bar).toMatchObject({ week: 0, date: '2027-01-05', rolledBack: true });
+    expect(bar.text).toBe('prod: actual 05-01-2027, rolled back 13-01-2027');
+  });
+});

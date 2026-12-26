@@ -11,10 +11,12 @@ export function stageCell(status: {
   stageName: string;
   plannedDate?: string;
   actualAt?: string;
+  rolledBackAt?: string;
 }): StageCell {
   const lines: string[] = [];
   if (status.plannedDate) lines.push(`planned ${formatDate(status.plannedDate)}`);
   if (status.actualAt) lines.push(`actual ${formatDate(utcDate(status.actualAt))}`);
+  if (status.rolledBackAt) lines.push(`rolled back ${formatDate(utcDate(status.rolledBackAt))}`);
   const kind = status.actualAt ? 'actual' : status.plannedDate ? 'planned' : 'none';
   return { kind, lines };
 }

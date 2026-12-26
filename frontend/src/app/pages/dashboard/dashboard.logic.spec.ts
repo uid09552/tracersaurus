@@ -75,3 +75,15 @@ describe('pickId', () => {
     expect(pickId([], undefined)).toBeUndefined();
   });
 });
+
+describe('a rolled back stage (REQ-SCH-015)', () => {
+  it('keeps its bar and date and says it was rolled back', () => {
+    expect(
+      stageCell({
+        stageName: 'prod',
+        actualAt: '2027-01-16T09:30:00Z',
+        rolledBackAt: '2027-01-17T11:00:00Z',
+      }),
+    ).toEqual({ kind: 'actual', lines: ['actual 16-01-2027', 'rolled back 17-01-2027'] });
+  });
+});
