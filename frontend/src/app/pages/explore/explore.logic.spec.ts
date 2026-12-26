@@ -367,3 +367,36 @@ describe('explore stage dates (REQ-PKG-007)', () => {
     expect(g.nodes.find((n) => n.id === 'stage:dev')?.subtitle).toBe('05-12-2026 – 09-12-2026');
   });
 });
+
+describe('a rolled back version in the graph (REQ-SCH-015)', () => {
+  const stage = {
+    stageId: 'prod',
+    stageName: 'prod',
+    state: 'released',
+    actualAt: '2027-01-16T09:30:00Z',
+    rolledBackAt: '2027-01-17T11:00:00Z',
+  };
+  const data = {
+    releases: [
+      {
+        train: { id: 't', projectId: 'p', name: 'RT' },
+        members: [
+          { id: 'v', projectId: 'p', serviceName: 'orders', version: '2.5.0', stages: [stage] },
+        ],
+      },
+    ],
+    dependencies: new Map(),
+    children: new Map(),
+  };
+
+  it('keeps the link to the stage, marked, and says so in the details', () => {
+    const graph = buildGraph(data, new Set());
+    expect(graph.links.find((l) => l.target === 'stage:prod')?.rolledBack).toBe(true);
+    expect(graph.links.find((l) => l.target === 'version:v')?.rolledBack).toBeUndefined();
+    const node = graph.nodes.find((n) => n.id === 'version:v')!;
+    expect(detailsOf(node, data)).toContainEqual({
+      term: 'prod',
+      value: 'Rolled back 17-01-2027 (released 16-01-2027)',
+    });
+  });
+});

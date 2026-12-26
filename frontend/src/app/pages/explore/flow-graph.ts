@@ -43,8 +43,13 @@ import { CARD, curveOf, fit, layoutOf, pathOf, type Graph } from './explore.logi
             [attr.data-from]="l.from"
             [class.dim]="path() !== null && !path()!.links.has(l.key)"
             [class.lit]="path() !== null && path()!.links.has(l.key)"
+            [class.rolled-back]="l.rolledBack"
             [attr.d]="l.d"
-          />
+          >
+            @if (l.rolledBack) {
+              <title>rolled back</title>
+            }
+          </path>
         }
       </g>
       <g class="nodes">
@@ -138,6 +143,10 @@ import { CARD, curveOf, fit, layoutOf, pathOf, type Graph } from './explore.logi
         stroke-width: 1.5;
         opacity: 0.35;
         transition: opacity 0.2s ease;
+      }
+      .link.rolled-back {
+        stroke: var(--si-sys-color-text-weak);
+        stroke-dasharray: 5 4;
       }
       .link.lit {
         opacity: 0.9;
@@ -235,7 +244,14 @@ export class FlowGraph {
     return this.graph().links.flatMap((l) => {
       const [from, to] = [nodes.get(l.source), nodes.get(l.target)];
       return from && to
-        ? [{ key: `${l.source}>${l.target}`, from: l.source, d: curveOf(from, to) }]
+        ? [
+            {
+              key: `${l.source}>${l.target}`,
+              from: l.source,
+              rolledBack: !!l.rolledBack,
+              d: curveOf(from, to),
+            },
+          ]
         : [];
     });
   });

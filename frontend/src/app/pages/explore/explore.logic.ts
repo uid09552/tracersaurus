@@ -31,6 +31,7 @@ export interface VersionLike {
     state: string;
     plannedDate?: string;
     actualAt?: string;
+    rolledBackAt?: string;
   }[];
 }
 
@@ -94,6 +95,8 @@ export interface GraphNode {
 export interface GraphLink {
   source: string;
   target: string;
+  /** The link of a rolled back version to its stage, shown dashed. */
+  rolledBack?: true;
 }
 
 export interface Graph {
@@ -108,8 +111,8 @@ export function buildGraph(data: ExploreData, expanded: ReadonlySet<string>): Gr
     if (!nodes.has(node.id)) nodes.set(node.id, node);
     return node.id;
   };
-  const link = (source: string, target: string) =>
-    links.set(`${source}>${target}`, { source, target });
+  const link = (source: string, target: string, rolledBack = false) =>
+    links.set(`${source}>${target}`, { source, target, ...(rolledBack && { rolledBack: true }) });
   const versionNode = (
     kind: NodeKind,
     id: string,
@@ -143,7 +146,8 @@ export function buildGraph(data: ExploreData, expanded: ReadonlySet<string>): Gr
       queue.push(m.id);
       for (const s of m.stages) {
         if (s.state !== 'released' && s.state !== 'planned') continue;
-        link(id, add({ id: `stage:${s.stageId}`, kind: 'stage', label: s.stageName }));
+        const stageId = add({ id: `stage:${s.stageId}`, kind: 'stage', label: s.stageName });
+        link(id, stageId, !!s.rolledBackAt);
         const date = (s.state === 'released' ? s.actualAt : undefined) ?? s.plannedDate;
         if (date)
           stageDates.set(`stage:${s.stageId}`, [
@@ -271,6 +275,10 @@ function inStage(stage: VersionLike['stages'][number]): string {
   const planned = formatDate(stage.plannedDate);
   switch (stage.state) {
     case 'released': {
+      if (stage.rolledBackAt) {
+        const released = stage.actualAt ? ` (released ${formatDate(stage.actualAt)})` : '';
+        return `Rolled back ${formatDate(stage.rolledBackAt)}${released}`;
+      }
       const released = stage.actualAt ? `Released ${formatDate(stage.actualAt)}` : 'Released';
       return planned ? `${released} (planned ${planned})` : released;
     }
