@@ -24,6 +24,8 @@ use tokio_rustls::TlsConnector;
 
 use tracersaurus_infrastructure::jwt::{JwkSet, KeyFetchError, KeySource};
 
+use crate::tls::{client_config, native_roots};
+
 /// The largest answer accepted.
 const MAX_BODY: usize = 1024 * 1024;
 
@@ -99,37 +101,6 @@ fn parse(url: &str) -> Result<Target, KeySourceError> {
     })
 }
 
-/// The platform's trusted certificate authorities.
-fn native_roots() -> RootCertStore {
-    let mut store = RootCertStore::empty();
-    let found = rustls_native_certs::load_native_certs();
-    store.add_parsable_certificates(found.certs);
-    store
-}
-
-fn tls_config(roots: RootCertStore) -> Result<Arc<ClientConfig>, KeySourceError> {
-    if roots.is_empty() {
-        return Err(KeySourceError::NoTrustedRoots);
-    }
-    let config = ClientConfig::builder_with_provider(ring_provider())
-        .with_safe_default_protocol_versions()
-        .map_err(|_| KeySourceError::NoTrustedRoots)?
-        .with_root_certificates(roots)
-        .with_no_client_auth();
-    Ok(Arc::new(config))
-}
-
-/// The `ring` crypto provider (ADR 0017, option A).
-///
-/// rustls 0.23.48 deprecated every way to get it ("no support for
-/// post-quantum algorithms"). This is the single, approved suppression of the
-/// `deprecated` lint in the repository; it goes away with a move to a
-/// provider with post-quantum key exchange.
-#[allow(deprecated)]
-fn ring_provider() -> Arc<rustls::crypto::CryptoProvider> {
-    Arc::new(rustls::crypto::ring::default_provider())
-}
-
 enum Mode {
     Direct(Target),
     /// The issuer's OIDC discovery document names the key set.
@@ -203,7 +174,7 @@ impl HttpKeySource {
         };
         // Without any https address no roots are needed (loopback http only).
         let tls = if needs_tls {
-            Some(tls_config(roots)?)
+            Some(client_config(roots).ok_or(KeySourceError::NoTrustedRoots)?)
         } else {
             None
         };
@@ -309,6 +280,7 @@ mod tests {
     use tokio_rustls::TlsAcceptor;
 
     use super::*;
+    use crate::tls::ring_provider;
 
     type TestResult = Result<(), Box<dyn std::error::Error>>;
 

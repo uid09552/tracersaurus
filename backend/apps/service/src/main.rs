@@ -8,6 +8,7 @@ mod devmode;
 mod jwks;
 mod server;
 mod tenants;
+mod tls;
 mod webhooks;
 mod worker;
 
