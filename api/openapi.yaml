@@ -55,6 +55,7 @@ tags:
   - name: timeline
   - name: api-keys
   - name: history
+  - name: webhooks
 
 paths:
   /changes:
@@ -480,9 +481,16 @@ paths:
       tags: [stages]
       operationId: getStagingBoard
       summary: For each service, the latest version that reached each stage
+      description: |
+        With `asOf` the board shows what was published at that time, by the events as corrected today, without `nextPlanned`.
+        Versions, services and stages archived since are included when they were published then. Names and `requirement` are today's.
       x-roles: [viewer, user]
       parameters:
         - $ref: '#/components/parameters/IncludeArchived'
+        - name: asOf
+          in: query
+          description: Show the state at this time (RFC 3339).
+          schema: { $ref: '#/components/schemas/Timestamp' }
         - $ref: '#/components/parameters/Limit'
         - $ref: '#/components/parameters/Cursor'
       responses:
@@ -560,6 +568,62 @@ paths:
         '422': { $ref: '#/components/responses/Unprocessable' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
 
+  /projects/{projectId}/webhooks:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+    get:
+      tags: [webhooks]
+      operationId: listWebhooks
+      summary: List the webhooks of a project, by name
+      x-roles: [viewer, user]
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: A page of webhooks
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WebhookPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+    post:
+      tags: [webhooks]
+      operationId: createWebhook
+      summary: Send releases of a project to an address. The secret is shown once.
+      description: |
+        Needs a logged-in session (JWT, or dev mode). A request authenticated with an API key is rejected with 403.
+        The host must be allowed by the operator (422). If no host is allowed, the answer is 409 with the problem type
+        `https://tracersaurus.dev/problems/webhooks-disabled`. A project has at most 5 webhooks (409), each with its own
+        name (409), and an archived project accepts no new one (409).
+      security:
+        - oidc: []
+      x-roles: [user]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/WebhookCreate' }
+            example: { name: release-relay, url: 'https://hooks.example.com/t/abc', events: [release.recorded, release.rolledBack, release.corrected] }
+      responses:
+        '201':
+          description: Created. Store `secret` now; it cannot be read again.
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+            Location: { $ref: '#/components/headers/Location' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WebhookCreated' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+
   /releases:
     post:
       tags: [versions]
@@ -569,6 +633,7 @@ paths:
         Creates the service and the version if they do not exist, updates the fields that are sent, and records the stage event.
         Without `stage` only the version is registered. `kind` is `released` unless sent; a release without `date` is recorded now, and a plan needs a `date`.
         Repeating a call records nothing new. A stage that is already released on another date is 409 with the problem type `https://tracersaurus.dev/problems/stage-already-released`: correct it with `recordStageEvent` and `supersedes`.
+        A version that was rolled back from the stage is released again by a call without `date` or with today's.
         An archived project, service or version is 409 and is not restored. A refused call stores nothing.
         A version that would be created and does not follow the service's `versionRule` is 422 (`/version`).
       x-roles: [user]
@@ -874,11 +939,13 @@ paths:
         Events are append-only. A correction is a new event with `supersedes` and a `reason`.
         Idempotent by `Idempotency-Key`: the same key and body returns the original event (200);
         the same key with a different body returns 409.
-        A `released` event for a stage that already has a different actual time returns 409
+        A `released` event for a stage that is released and not rolled back returns 409
         unless it supersedes the earlier event.
+        A `rolledBack` event ends a release (a rollback). Releases and rollbacks of a version at a stage alternate by actual time; an event that breaks this gets 409.
+        After a rollback the version can be released again.
         A `skipped` event on a mandatory stage returns 422, and so does a `planned` event without `plannedDate`.
         A `skipped` event stores the rule in force as `requirementAtEvent`.
-        A `released` or `skipped` event while a live `released` event exists returns 409 unless it supersedes it.
+        A `skipped` event while a live `released` event exists returns 409 unless it supersedes it.
         `supersedes` must name a live event of the same service version and stage (422 otherwise). An event that is already superseded gets 409 on a second attempt.
       x-roles: [user]
       parameters:
@@ -895,6 +962,8 @@ paths:
                 value: { stageId: 3f0c9a52-5b1d-4b5e-8f0a-1c2d3e4f5a6b, kind: released, actualAt: '2027-01-16T09:30:00Z' }
               skip:
                 value: { stageId: 6a7b8c9d-0e1f-4a2b-9c3d-4e5f6a7b8c9d, kind: skipped, reason: Hotfix goes straight to prod }
+              rollBack:
+                value: { stageId: 3f0c9a52-5b1d-4b5e-8f0a-1c2d3e4f5a6b, kind: rolledBack, reason: Checkout errors }
       responses:
         '200':
           description: Replay of an earlier identical request
@@ -1028,7 +1097,7 @@ paths:
           schema: { $ref: '#/components/schemas/Id' }
         - name: stageId
           in: query
-          description: Only service versions that were released to this stage.
+          description: Only service versions that are published to this stage (released and not rolled back).
           schema: { $ref: '#/components/schemas/Id' }
         - $ref: '#/components/parameters/IncludeArchived'
         - $ref: '#/components/parameters/Limit'
@@ -1292,7 +1361,7 @@ paths:
           schema: { $ref: '#/components/schemas/Id' }
         - name: stageId
           in: query
-          description: Only service versions that were released to this stage.
+          description: Only service versions that are published to this stage (released and not rolled back).
           schema: { $ref: '#/components/schemas/Id' }
         - $ref: '#/components/parameters/Limit'
         - $ref: '#/components/parameters/Cursor'
@@ -1715,6 +1784,94 @@ paths:
         '422': { $ref: '#/components/responses/Unprocessable' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
 
+  /webhooks/{webhookId}:
+    parameters:
+      - $ref: '#/components/parameters/WebhookId'
+    get:
+      tags: [webhooks]
+      operationId: getWebhook
+      summary: Get a webhook
+      x-roles: [viewer, user]
+      responses:
+        '200':
+          description: The webhook
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Webhook' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+    patch:
+      tags: [webhooks]
+      operationId: updateWebhook
+      summary: Rename a webhook, change its address or events, or switch it on or off
+      description: Needs a logged-in session, as createWebhook.
+      security:
+        - oidc: []
+      x-roles: [user]
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/WebhookUpdate' }
+      responses:
+        '200':
+          description: Updated
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Webhook' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '428': { $ref: '#/components/responses/PreconditionRequired' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+    delete:
+      tags: [webhooks]
+      operationId: deleteWebhook
+      summary: Delete a webhook and its deliveries
+      description: Needs a logged-in session, as createWebhook.
+      security:
+        - oidc: []
+      x-roles: [user]
+      responses:
+        '204': { description: Deleted }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+
+  /webhooks/{webhookId}/deliveries:
+    parameters:
+      - $ref: '#/components/parameters/WebhookId'
+    get:
+      tags: [webhooks]
+      operationId: listWebhookDeliveries
+      summary: List what was sent in the last 30 days, newest first
+      x-roles: [viewer, user]
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: A page of deliveries
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WebhookDeliveryPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+
   /labels:
     get:
       tags: [metadata]
@@ -1939,6 +2096,11 @@ components:
       schema: { $ref: '#/components/schemas/Id' }
     TrainId:
       name: trainId
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/Id' }
+    WebhookId:
+      name: webhookId
       in: path
       required: true
       schema: { $ref: '#/components/schemas/Id' }
@@ -2240,7 +2402,79 @@ components:
         archived: { type: boolean }
     ChangeEntity:
       type: string
-      enum: [project, stage, service, stageRule, serviceVersion, stageEvent, releaseTrain, trainMember, milestone, dependency, sbom, sprint]
+      enum: [project, stage, service, stageRule, serviceVersion, stageEvent, releaseTrain, trainMember, milestone, dependency, sbom, sprint, webhook]
+
+    WebhookEventType:
+      type: string
+      enum: [release.recorded, release.rolledBack, release.corrected]
+    WebhookCreate:
+      type: object
+      additionalProperties: false
+      required: [name, url, events]
+      properties:
+        name: { $ref: '#/components/schemas/Name' }
+        url: { type: string, maxLength: 2000, description: An https address. Never returned. }
+        events: { type: array, minItems: 1, maxItems: 3, uniqueItems: true, items: { $ref: '#/components/schemas/WebhookEventType' } }
+        active: { type: boolean, default: true }
+    WebhookUpdate:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        name: { $ref: '#/components/schemas/Name' }
+        url: { type: string, maxLength: 2000, description: An https address. Never returned. }
+        events: { type: array, minItems: 1, maxItems: 3, uniqueItems: true, items: { $ref: '#/components/schemas/WebhookEventType' } }
+        active: { type: boolean }
+    Webhook:
+      type: object
+      additionalProperties: false
+      required: [id, projectId, name, host, events, active, audit]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        projectId: { $ref: '#/components/schemas/Id' }
+        name: { $ref: '#/components/schemas/Name' }
+        host: { type: string, description: Host and port of the address. The rest is not returned. }
+        events: { type: array, items: { $ref: '#/components/schemas/WebhookEventType' } }
+        active: { type: boolean }
+        pausedAt:
+          description: Set when the webhook switched itself off after 3 failed deliveries in a row.
+          allOf: [{ $ref: '#/components/schemas/Timestamp' }]
+        audit: { $ref: '#/components/schemas/Audit' }
+    WebhookCreated:
+      type: object
+      additionalProperties: false
+      required: [webhook, secret]
+      properties:
+        webhook: { $ref: '#/components/schemas/Webhook' }
+        secret: { type: string, description: Checks the signatures. Shown once. }
+    WebhookPage:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/Webhook' } }
+        nextCursor: { type: string }
+    WebhookDelivery:
+      type: object
+      additionalProperties: false
+      required: [id, type, stageEventId, state, attempts, createdAt]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        type: { $ref: '#/components/schemas/WebhookEventType' }
+        stageEventId: { $ref: '#/components/schemas/Id' }
+        state: { type: string, enum: [waiting, succeeded, failed] }
+        attempts: { type: integer, minimum: 0 }
+        lastStatusCode: { type: integer }
+        lastError: { type: string, enum: [status, redirect, timeout, connectionFailed, certificateNotTrusted, addressNotAllowed, switchedOff, queueFull] }
+        createdAt: { $ref: '#/components/schemas/Timestamp' }
+        finishedAt: { $ref: '#/components/schemas/Timestamp' }
+    WebhookDeliveryPage:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/WebhookDelivery' } }
+        nextCursor: { type: string }
 
     ChangeActor:
       type: object
@@ -2358,6 +2592,9 @@ components:
         state: { $ref: '#/components/schemas/StageState' }
         plannedDate: { type: string, format: date }
         actualAt: { $ref: '#/components/schemas/Timestamp' }
+        rolledBackAt:
+          description: Set while a released version is rolled back from the stage. `state` stays `released`.
+          allOf: [{ $ref: '#/components/schemas/Timestamp' }]
     StagingBoard:
       type: object
       additionalProperties: false
@@ -2387,7 +2624,7 @@ components:
                     stageId: { $ref: '#/components/schemas/Id' }
                     requirement: { $ref: '#/components/schemas/StageRequirement' }
                     latestReleased:
-                      description: Newest version released to this stage, if any.
+                      description: The version most recently released to this stage and not rolled back, if any.
                       type: object
                       additionalProperties: false
                       required: [serviceVersionId, version, actualAt]
@@ -2405,10 +2642,13 @@ components:
                         version: { $ref: '#/components/schemas/VersionString' }
                         plannedDate: { type: string, format: date }
         nextCursor: { type: string }
+        asOf:
+          description: The requested time. Absent on the current board.
+          allOf: [{ $ref: '#/components/schemas/Timestamp' }]
 
     StageEventKind:
       type: string
-      enum: [planned, released, skipped]
+      enum: [planned, released, skipped, rolledBack]
     StageEventCreate:
       type: object
       additionalProperties: false
@@ -2416,6 +2656,7 @@ components:
       description: |
         `planned` needs `plannedDate`. `released` takes `actualAt` (defaults to the server time).
         `skipped` needs `reason` and an optional stage. `supersedes` corrects an earlier event and needs `reason`.
+        `rolledBack` needs `reason` and takes `actualAt` (defaults to the server time): from then on the version is not published to the stage.
       properties:
         stageId: { $ref: '#/components/schemas/Id' }
         kind: { $ref: '#/components/schemas/StageEventKind' }
@@ -2938,6 +3179,9 @@ components:
         state: { $ref: '#/components/schemas/StageState' }
         plannedDate: { type: string, format: date }
         actualAt: { $ref: '#/components/schemas/Timestamp' }
+        rolledBackAt:
+          description: As on `StageStatus`.
+          allOf: [{ $ref: '#/components/schemas/Timestamp' }]
         late:
           type: boolean
           description: |

@@ -103,6 +103,25 @@ fn get(address: &str, host: &str, path: &str) -> Result<(u16, String), Box<dyn E
     Ok((code, response.to_lowercase()))
 }
 
+fn post(address: &str, path: &str, body: &str) -> Result<(u16, String), Box<dyn Error>> {
+    let mut stream = TcpStream::connect(address)?;
+    stream.set_read_timeout(Some(Duration::from_secs(10)))?;
+    write!(
+        stream,
+        "POST {path} HTTP/1.1\r\nhost: localhost\r\ncontent-type: application/json\r\n\
+         content-length: {}\r\nconnection: close\r\n\r\n{body}",
+        body.len()
+    )?;
+    let mut response = String::new();
+    stream.read_to_string(&mut response)?;
+    let code = response
+        .split_whitespace()
+        .nth(1)
+        .ok_or("no status line")?
+        .parse()?;
+    Ok((code, response))
+}
+
 const DB: &str = "TRACERSAURUS_DATABASE_URL";
 
 #[test]
@@ -245,6 +264,49 @@ async fn dev_mode_marks_responses_warns_and_creates_the_demo_tenant() -> TestRes
     drop(again);
     let list = run_to_exit(&["tenant", "list"], &[(DB, &db.url)])?;
     assert_eq!(text(&list.stdout).lines().count(), 1);
+    db.drop().await?;
+    Ok(())
+}
+
+/// REQ-WHK-001 to 003: the real service offers webhooks for the hosts the
+/// operator allows, and none without them.
+#[tokio::test]
+async fn webhooks_need_the_operators_hosts() -> TestResult {
+    let db = TestDb::create().await?;
+    let migrate = run_to_exit(&["migrate"], &[(DB, &db.url)])?;
+    assert!(migrate.status.success());
+    let hook =
+        r#"{"name":"relay","url":"https://hooks.example.com/t/abc","events":["release.recorded"]}"#;
+    let allowed = [
+        (DB, db.url.as_str()),
+        (
+            "TRACERSAURUS_WEBHOOK_ALLOWED_HOSTS",
+            "hooks.example.com,other.example.com",
+        ),
+        (
+            "TRACERSAURUS_WEBHOOK_SIGNING_KEY",
+            "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+        ),
+    ];
+    for (n, env, status, marker) in [
+        (1, &allowed[..1], 409, "webhooks-disabled"),
+        (2, &allowed[..], 201, "whsec_"),
+    ] {
+        let server = start(&["--dev-mode"], env)?;
+        let project = format!(r#"{{"name":"shop-{n}"}}"#);
+        let (created, response) = post(&server.address, "/api/v1/projects", &project)?;
+        assert_eq!(created, 201, "{response}");
+        let id = response
+            .split_once("\"id\":\"")
+            .and_then(|(_, rest)| rest.split_once('"'))
+            .ok_or("no id")?
+            .0;
+        let path = format!("/api/v1/projects/{id}/webhooks");
+        let (answered, response) = post(&server.address, &path, hook)?;
+        assert_eq!(answered, status, "{response}");
+        assert!(response.contains(marker), "{response}");
+        assert!(!response.contains("/t/abc"), "{response}");
+    }
     db.drop().await?;
     Ok(())
 }

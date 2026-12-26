@@ -55,6 +55,20 @@ if grep -nE '^\s*(DATABASE_URL|OIDC_CLIENT_SECRET|OIDC_SESSION_SECRET|TLS_KEY)\s
 else ok "no literal credentials"; fi
 [ "$(grep -c 'secretKeyRef:' <<<"$rendered")" -eq 7 ] && ok "seven secret references (database three times, client secret, session secret, TLS certificate and key)" || fail "unexpected number of secret references" "$(grep -c 'secretKeyRef:' <<<"$rendered")"
 
+# 6b. webhooks (ADR 0028): off by default; with hosts, every command that reads
+# the configuration gets the same settings, and the key only from a Secret.
+if grep -q 'TRACERSAURUS_WEBHOOK_' <<<"$rendered"; then fail "webhooks are off by default"; else ok "webhooks are off by default"; fi
+hooks=(--set 'webhooks.allowedHosts={hooks.example.com,*.example.org}' --set 'webhooks.privateHosts={relay.internal}')
+if helm_ template release "$c" -f "$v" "${hooks[@]}" >/dev/null 2>&1; then fail "webhook hosts without a signing key Secret are refused"; else ok "webhook hosts without a signing key Secret are refused"; fi
+if with_hooks="$(helm_ template release "$c" -f "$v" "${hooks[@]}" --set webhooks.signingKey.existingSecret=tracersaurus-webhooks 2>/dev/null)"; then
+  for name in ALLOWED_HOSTS PRIVATE_HOSTS SIGNING_KEY; do
+    got="$(grep -c "name: TRACERSAURUS_WEBHOOK_$name\$" <<<"$with_hooks")"
+    if [ "$got" = 3 ]; then ok "backend, worker and migration get webhook $name"; else fail "backend, worker and migration get webhook $name" "want 3, got $got"; fi
+  done
+  if [ "$(grep -c 'value: "hooks.example.com,\*.example.org"' <<<"$with_hooks")" = 3 ]; then ok "the webhook hosts are passed as a list"; else fail "the webhook hosts are passed as a list"; fi
+  if [ "$(grep -A3 'name: TRACERSAURUS_WEBHOOK_SIGNING_KEY' <<<"$with_hooks" | grep -c 'name: "\?tracersaurus-webhooks"\?$')" = 3 ]; then ok "the webhook signing key comes from the Secret"; else fail "the webhook signing key comes from the Secret"; fi
+else fail "rendering with webhooks"; fi
+
 # 7. every workload keeps the security context (counts: 6 containers, 5 pods)
 count() { grep -c -- "$1" <<<"$rendered"; }
 expect() { # expect NAME PATTERN WANT

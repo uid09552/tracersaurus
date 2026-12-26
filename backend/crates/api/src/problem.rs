@@ -150,6 +150,16 @@ impl ApiError {
         ))
     }
 
+    /// The operator allows no webhook host: nothing can be set up.
+    pub fn webhooks_disabled() -> Self {
+        Self::new(
+            StatusCode::CONFLICT,
+            "webhooks-disabled",
+            "Webhooks disabled",
+        )
+        .with_detail("the operator of this installation allows no webhook host")
+    }
+
     pub fn precondition_failed() -> Self {
         Self::new(
             StatusCode::PRECONDITION_FAILED,

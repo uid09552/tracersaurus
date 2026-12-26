@@ -1,12 +1,12 @@
-//! Use-case tests for the staging board (REQ-BOARD-001 to 003), against the in-memory repository.
+//! Use-case tests for the staging board (REQ-BOARD-001 to 006), against the in-memory repository.
 
 use std::{
     collections::BTreeMap,
     sync::Arc,
-    time::{Duration, UNIX_EPOCH},
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-use tracersaurus_domain::{EventKind, Role, TenantId, TenantName};
+use tracersaurus_domain::{EventKind, Role, TenantId, TenantName, parse_rfc3339};
 
 use crate::{
     auth::{AuthContext, AuthMethod},
@@ -15,6 +15,7 @@ use crate::{
     services::{NewService, ServicePatch, Services},
     stage_events::{NewStageEvent, StageEvents},
     stage_rules::{Requirement, RuleInput, StageRuleRepository},
+    stages::{StageChange, StageRepository},
     staging_board::{Board, BoardError, BoardQuery, StagingBoard},
     testing::InMemoryProjects,
     versions::{VersionPatch, VersionPut, Versions},
@@ -426,4 +427,234 @@ async fn another_tenant_gets_not_found() {
         )
         .await;
     assert_eq!(unknown.err(), Some(BoardError::NotFound));
+}
+
+#[tokio::test]
+async fn a_rolled_back_version_is_not_the_latest() {
+    let w = world().await;
+    let s = w.service("orders").await;
+    let old = w.version(&s, "2.4.0").await;
+    let new = w.version(&s, "2.5.0").await;
+    w.released(&old, 0, "2027-01-02T10:00:00Z").await;
+    w.released(&new, 0, "2027-01-10T09:30:00Z").await;
+    let latest = |board: Board| {
+        board.rows[0].cells[0]
+            .latest_released
+            .as_ref()
+            .map(|r| r.version.clone())
+    };
+    assert_eq!(latest(w.get().await).as_deref(), Some("2.5.0"));
+    for (version, expected) in [(&new, Some("2.4.0")), (&old, None)] {
+        let mut back = event(
+            &w.stages[0],
+            EventKind::RolledBack,
+            None,
+            Some("2027-01-11T11:00:00Z"),
+        );
+        back.reason = Some("errors".to_owned());
+        w.record(version, back).await;
+        assert_eq!(latest(w.get().await).as_deref(), expected);
+    }
+    assert!(w.get().await.rows[0].cells[0].next_planned.is_none());
+}
+
+fn time(text: &str) -> SystemTime {
+    parse_rfc3339(text).unwrap_or_else(|| unreachable!("not a time: {text}"))
+}
+
+fn at_time(text: &str) -> BoardQuery {
+    BoardQuery {
+        as_of: Some(time(text)),
+        ..BoardQuery::default()
+    }
+}
+
+impl World {
+    async fn archive_service(&self, id: &str) {
+        let current = self
+            .services
+            .get(&self.who, id)
+            .await
+            .unwrap_or_else(|e| unreachable!("{e:?}"));
+        let patch = ServicePatch {
+            archived: Some(true),
+            ..ServicePatch::default()
+        };
+        self.services
+            .update(&self.who, id, Some(&current.etag()), patch)
+            .await
+            .unwrap_or_else(|e| unreachable!("{e:?}"));
+    }
+
+    async fn archive_version(&self, id: &str) {
+        let current = self
+            .versions
+            .get(&self.who, id)
+            .await
+            .unwrap_or_else(|e| unreachable!("{e:?}"));
+        let patch = VersionPatch {
+            archived: Some(true),
+            ..VersionPatch::default()
+        };
+        self.versions
+            .update(&self.who, id, Some(&current.etag()), patch)
+            .await
+            .unwrap_or_else(|e| unreachable!("{e:?}"));
+    }
+
+    async fn archive_stage(&self, stage: usize) {
+        let change = StageChange {
+            archived: Some(true),
+            ..StageChange::default()
+        };
+        self.change_stage(stage, change).await;
+    }
+
+    async fn change_stage(&self, stage: usize, change: StageChange) {
+        StageRepository::update(
+            &*self.store,
+            &self.who.tenant_id,
+            &self.project,
+            &self.stages[stage],
+            change,
+            UNIX_EPOCH,
+        )
+        .await
+        .unwrap_or_else(|e| unreachable!("{e:?}"));
+    }
+}
+
+fn names(board: &Board) -> Vec<&str> {
+    board.rows.iter().map(|r| r.service_name.as_str()).collect()
+}
+
+/// REQ-BOARD-005: what was published at a time, without planned versions.
+#[tokio::test]
+async fn as_of_shows_what_was_published_then() {
+    let w = world().await;
+    let s = w.service("orders").await;
+    let old = w.version(&s, "2.4.0").await;
+    let new = w.version(&s, "2.5.0").await;
+    let next = w.version(&s, "2.6.0").await;
+    w.released(&old, 0, "2027-01-02T10:00:00Z").await;
+    w.released(&new, 0, "2027-01-12T09:30:00Z").await;
+    let mut back = event(
+        &w.stages[0],
+        EventKind::RolledBack,
+        None,
+        Some("2027-01-12T11:00:00Z"),
+    );
+    back.reason = Some("errors".to_owned());
+    w.record(&new, back).await;
+    w.planned(&next, 0, "2027-02-01").await;
+    for (when, expected) in [
+        ("2027-01-01T00:00:00Z", None),
+        ("2027-01-02T10:00:00Z", Some("2.4.0")),
+        ("2027-01-12T10:00:00Z", Some("2.5.0")),
+        ("2027-01-12T11:00:00Z", Some("2.4.0")),
+    ] {
+        let board = w.get_with(at_time(when)).await;
+        assert_eq!(board.released_version("orders", 0), expected, "{when}");
+        assert_eq!(board.planned_version("orders", 0), None, "{when}");
+        assert_eq!(board.as_of, Some(time(when)));
+    }
+    let now = w.get().await;
+    assert_eq!(now.as_of, None);
+    assert_eq!(
+        now.planned_version("orders", 0),
+        Some(("2.6.0", "2027-02-01"))
+    );
+    let board = w.get_with(at_time("2027-01-12T10:00:00Z")).await;
+    assert_eq!(
+        board
+            .cell("orders", 0)
+            .latest_released
+            .as_ref()
+            .map(|r| r.actual_at),
+        Some(time("2027-01-12T09:30:00Z"))
+    );
+}
+
+/// REQ-BOARD-006: what was published then is shown although it is archived now.
+#[tokio::test]
+async fn as_of_includes_what_was_archived_since() {
+    let w = world().await;
+    let orders = w.service("orders").await;
+    let cart = w.service("cart").await;
+    let unused = w.service("unused").await;
+    let v1 = w.version(&orders, "1.0.0").await;
+    let v2 = w.version(&orders, "2.0.0").await;
+    let c1 = w.version(&cart, "1.0.0").await;
+    w.released(&v1, 0, "2027-01-01T10:00:00Z").await;
+    w.released(&v2, 0, "2027-01-02T10:00:00Z").await;
+    w.released(&c1, 1, "2027-01-02T10:00:00Z").await;
+    w.archive_version(&v2).await;
+    w.archive_service(&cart).await;
+    w.archive_service(&unused).await;
+    // The release-of-record stage cannot be archived, so the flag moves first.
+    let change = StageChange {
+        release_of_record: Some(true),
+        ..StageChange::default()
+    };
+    w.change_stage(0, change).await;
+    w.archive_stage(1).await;
+    w.archive_stage(2).await;
+
+    let then = w.get_with(at_time("2027-01-03T00:00:00Z")).await;
+    assert_eq!(names(&then), ["cart", "orders"]);
+    let ids: Vec<&str> = then.stages.iter().map(|s| s.id.as_str()).collect();
+    assert_eq!(ids, [w.stages[0].as_str(), w.stages[1].as_str()]);
+    assert_eq!(then.released_version("orders", 0), Some("2.0.0"));
+    assert_eq!(then.released_version("cart", 1), Some("1.0.0"));
+
+    // Before anything was published there, the archived ones are not shown.
+    let before = w.get_with(at_time("2027-01-01T00:00:00Z")).await;
+    assert_eq!(names(&before), ["orders"]);
+    assert_eq!(before.stages.len(), 1);
+
+    let now = w.get().await;
+    assert_eq!(names(&now), ["orders"]);
+    assert_eq!(now.stages.len(), 1);
+    assert_eq!(now.released_version("orders", 0), Some("1.0.0"));
+}
+
+#[tokio::test]
+async fn as_of_pages_over_archived_services_too() {
+    let w = world().await;
+    for name in ["a", "b", "c"] {
+        let service = w.service(name).await;
+        let version = w.version(&service, "1.0.0").await;
+        w.released(&version, 0, "2027-01-02T10:00:00Z").await;
+        if name == "b" {
+            w.archive_service(&service).await;
+        }
+    }
+    let query = BoardQuery {
+        limit: 2,
+        ..at_time("2027-01-03T00:00:00Z")
+    };
+    let first = w.get_with(query.clone()).await;
+    assert_eq!(names(&first), ["a", "b"]);
+    let second = w
+        .get_with(BoardQuery {
+            after: first.next.clone(),
+            ..query
+        })
+        .await;
+    assert_eq!(names(&second), ["c"]);
+    assert_eq!(second.next, None);
+}
+
+#[tokio::test]
+async fn another_tenant_gets_not_found_for_the_past_too() {
+    let w = world().await;
+    let answer = w
+        .board
+        .get(
+            &context(OTHER, "globex"),
+            &w.project,
+            at_time("2027-01-03T00:00:00Z"),
+        )
+        .await;
+    assert_eq!(answer.err(), Some(BoardError::NotFound));
 }

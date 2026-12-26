@@ -112,6 +112,10 @@ pub(crate) struct StageStatusView {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     actual_at: Option<String>,
+    /// Set while a released version is rolled back from the stage. `state` stays `released`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false, schema_with = crate::services::a_string)]
+    rolled_back_at: Option<String>,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -150,6 +154,7 @@ pub(crate) fn stage_status_view(
         state: s.state.as_str().to_owned(),
         planned_date: s.planned_date.clone(),
         actual_at: s.actual_at.map(time),
+        rolled_back_at: s.rolled_back_at.map(time),
     }
 }
 

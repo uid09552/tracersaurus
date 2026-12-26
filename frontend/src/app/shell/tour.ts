@@ -190,7 +190,9 @@ export class Tour implements OnDestroy {
     trains: async (p) => (await this.trains.trains(p, { includeArchived: false })).items.length,
     versions: async (s) => (await this.versions.versions(s, { includeArchived: false })).items,
     released: async (p) =>
-      (await this.versions.board(p, false)).rows.some((r) => r.cells.some((c) => c.latestReleased)),
+      (await this.versions.board(p, { includeArchived: false })).rows.some((r) =>
+        r.cells.some((c) => c.latestReleased),
+      ),
   };
 
   constructor() {

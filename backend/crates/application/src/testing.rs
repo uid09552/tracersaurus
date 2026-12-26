@@ -3,7 +3,7 @@
 
 use std::{collections::HashMap, sync::Mutex, time::SystemTime};
 
-use tracersaurus_domain::TenantId;
+use tracersaurus_domain::{TenantId, published_at};
 
 use crate::api_keys::{
     ApiKeyError, ApiKeyItem, ApiKeyRepository, KeyGenerator, KeyOwner, KeyRecord,
@@ -41,6 +41,13 @@ use crate::versions::{
     VersionRepository, VersionSort, rule_problem,
 };
 
+use tracersaurus_domain::{DeliveryFailure, EventKind, WebhookEventType};
+
+use crate::webhooks::{
+    DeliveryItem, DeliveryState, WAITING_DELIVERIES_MAX, WEBHOOKS_PER_PROJECT_MAX, WebhookChange,
+    WebhookError, WebhookItem, WebhookRecord, WebhookRepository,
+};
+
 type Fut<'a, T> = std::pin::Pin<Box<dyn std::future::Future<Output = T> + Send + 'a>>;
 
 /// (tenant, version, key) to the request and the event ID.
@@ -66,6 +73,10 @@ pub struct InMemoryProjects {
     milestones: Mutex<Vec<(String, MilestoneItem)>>,
     api_keys: Mutex<Vec<StoredKey>>,
     key_owners: Mutex<Vec<KeyOwner>>,
+    /// Webhooks with their tenant and address.
+    webhooks: Mutex<Vec<(String, WebhookItem, String)>>,
+    /// Deliveries with their tenant and webhook.
+    deliveries: Mutex<Vec<(String, String, DeliveryItem)>>,
 }
 
 impl InMemoryProjects {
@@ -324,6 +335,13 @@ impl ProjectRepository for InMemoryProjects {
             lock(&self.members).retain(|(_, train, _, _)| !trains.contains(train));
             lock(&self.milestones).retain(|(_, m)| !trains.contains(&m.train_id));
             lock(&self.trains).retain(|(_, t)| !trains.contains(&t.id));
+            let webhooks: Vec<String> = lock(&self.webhooks)
+                .iter()
+                .filter(|(_, w, _)| w.project_id == id)
+                .map(|(_, w, _)| w.id.clone())
+                .collect();
+            lock(&self.webhooks).retain(|(_, w, _)| !webhooks.contains(&w.id));
+            lock(&self.deliveries).retain(|(_, w, _)| !webhooks.contains(w));
             Ok(())
         })
     }
@@ -916,6 +934,36 @@ impl InMemoryProjects {
             .map_or(Requirement::Optional, |r| r.requirement)
     }
 
+    /// Service and stage of every version of the project published at `time`.
+    fn published(&self, tenant: &str, project_id: &str, time: SystemTime) -> Vec<(String, String)> {
+        let versions: Vec<VersionItem> = lock(&self.versions)
+            .iter()
+            .filter(|(t, v)| t == tenant && v.project_id == project_id)
+            .map(|(_, v)| v.clone())
+            .collect();
+        let stages: Vec<String> = lock(&self.stages)
+            .get(project_id)
+            .into_iter()
+            .flatten()
+            .map(|s| s.id.clone())
+            .collect();
+        let mut found = Vec::new();
+        for version in versions {
+            let events = self.events_of(tenant, &version.id);
+            for stage in &stages {
+                let facts: Vec<_> = events
+                    .iter()
+                    .filter(|e| e.stage_id == *stage)
+                    .map(StageEventItem::facts)
+                    .collect();
+                if published_at(&facts, time).is_some() {
+                    found.push((version.service_id.clone(), stage.clone()));
+                }
+            }
+        }
+        found
+    }
+
     /// The events of a version, oldest first, with `superseded_by` filled in.
     fn events_of(&self, tenant: &str, version_id: &str) -> Vec<StageEventItem> {
         ordered(
@@ -1160,6 +1208,13 @@ impl StageEventRepository for InMemoryProjects {
                         recorded_by: row.recorded_by,
                     };
                     lock(&self.keys).insert(map_key, (row.request, event.id.clone()));
+                    let superseded = event.supersedes.as_ref().and_then(|old| {
+                        store
+                            .iter()
+                            .find(|(_, e)| &e.id == old)
+                            .map(|(_, e)| e.kind)
+                    });
+                    self.deliver(tenant.as_str(), &event, superseded);
                     store.push((tenant.to_string(), event.clone()));
                     Ok(Recorded {
                         event,
@@ -1960,9 +2015,14 @@ impl StagingBoardRepository for InMemoryProjects {
             }
             let mut services: Vec<ServiceItem> = lock(&self.services)
                 .iter()
-                .filter(|(t, s)| t == tenant.as_str() && s.project_id == project_id && !s.archived)
+                .filter(|(t, s)| t == tenant.as_str() && s.project_id == project_id)
                 .map(|(_, s)| s.clone())
                 .collect();
+            // With `as_of`, the service and stage of every publication then.
+            let published: Vec<(String, String)> = query.as_of.map_or_else(Vec::new, |time| {
+                self.published(tenant.as_str(), project_id, time)
+            });
+            services.retain(|s| !s.archived || published.iter().any(|(id, _)| *id == s.id));
             services.sort_by(|a, b| (&a.name, &a.id).cmp(&(&b.name, &b.id)));
             let services: Vec<BoardService> = services
                 .into_iter()
@@ -1992,7 +2052,7 @@ impl StagingBoardRepository for InMemoryProjects {
                 .filter(|(t, v)| {
                     t == tenant.as_str()
                         && page.contains(&v.service_id.as_str())
-                        && (query.include_archived || !v.archived)
+                        && (query.as_of.is_some() || query.include_archived || !v.archived)
                 })
                 .map(|(_, v)| v.clone())
                 .collect();
@@ -2012,7 +2072,240 @@ impl StagingBoardRepository for InMemoryProjects {
                     version: v.version,
                 })
                 .collect();
-            Ok(BoardData { services, versions })
+            let past_stages = lock(&self.stages)
+                .get(project_id)
+                .into_iter()
+                .flatten()
+                .filter(|s| s.archived && published.iter().any(|(_, id)| *id == s.id))
+                .map(|s| s.id.clone())
+                .collect();
+            Ok(BoardData {
+                services,
+                versions,
+                past_stages,
+            })
+        })
+    }
+}
+
+impl InMemoryProjects {
+    /// The deliveries of a new event, as the database stores them with it.
+    fn deliver(&self, tenant: &str, event: &StageEventItem, superseded: Option<EventKind>) {
+        let Some(event_type) = WebhookEventType::of(event.kind, superseded) else {
+            return;
+        };
+        let webhooks = lock(&self.webhooks);
+        let mut deliveries = lock(&self.deliveries);
+        for (_, webhook, _) in webhooks.iter().filter(|(t, w, _)| {
+            t == tenant
+                && w.project_id == event.project_id
+                && w.active
+                && w.events.contains(&event_type)
+        }) {
+            let waiting = deliveries
+                .iter()
+                .filter(|(_, w, d)| w == &webhook.id && d.state == DeliveryState::Waiting)
+                .count();
+            let full = waiting >= WAITING_DELIVERIES_MAX;
+            let delivery = DeliveryItem {
+                id: format!("60000000-0000-4000-8000-{:012x}", deliveries.len() + 1),
+                event_type,
+                stage_event_id: event.id.clone(),
+                state: if full {
+                    DeliveryState::Failed
+                } else {
+                    DeliveryState::Waiting
+                },
+                attempts: 0,
+                last_status_code: None,
+                last_error: full.then_some(DeliveryFailure::QueueFull),
+                created_at: event.recorded_at,
+                finished_at: full.then_some(event.recorded_at),
+            };
+            deliveries.push((tenant.to_owned(), webhook.id.clone(), delivery));
+        }
+    }
+
+    fn archived_flag(&self, tenant: &TenantId, project_id: &str) -> Option<bool> {
+        lock(&self.rows)
+            .iter()
+            .find(|(t, p)| t == tenant.as_str() && p.id == project_id)
+            .map(|(_, p)| p.archived)
+    }
+}
+
+impl WebhookRepository for InMemoryProjects {
+    fn project_archived<'a>(
+        &'a self,
+        tenant: &'a TenantId,
+        project_id: &'a str,
+    ) -> Fut<'a, Result<Option<bool>, WebhookError>> {
+        Box::pin(async move { Ok(self.archived_flag(tenant, project_id)) })
+    }
+
+    fn create<'a>(
+        &'a self,
+        tenant: &'a TenantId,
+        record: WebhookRecord,
+    ) -> Fut<'a, Result<WebhookItem, WebhookError>> {
+        Box::pin(async move {
+            let mut all = lock(&self.webhooks);
+            let of_project = || {
+                all.iter()
+                    .filter(|(t, w, _)| t == tenant.as_str() && w.project_id == record.project_id)
+            };
+            if of_project().count() >= WEBHOOKS_PER_PROJECT_MAX {
+                return Err(WebhookError::TooMany);
+            }
+            if of_project().any(|(_, w, _)| w.name == record.name) {
+                return Err(WebhookError::NameTaken);
+            }
+            let item = WebhookItem {
+                id: format!("50000000-0000-4000-8000-{:012x}", all.len() + 1),
+                project_id: record.project_id,
+                name: record.name,
+                host: record.address.host_and_port(),
+                events: record.events,
+                active: record.active,
+                paused_at: None,
+                created_at: record.at,
+                created_by: record.actor,
+                updated_at: None,
+            };
+            all.push((
+                tenant.to_string(),
+                item.clone(),
+                record.address.url().to_owned(),
+            ));
+            Ok(item)
+        })
+    }
+
+    fn get<'a>(
+        &'a self,
+        tenant: &'a TenantId,
+        id: &'a str,
+    ) -> Fut<'a, Result<Option<WebhookItem>, WebhookError>> {
+        Box::pin(async move {
+            Ok(lock(&self.webhooks)
+                .iter()
+                .find(|(t, w, _)| t == tenant.as_str() && w.id == id)
+                .map(|(_, w, _)| w.clone()))
+        })
+    }
+
+    fn list<'a>(
+        &'a self,
+        tenant: &'a TenantId,
+        project_id: &'a str,
+        after: Option<(String, String)>,
+        limit: u32,
+    ) -> Fut<'a, Result<Vec<WebhookItem>, WebhookError>> {
+        Box::pin(async move {
+            if !self.has_project(tenant, project_id) {
+                return Err(WebhookError::NotFound);
+            }
+            let mut found: Vec<WebhookItem> = lock(&self.webhooks)
+                .iter()
+                .filter(|(t, w, _)| t == tenant.as_str() && w.project_id == project_id)
+                .map(|(_, w, _)| w.clone())
+                .filter(|w| {
+                    after.as_ref().is_none_or(|(name, id)| {
+                        (w.name.as_str(), w.id.as_str()) > (name.as_str(), id.as_str())
+                    })
+                })
+                .collect();
+            found.sort_by(|a, b| (&a.name, &a.id).cmp(&(&b.name, &b.id)));
+            found.truncate(limit as usize + 1);
+            Ok(found)
+        })
+    }
+
+    fn update<'a>(
+        &'a self,
+        tenant: &'a TenantId,
+        id: &'a str,
+        expected_etag: &'a str,
+        change: WebhookChange,
+    ) -> Fut<'a, Result<WebhookItem, WebhookError>> {
+        Box::pin(async move {
+            let mut all = lock(&self.webhooks);
+            let position = all
+                .iter()
+                .position(|(t, w, _)| t == tenant.as_str() && w.id == id)
+                .ok_or(WebhookError::NotFound)?;
+            if all[position].1.etag() != expected_etag {
+                return Err(WebhookError::PreconditionFailed);
+            }
+            let project = all[position].1.project_id.clone();
+            if let Some(name) = &change.name
+                && all.iter().any(|(t, w, _)| {
+                    t == tenant.as_str() && w.project_id == project && w.id != id && &w.name == name
+                })
+            {
+                return Err(WebhookError::NameTaken);
+            }
+            let (_, webhook, url) = &mut all[position];
+            if let Some(name) = change.name {
+                webhook.name = name;
+            }
+            if let Some(address) = change.address {
+                webhook.host = address.host_and_port();
+                address.url().clone_into(url);
+            }
+            if let Some(events) = change.events {
+                webhook.events = events;
+            }
+            if let Some(active) = change.active {
+                webhook.active = active;
+                if active {
+                    webhook.paused_at = None;
+                }
+            }
+            webhook.updated_at = Some(change.at);
+            Ok(webhook.clone())
+        })
+    }
+
+    fn delete<'a>(
+        &'a self,
+        tenant: &'a TenantId,
+        id: &'a str,
+    ) -> Fut<'a, Result<(), WebhookError>> {
+        Box::pin(async move {
+            let mut all = lock(&self.webhooks);
+            let position = all
+                .iter()
+                .position(|(t, w, _)| t == tenant.as_str() && w.id == id)
+                .ok_or(WebhookError::NotFound)?;
+            all.remove(position);
+            lock(&self.deliveries).retain(|(_, w, _)| w != id);
+            Ok(())
+        })
+    }
+
+    fn deliveries<'a>(
+        &'a self,
+        tenant: &'a TenantId,
+        webhook_id: &'a str,
+        since: std::time::SystemTime,
+        after: Option<(u64, String)>,
+        limit: u32,
+    ) -> Fut<'a, Result<Vec<DeliveryItem>, WebhookError>> {
+        Box::pin(async move {
+            let key =
+                |d: &DeliveryItem| (tracersaurus_domain::unix_micros(d.created_at), d.id.clone());
+            let mut found: Vec<DeliveryItem> = lock(&self.deliveries)
+                .iter()
+                .filter(|(t, w, d)| {
+                    t == tenant.as_str() && w == webhook_id && d.created_at >= since
+                })
+                .map(|(_, _, d)| d.clone())
+                .filter(|d| after.as_ref().is_none_or(|a| key(d) < (a.0, a.1.clone())))
+                .collect();
+            found.sort_by_key(|d| std::cmp::Reverse(key(d)));
+            found.truncate(limit as usize + 1);
+            Ok(found)
         })
     }
 }

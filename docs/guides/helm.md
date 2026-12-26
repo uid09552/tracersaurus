@@ -15,7 +15,16 @@ Task T1.11 ([#27](https://github.com/uid09552/tracersaurus/issues/27)). Chart: `
 
 Every container runs as non-root with a read-only root file system, no capabilities, `RuntimeDefault` seccomp and resource limits; no pod mounts a service account token. The chart never passes `--dev-mode`.
 
-The worker Deployment (`worker.enabled`, default on) parses uploaded SBOMs; its database login role must be a member of `tracersaurus_worker`.
+The worker Deployment (`worker.enabled`, default on) parses uploaded SBOMs and sends webhooks; its database login role must be a member of `tracersaurus_worker`.
+
+**Webhooks** are off until `webhooks.allowedHosts` names hosts. Then `webhooks.signingKey.existingSecret` is required; the backend, the worker and the migration job get the settings ([operations.md](operations.md#webhooks), which also has the egress note):
+
+```sh
+kubectl create secret generic tracersaurus-webhooks --from-literal=WEBHOOK_SIGNING_KEY="$(openssl rand -base64 32)"
+helm upgrade tracersaurus deploy/helm/tracersaurus --reuse-values \
+  --set 'webhooks.allowedHosts={hooks.example.com}' \
+  --set webhooks.signingKey.existingSecret=tracersaurus-webhooks
+```
 
 **Not included:** a Postgres (the database is an external service) and an Ingress (expose the gateway service, type `LoadBalancer` or your ingress).
 
@@ -48,6 +57,8 @@ helm install tracersaurus deploy/helm/tracersaurus \
 Required values are checked when rendering; a missing one fails with its name. The gateway runs the browser login as a confidential client ([ADR 0020](../decisions/0020-gateway-oidc-login.md)): `oidc.clientId` defaults to `oidc.audience` (Keycloak); for Auth0 set the Regular Web Application's client id and `oidc.scope="openid profile offline_access"`. The redirect addresses are `<ui.origin>/auth/callback` and `<ui.origin>/signed-out`; register them at the identity provider.
 
 **Upgrading from a chart with `oidc.uiClientId`** (breaking): create the session Secret above and set `oidc.sessionSecret.existingSecret`; change the identity provider's client from a public single-page client to the confidential gateway client with the two redirect addresses ([Keycloak](oidc-keycloak.md), [Auth0](oidc-auth0.md)); remove `oidc.uiClientId`; then `helm upgrade`. Users sign in again once. The database must be reachable from the migration job and the backend; the identity provider from the backend and the gateway.
+
+**Upgrading to rollbacks** (migration `2027-01-06-000000_stage_rollback`): all backend and worker pods must run the new version before the first rollback is recorded, because older code reads a `rolledBack` event as a plan. The migration fills a new table from the existing stage events; on a very large database this takes about as long as the upgrade that added the staging board's derived table ([ADR 0024](../decisions/0024-current-stage-status.md)). Once a rollback is recorded, the migration cannot be undone (its down migration fails rather than delete history).
 
 ## The gateway files
 

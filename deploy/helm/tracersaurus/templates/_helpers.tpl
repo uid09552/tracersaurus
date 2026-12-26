@@ -51,3 +51,21 @@ imagePullSecrets:
 {{- toYaml . | nindent 2 }}
 {{- end }}
 {{- end -}}
+
+{{/* Webhooks (ADR 0028). Service, worker and migration validate the same configuration,
+     so each gets all of it; nothing while no host is allowed. */}}
+{{- define "tracersaurus.webhookEnv" -}}
+{{- if .Values.webhooks.allowedHosts }}
+- name: TRACERSAURUS_WEBHOOK_ALLOWED_HOSTS
+  value: {{ join "," .Values.webhooks.allowedHosts | quote }}
+{{- with .Values.webhooks.privateHosts }}
+- name: TRACERSAURUS_WEBHOOK_PRIVATE_HOSTS
+  value: {{ join "," . | quote }}
+{{- end }}
+- name: TRACERSAURUS_WEBHOOK_SIGNING_KEY
+  valueFrom:
+    secretKeyRef:
+      name: {{ required "webhooks.signingKey.existingSecret is required when webhooks.allowedHosts is set" .Values.webhooks.signingKey.existingSecret }}
+      key: {{ .Values.webhooks.signingKey.key }}
+{{- end }}
+{{- end -}}

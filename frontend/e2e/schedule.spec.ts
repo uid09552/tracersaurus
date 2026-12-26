@@ -137,3 +137,20 @@ test.describe('schedule table', () => {
     expect(await axe(page)).toEqual([]);
   });
 });
+
+test.describe('rolled back releases (REQ-SCH-015)', () => {
+  const WEAK = 'rgb(66, 70, 80)'; // the theme's weak text color
+  const back = [{ ...ENTRIES[0], rolledBackAt: '2027-01-06T11:00:00Z' }, ENTRIES[1]];
+
+  test('REQ-SCH-015: a rolled back release keeps its row, muted and named', async ({ page }) => {
+    await open(page, RANGE, back);
+    await expect(rows(page)).toHaveCount(2);
+    await expect(byId(page, 'row-date').first()).toContainText('04-01-2027');
+    const state = byId(page, 'row-state').first();
+    await expect(state).toHaveText('Rolled back');
+    await expect(state).toHaveAttribute('title', 'rolled back 06-01-2027');
+    await expect(state).toHaveCSS('color', WEAK);
+    await expect(byId(page, 'row-state').nth(1)).not.toHaveAttribute('title', /rolled back/);
+    expect(await axe(page)).toEqual([]);
+  });
+});

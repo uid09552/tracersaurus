@@ -10,7 +10,7 @@ Open the address your operator gave you and sign in with your organization's log
 
 * A **tenant** is your organization. You only ever see its data.
 * A **project** groups the **services** of one product. A **service version** (a "release" in the page names) is the unit that is released.
-* **Stages** (for example test, staging, production) are defined per project. A version reaches a stage through a **stage event** with a time. Its current stage is derived from these events.
+* **Stages** (for example test, staging, production) are defined per project. A version reaches a stage through a **stage event** with a time. Its current stage is derived from these events. A release can be taken back (**rolled back**, with a reason): the history keeps it, but the version no longer counts as published to that stage until it is released again.
 * A **release train** groups the versions that ship together; **milestones** mark dates on it.
 * An **SBOM** (CycloneDX or SPDX) attached to a version lists its packages. From it Tracersaurus knows which version carries which dependency and which versions depend on each other.
 
@@ -29,7 +29,7 @@ Open the address your operator gave you and sign in with your organization's log
 | Projects | Create projects and open their services, stages and settings. |
 | Services and versions (open a project first) | Create versions, write release notes and tags, record stage events, upload an SBOM, and see **Used by**: the versions that depend on this one. |
 | Release trains (per project) | Plan trains, add versions, set milestones. |
-| Staging board (per project) | See which version is in which stage right now. |
+| Staging board (per project) | See which version is in which stage right now. Pick a past date to see what was published at the end of that day (UTC), by the events as corrected today. |
 | Search | Find a package by name or package URL and see every service version that carries it, directly or through other packages. Use it when a vulnerability is announced elsewhere to see which versions carry the package. Tracersaurus does not match vulnerabilities itself, and the result is only as complete as the SBOMs uploaded: versions without an SBOM do not appear, and archived versions are hidden unless you ask for them. |
 | Releases | List what shipped and when, as a sortable table. |
 | Calendar | See planned and released stage dates in a month or week grid. Released entries have a solid edge, planned ones a dashed edge, late ones are marked *Late*. Milestones of release trains appear as ◆ on their planned day, with the train and whether they are reached or open; a stage state filter hides them. Filters, the view and the day are in the address, so you can share it. *Show as table* opens the same range in Releases. |
@@ -45,6 +45,7 @@ A package in an SBOM whose purl is a registered service and whose version is one
 * **Attach an SBOM:** open the version, *SBOM*, choose a CycloneDX or SPDX JSON file. Progress is shown while uploading. Parsing runs in the background; the panel shows the state and any error.
 * **Find what is affected by a package:** *Search*, enter the name, open the package, read the list *Service versions that contain it*; turn on *Include indirect dependents* to include versions that get it through other packages. On a version page the panel *Used by* shows who depends on it.
 * **Create an API key for a pipeline:** *Settings*, *Create key*. The secret is shown once; copy it into your CI's secret store.
+* **Tell another system about releases:** in the project settings, *Webhooks*, add an HTTPS address and choose the events; Tracersaurus then posts each release, rollback or correction to it, signed with a secret that is shown once (your operator has to allow the host first).
 
 ## When something is refused
 

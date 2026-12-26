@@ -65,6 +65,7 @@ export interface CsvEntry {
   state: string;
   plannedDate?: string;
   actualAt?: string;
+  rolledBackAt?: string;
   late: boolean;
 }
 
@@ -80,7 +81,7 @@ export function csvOf(entries: CsvEntry[], trains: Map<string, { name: string }[
     e.serviceName,
     e.version,
     e.stageName,
-    e.state,
+    e.rolledBackAt ? 'rolled back' : e.state,
     e.plannedDate ?? '',
     e.actualAt ?? '',
     e.late ? 'yes' : 'no',

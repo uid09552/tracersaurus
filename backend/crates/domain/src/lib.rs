@@ -24,6 +24,9 @@ mod version_order;
 mod version_rule;
 #[cfg(test)]
 mod version_rule_tests;
+mod webhook;
+#[cfg(test)]
+mod webhook_tests;
 
 pub use api_key::{
     ID_LEN, KEY_PREFIX, SECRET_LEN, base32, format_api_key, key_prefix, parse_api_key,
@@ -34,7 +37,10 @@ pub use role::Role;
 pub use schedule::{is_late, planned_date, utc_date};
 pub use service::{check_purl, check_tags};
 pub use sprints::{SprintError, SprintSchedule, SprintSegment};
-pub use stage_state::{EventFacts, EventKind, StageState, StageStatus, derive_status, is_date};
+pub use stage_state::{
+    EventFacts, EventKind, Publication, StageState, StageStatus, alternates, derive_status,
+    is_date, publications, published_at,
+};
 pub use tenant::{
     DEV_TENANT_NAME, TenantDisplayName, TenantDisplayNameError, TenantId, TenantIdError,
     TenantName, TenantNameError,
@@ -45,3 +51,6 @@ pub use version_order::{
     SortKey, compare_order, compare_total, latest_version, sort_key, sort_versions,
 };
 pub use version_rule::{VersionRule, VersionRuleError};
+pub use webhook::{
+    AddressClass, DeliveryFailure, WebhookAddress, WebhookEventType, WebhookPolicy, address_class,
+};

@@ -27,6 +27,6 @@ describe('change history text (REQ-AUD-002)', () => {
   });
 
   it('names every kind of record', () => {
-    expect(Object.keys(KINDS)).toHaveLength(12);
+    expect(Object.keys(KINDS)).toHaveLength(13);
   });
 });

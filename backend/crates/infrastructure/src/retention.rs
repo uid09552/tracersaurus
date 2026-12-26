@@ -1,6 +1,7 @@
-//! Removes change history older than the retention period (ADR 0027,
-//! REQ-AUD-008). The worker runs this. The period is in the database, written by
-//! the owner, so nothing here can shorten it; without one nothing is removed.
+//! Removes what is past its retention period: change history (ADR 0027,
+//! REQ-AUD-008) and webhook deliveries with their jobs (REQ-WHK-008). The worker
+//! runs this. The periods are in the database, so nothing here can shorten them;
+//! the change history has one only when the owner wrote it.
 
 use std::{
     sync::{
@@ -68,16 +69,30 @@ struct Removed {
 }
 
 #[derive(Clone)]
-pub struct ChangeLogRetention {
+pub struct Retention {
     pool: Pool,
     stats: Arc<RetentionStats>,
+    /// Calls the database function that removes one batch.
+    statement: &'static str,
+    what: &'static str,
 }
 
-impl ChangeLogRetention {
-    pub fn new(pool: Pool) -> Self {
+impl Retention {
+    pub fn change_log(pool: Pool) -> Self {
         Self {
             pool,
             stats: Arc::default(),
+            statement: "SELECT purge_change_log($1) AS removed",
+            what: "change history",
+        }
+    }
+
+    pub fn webhook_deliveries(pool: Pool) -> Self {
+        Self {
+            pool,
+            stats: Arc::default(),
+            statement: "SELECT purge_webhook_deliveries($1) AS removed",
+            what: "webhook deliveries",
         }
     }
 
@@ -89,12 +104,12 @@ impl ChangeLogRetention {
     /// tenants, so it does not go through the tenant wrapper.
     pub async fn remove_batch(&self, max: i32) -> Result<u64, DbError> {
         let mut conn = self.pool.get().await.map_err(|_| DbError::Unavailable)?;
-        let done: Removed = sql_query("SELECT purge_change_log($1) AS removed")
+        let done: Removed = sql_query(self.statement)
             .bind::<Integer, _>(max)
             .get_result(&mut conn)
             .await
             .map_err(|error| {
-                tracing::warn!(%error, "removing old change history failed");
+                tracing::warn!(%error, what = self.what, "removing old rows failed");
                 DbError::Query
             })?;
         Ok(u64::try_from(done.removed).unwrap_or(0))
@@ -119,7 +134,11 @@ impl ChangeLogRetention {
                 }
             };
             if removed > 0 {
-                tracing::info!(removed, "removed change history past its retention period");
+                tracing::info!(
+                    removed,
+                    what = self.what,
+                    "removed rows past their retention period"
+                );
             }
             tokio::time::sleep(wait).await;
         }

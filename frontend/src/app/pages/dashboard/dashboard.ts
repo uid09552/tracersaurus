@@ -43,6 +43,7 @@ import type { GridRow } from './release-grid.logic';
 import { DependencyGraph } from './dependency-graph';
 import { DependencyTree } from './dependency-tree';
 import { progressOf, relatedTrains, trainStatus } from './overview.logic';
+import { rolledBackNote } from '../versions/versions.logic';
 import { ReleaseGrid } from './release-grid';
 import { windowOf } from './timeline.logic';
 import type { DateRange, StageWindowLike } from './train-timeline.logic';
@@ -308,9 +309,15 @@ type Failure = { title: string; traceId?: string };
                     <dt>Stages</dt>
                     <dd>
                       @for (s of d.stages; track s.stageId) {
-                        <span class="stage"
+                        <span
+                          class="stage"
+                          data-testid="details-stage"
+                          [class.soft]="s.rolledBackAt"
+                          [attr.title]="note(s) ?? null"
                           >{{ s.stageName }}
-                          @if (s.actualAt) {
+                          @if (s.rolledBackAt) {
+                            rolled back
+                          } @else if (s.actualAt) {
                             <app-icon name="check" [size]="14" class="done" />
                           }
                         </span>
@@ -681,6 +688,7 @@ type Failure = { title: string; traceId?: string };
   `,
 })
 export class Dashboard implements OnInit, OnDestroy {
+  protected readonly note = rolledBackNote;
   protected readonly sprints = new SprintSchedules(inject(SPRINT_API));
   private readonly refreshSprints = () => this.sprints.refresh();
   protected readonly sprintSchedule = computed(() => {

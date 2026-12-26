@@ -32,7 +32,7 @@ const dependency = (target: object, n: number) => ({
 async function open(
   page: Page,
   path: string,
-  options: { empty?: boolean; fail?: boolean; two?: boolean } = {},
+  options: { empty?: boolean; fail?: boolean; two?: boolean; rolledBack?: boolean } = {},
 ): Promise<{ ranges: string[] }> {
   const seen = { ranges: [] as string[] };
   await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -113,7 +113,11 @@ async function open(
                 archived: false,
                 audit: {},
                 stages: [
-                  { ...stage('dev', 'released'), actualAt: '2026-12-05T10:00:00Z' },
+                  {
+                    ...stage('dev', 'released'),
+                    actualAt: '2026-12-05T10:00:00Z',
+                    ...(options.rolledBack ? { rolledBackAt: '2026-12-06T10:00:00Z' } : {}),
+                  },
                   { ...stage('qa', 'planned'), plannedDate: '2026-12-12' },
                   stage('prod', 'notPlanned'),
                 ],
@@ -197,6 +201,20 @@ test.describe('search tabs and explore graph (REQ-PKG-006, REQ-PKG-007)', () => 
     await expect(nodes(page, 'stage')).toContainText(['dev', 'qa']);
     await expect(nodes(page, 'component')).toHaveCount(0);
     await expect(byId(page, 'explore-link')).toHaveCount(4);
+  });
+
+  test('REQ-SCH-015: the link of a rolled back version to its stage is dashed', async ({
+    page,
+  }) => {
+    await open(page, '/search?tab=explore', { rolledBack: true });
+    const link = page.locator('[data-testid="explore-link"].rolled-back');
+    await expect(link).toHaveCount(1);
+    await expect(link).not.toHaveCSS('stroke-dasharray', 'none');
+    await expect(link.locator('title')).toHaveText('rolled back');
+    await expect(page.locator('[data-testid="explore-link"]:not(.rolled-back)').first()).toHaveCSS(
+      'stroke-dasharray',
+      'none',
+    );
   });
 
   test('the time range is 3 months by default and can be 6 or 12, kept in the URL', async ({

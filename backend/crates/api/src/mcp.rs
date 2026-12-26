@@ -162,6 +162,19 @@ fn tools() -> Vec<Tool> {
             Required,
         ),
         read(
+            "list_webhooks",
+            "Webhooks of a project: name, receiving host, event types and whether they are on. \
+             Creating and changing them needs a logged-in session and has no tool.",
+            "/projects/{projectId}/webhooks",
+            PAGE,
+        ),
+        read(
+            "list_webhook_deliveries",
+            "What a webhook sent, newest first, with the outcome of each delivery.",
+            "/webhooks/{webhookId}/deliveries",
+            PAGE,
+        ),
+        read(
             "list_stages",
             "Stages of a project in order.",
             "/projects/{projectId}/stages",
@@ -192,7 +205,7 @@ fn tools() -> Vec<Tool> {
             "get_staging_board",
             "The latest version per stage for each service of a project.",
             "/projects/{projectId}/staging",
-            &["includeArchived", "limit", "cursor"],
+            &["includeArchived", "asOf", "limit", "cursor"],
         ),
         read(
             "list_services",
@@ -277,7 +290,7 @@ fn tools() -> Vec<Tool> {
             idempotency: true,
             ..write(
                 "record_stage_event",
-                "Plan, release, skip or correct a stage of a service version.",
+                "Plan, release, skip, roll back or correct a stage of a service version.",
                 Method::POST,
                 "/service-versions/{serviceVersionId}/stage-events",
                 No,

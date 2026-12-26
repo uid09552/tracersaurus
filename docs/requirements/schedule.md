@@ -3,7 +3,7 @@
 * Status: Proposed
 * Approver: — (record name and date here on approval)
 * Task: T0.4 ([#7](https://github.com/uid09552/tracersaurus/issues/7))
-* Scenarios: [features/schedule.feature](features/schedule.feature)
+* Scenarios: [features/schedule.feature](features/schedule.feature), [features/rollback.feature](features/rollback.feature)
 * Sources: README "Calendar and tables", [glossary](00-glossary.md) (Schedule, Late), operation `getSchedule`
 
 | ID | Requirement |
@@ -22,3 +22,4 @@
 | REQ-SCH-012 | A calendar day with entries or milestones is marked and opens a dialog. It shows the day's sprints and milestones, and its entries as a tree of project, service and version with stage, state and release train. A version leads to its service version page. |
 | REQ-SCH-014 | The release trains and milestones of an archived project are not part of `getTimeline`, so no calendar, dashboard or search shows them. |
 | REQ-SCH-013 | Days, release trains, releases and milestones of the calendar can be selected by pointer and keyboard; the selected one is outlined. A context menu opens on them by right click, the context-menu key or Shift+F10, and by a click on an empty day. A `user` adds a release, a release train or a milestone; edits a release train or milestone; changes a release's date or state or marks it as released; adds a release to a release train or takes it out; and removes a release (its version is withdrawn), a release train (archived) or a milestone (deleted). Removing asks first. The checks, roles and reasons are those of the pages of these things. A `viewer` gets only the items that open something. |
+| REQ-SCH-015 | A schedule entry of a rolled back version has `rolledBackAt` and keeps its date. Approved by the user, 2026-12-26. |

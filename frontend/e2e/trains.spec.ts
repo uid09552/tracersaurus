@@ -2,7 +2,16 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import { choose } from './select';
 import { mockBackend, type Scenario } from './mock-backend';
-import { ORDERS, P240, PAYMENTS, PROJECT, SPRING, mockTrains, type Trains } from './mock-trains';
+import {
+  P230,
+  ORDERS,
+  P240,
+  PAYMENTS,
+  PROJECT,
+  SPRING,
+  mockTrains,
+  type Trains,
+} from './mock-trains';
 
 const byId = (page: Page, id: string) => page.locator(`[data-testid="${id}"]`);
 const input = (page: Page, id: string) => page.locator(`[data-testid="${id}"] input`);
@@ -103,6 +112,39 @@ test.describe('train page', () => {
     await expect(byId(page, 'member-stages')).toContainText('prod: Planned');
     await expect(byId(page, 'milestone-name')).toHaveText('Code freeze');
     await expect(byId(page, 'milestone-state')).toHaveText('Open');
+  });
+
+  test('REQ-TRN-017: a rolled back member says so', async ({ page }) => {
+    await mockBackend(page, user);
+    await mockTrains(page);
+    await page.route(/\/trains\/[^/]+\/members/, (route) =>
+      route.fulfill({
+        json: {
+          items: [
+            {
+              id: P230,
+              serviceName: 'payments',
+              projectId: PROJECT,
+              version: '2.3.0',
+              tags: {},
+              stages: [
+                {
+                  stageId: 's1',
+                  stageName: 'dev',
+                  state: 'released',
+                  actualAt: '2027-01-04T09:00:00Z',
+                  rolledBackAt: '2027-01-05T09:00:00Z',
+                },
+              ],
+              archived: false,
+            },
+          ],
+        },
+      }),
+    );
+    await page.goto(trainPath);
+    const badge = byId(page, 'member-stages').getByText('dev: Rolled back');
+    await expect(badge).toHaveAttribute('title', 'rolled back 05-01-2027');
   });
 
   test('add a member and remove it again', async ({ page }) => {

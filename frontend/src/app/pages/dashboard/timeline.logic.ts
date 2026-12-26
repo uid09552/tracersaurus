@@ -14,6 +14,8 @@ export interface StageLike {
   stageName: string;
   plannedDate?: string;
   actualAt?: string;
+  /** Set while the released version is rolled back from the stage. */
+  rolledBackAt?: string;
 }
 
 /** One column of the timeline: an ISO week, starting on Monday. */
@@ -63,6 +65,7 @@ export interface Bar {
   week: number;
   /** The date the bar stands for: the actual one, else the planned one. */
   date: string;
+  rolledBack: boolean;
   /** The text alternative, with the stage named: `qa: planned 2026-12-20, actual 2026-12-22`. */
   text: string;
 }
@@ -86,6 +89,7 @@ export function barsOf(stages: StageLike[], selected: string[], weeks: Week[]): 
       kind: status.actualAt ? 'actual' : 'planned',
       week,
       date,
+      rolledBack: !!status.rolledBackAt,
       text: `${name}: ${stageCell(status).lines.join(', ')}`,
     });
   }

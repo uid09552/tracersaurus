@@ -15,8 +15,8 @@ use std::{
 };
 
 use tracersaurus_domain::{
-    EventFacts, EventKind, FieldProblem, StageState, TenantId, derive_status, is_date,
-    parse_rfc3339, truncate_to_micros, unix_micros,
+    EventFacts, EventKind, FieldProblem, StageState, TenantId, alternates, derive_status, is_date,
+    parse_rfc3339, publications, truncate_to_micros, unix_micros,
 };
 
 use crate::{
@@ -227,10 +227,12 @@ pub struct StageStatusItem {
     pub state: StageState,
     pub planned_date: Option<String>,
     pub actual_at: Option<SystemTime>,
+    /// Set while the released version is rolled back from the stage.
+    pub rolled_back_at: Option<SystemTime>,
 }
 
 /// The status per stage in the order of `overview.stages`, and the release time:
-/// the actual time of the live `released` event at the release-of-record stage.
+/// the actual time of the newest live `released` event at the release-of-record stage.
 pub fn statuses(overview: &Overview) -> (Vec<StageStatusItem>, Option<SystemTime>) {
     let mut released_at = None;
     let items = overview
@@ -254,6 +256,7 @@ pub fn statuses(overview: &Overview) -> (Vec<StageStatusItem>, Option<SystemTime
                 state: status.state,
                 planned_date: status.planned_date,
                 actual_at: status.actual_at,
+                rolled_back_at: status.rolled_back_at,
             }
         })
         .collect();
@@ -304,7 +307,7 @@ fn check_shape(input: &NewStageEvent) -> Vec<FieldProblem> {
             if input.actual_at.is_some() {
                 problems.push(problem(
                     "/actualAt",
-                    "only a released event has an actual time",
+                    "only released and rolledBack events have an actual time",
                 ));
             }
         }
@@ -323,8 +326,16 @@ fn check_shape(input: &NewStageEvent) -> Vec<FieldProblem> {
             if input.actual_at.is_some() {
                 problems.push(problem(
                     "/actualAt",
-                    "only a released event has an actual time",
+                    "only released and rolledBack events have an actual time",
                 ));
+            }
+        }
+        EventKind::RolledBack => {
+            if input.reason.is_none() {
+                problems.push(problem("/reason", "a rolledBack event needs a reason"));
+            }
+            if input.planned_date.is_some() {
+                problems.push(problem("/plannedDate", "only a planned event has a date"));
             }
         }
     }
@@ -346,7 +357,55 @@ fn normalized(input: &NewStageEvent) -> String {
     )
 }
 
-/// The rules of the history (REQ-EVT-003, 005, 006, 007), against what is stored now.
+/// REQ-EVT-006 and 012: with the new event, releases and rollbacks still
+/// alternate. `target` is the event it supersedes.
+fn check_order(
+    events: &[StageEventItem],
+    target: Option<&StageEventItem>,
+    new: EventFacts,
+) -> Result<(), StageEventError> {
+    let superseded = |e: &StageEventItem| target.is_some_and(|t| t.id == e.id);
+    // Two releases with the same time count as one. Such a pair is only made by
+    // the release that takes a rollback back, or that replaces one of the two.
+    let doubles = new.kind == EventKind::Released
+        && events.iter().any(|e| {
+            e.kind == EventKind::Released
+                && e.superseded_by.is_none()
+                && e.actual_at == new.actual_at
+                && !superseded(e)
+        });
+    let allowed = || {
+        target.is_some_and(|t| match t.kind {
+            EventKind::Released => t.actual_at == new.actual_at,
+            EventKind::RolledBack => {
+                let before: Vec<_> = events.iter().map(StageEventItem::facts).collect();
+                publications(&before).iter().any(|p| {
+                    Some(p.released_at) == new.actual_at && p.rolled_back_at == t.actual_at
+                })
+            }
+            EventKind::Planned | EventKind::Skipped => false,
+        })
+    };
+    let mut after: Vec<_> = events
+        .iter()
+        .map(|e| {
+            let mut facts = e.facts();
+            facts.superseded |= superseded(e);
+            facts
+        })
+        .collect();
+    after.push(new.clone());
+    if (doubles && !allowed()) || !alternates(&after) {
+        return Err(StageEventError::Conflict(
+            "releases and rollbacks of a version at a stage alternate by actual time: roll it \
+             back before releasing it again, or supersede the event to change"
+                .to_owned(),
+        ));
+    }
+    Ok(())
+}
+
+/// The rules of the history (REQ-EVT-003, 005, 006, 007, 011, 012), against what is stored now.
 fn decide(
     snapshot: &Snapshot,
     input: &NewStageEvent,
@@ -406,12 +465,12 @@ fn decide(
             &format!("a mandatory stage cannot be skipped; stages that can be skipped: {listed}"),
         )]));
     }
-    if input.kind != EventKind::Planned
-        && let Some(live) = snapshot
-            .events
-            .iter()
-            .find(|e| e.kind == EventKind::Released && e.superseded_by.is_none())
-        && target.is_none_or(|t| t.id != live.id)
+    if input.kind == EventKind::Skipped
+        && snapshot.events.iter().any(|e| {
+            e.kind == EventKind::Released
+                && e.superseded_by.is_none()
+                && target.is_none_or(|t| t.id != e.id)
+        })
     {
         return Err(StageEventError::Conflict(
             "a live released event exists; supersede it to change it".to_owned(),
@@ -422,14 +481,34 @@ fn decide(
         .last_recorded_at
         .map_or(now, |l| now.max(l + Duration::from_micros(1)));
     let actual_at = match input.kind {
-        EventKind::Released => Some(match &input.actual_at {
+        EventKind::Released | EventKind::RolledBack => Some(match &input.actual_at {
             Some(text) => parse_rfc3339(text).ok_or_else(|| {
                 StageEventError::Invalid(vec![problem("/actualAt", "must be an RFC 3339 time")])
             })?,
             None => recorded_at,
         }),
-        _ => None,
+        EventKind::Planned | EventKind::Skipped => None,
     };
+    if input.kind == EventKind::RolledBack
+        && input.actual_at.is_some()
+        && actual_at.is_some_and(|at| at > now)
+    {
+        return Err(StageEventError::Invalid(vec![problem(
+            "/actualAt",
+            "must not be later than the server time",
+        )]));
+    }
+    check_order(
+        &snapshot.events,
+        target,
+        EventFacts {
+            kind: input.kind,
+            planned_date: input.planned_date.clone(),
+            actual_at,
+            recorded_at,
+            superseded: false,
+        },
+    )?;
     Ok(Decision::Insert(Box::new(NewRow {
         project_id: snapshot.project_id.clone(),
         kind: input.kind,

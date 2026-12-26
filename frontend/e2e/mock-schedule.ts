@@ -14,6 +14,7 @@ export interface MockEntry {
   state: 'planned' | 'released' | 'skipped' | 'notPlanned';
   plannedDate?: string;
   actualAt?: string;
+  rolledBackAt?: string;
   late: boolean;
 }
 

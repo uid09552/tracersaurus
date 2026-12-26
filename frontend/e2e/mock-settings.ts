@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test';
+import { mockWebhooks } from './mock-webhooks';
 
 /** The stage, service and rule endpoints behind the project settings (T3.4), in memory. */
 
@@ -46,6 +47,7 @@ const id = (prefix: string, n: number) =>
 export async function mockSettings(page: Page): Promise<Settings> {
   const state: Settings = { stages: new Map(), services: [], rules: new Map(), writes: [] };
   let counter = 100;
+  await mockWebhooks(page);
 
   const stagesOf = (project: string): MockStage[] => {
     if (!state.stages.has(project)) {

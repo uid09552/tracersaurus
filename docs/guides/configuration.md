@@ -37,6 +37,9 @@ Keys are flat. The environment variable for a key is `TRACERSAURUS_` plus the ke
 | `quota_sboms` | 100000 | 0 or more | SBOM revisions one tenant may have (429). |
 | `quota_sbom_bytes` | 10737418240 | 0 or more | Bytes of SBOM files one tenant may store. An upload beyond it is a 413 problem. |
 | `change_log_retention_days` | none (keep everything) | 30 to 36500 | Days the change history is kept. `tracersaurus migrate` stores it in the database and the worker removes older entries, so set it where `migrate` runs; without it, `migrate` keeps everything again. See [operations](operations.md#change-history-retention). |
+| `webhook_allowed_hosts` | empty (webhooks off) | hosts, separated by commas in the environment, a list in the file | Hosts [webhooks](operations.md#webhooks) may go to: `hooks.example.com`, `*.example.org` (one or more labels in front) or `relay.internal:8443`. Without a port it is 443. The same value for `serve` and `worker`. |
+| `webhook_private_hosts` | empty | exact host names, as above, without port | Allowed hosts that may resolve to private addresses (`10/8`, `172.16/12`, `192.168/16`, `100.64/10`, `fc00::/7`). Loopback, link-local and metadata addresses stay refused. |
+| `webhook_signing_key` | none | at least 32 random bytes in base64 (`openssl rand -base64 32`). **Secret**; no flag | Signing secrets of webhooks are derived from it. Required with `webhook_allowed_hosts`: without it, or with a shorter one, no command starts. Changing it changes every webhook's secret. |
 
 The OIDC keys, claim names and token lifetime are used since T1.5. The database keys are used since T1.3, the limits since T1.6.
 

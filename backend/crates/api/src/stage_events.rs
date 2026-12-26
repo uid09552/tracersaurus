@@ -203,7 +203,7 @@ async fn record_event(
     let kind = EventKind::parse(&input.kind).ok_or_else(|| {
         ApiError::unprocessable(vec![FieldError::new(
             "/kind",
-            "must be planned, released or skipped",
+            "must be planned, released, skipped or rolledBack",
         )])
     })?;
     let recorded = events

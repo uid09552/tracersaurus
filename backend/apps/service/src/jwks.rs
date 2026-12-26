@@ -24,6 +24,8 @@ use tokio_rustls::TlsConnector;
 
 use tracersaurus_infrastructure::jwt::{JwkSet, KeyFetchError, KeySource};
 
+use crate::tls::{client_config, native_roots};
+
 /// The largest answer accepted.
 const MAX_BODY: usize = 1024 * 1024;
 
@@ -99,37 +101,6 @@ fn parse(url: &str) -> Result<Target, KeySourceError> {
     })
 }
 
-/// The platform's trusted certificate authorities.
-fn native_roots() -> RootCertStore {
-    let mut store = RootCertStore::empty();
-    let found = rustls_native_certs::load_native_certs();
-    store.add_parsable_certificates(found.certs);
-    store
-}
-
-fn tls_config(roots: RootCertStore) -> Result<Arc<ClientConfig>, KeySourceError> {
-    if roots.is_empty() {
-        return Err(KeySourceError::NoTrustedRoots);
-    }
-    let config = ClientConfig::builder_with_provider(ring_provider())
-        .with_safe_default_protocol_versions()
-        .map_err(|_| KeySourceError::NoTrustedRoots)?
-        .with_root_certificates(roots)
-        .with_no_client_auth();
-    Ok(Arc::new(config))
-}
-
-/// The `ring` crypto provider (ADR 0017, option A).
-///
-/// rustls 0.23.48 deprecated every way to get it ("no support for
-/// post-quantum algorithms"). This is the single, approved suppression of the
-/// `deprecated` lint in the repository; it goes away with a move to a
-/// provider with post-quantum key exchange.
-#[allow(deprecated)]
-fn ring_provider() -> Arc<rustls::crypto::CryptoProvider> {
-    Arc::new(rustls::crypto::ring::default_provider())
-}
-
 enum Mode {
     Direct(Target),
     /// The issuer's OIDC discovery document names the key set.
@@ -203,7 +174,7 @@ impl HttpKeySource {
         };
         // Without any https address no roots are needed (loopback http only).
         let tls = if needs_tls {
-            Some(tls_config(roots)?)
+            Some(client_config(roots).ok_or(KeySourceError::NoTrustedRoots)?)
         } else {
             None
         };
@@ -298,17 +269,12 @@ impl KeySource for HttpKeySource {
 mod tests {
     use std::net::SocketAddr;
 
-    use std::sync::Arc;
-
     use axum::{Router, routing::get};
-    use rustls::{
-        RootCertStore, ServerConfig,
-        pki_types::{CertificateDer, PrivateKeyDer, pem::PemObject},
-    };
+    use rustls::RootCertStore;
     use tokio::net::TcpListener;
-    use tokio_rustls::TlsAcceptor;
 
     use super::*;
+    use crate::tls_testing::{CA, OTHER_CA, roots, serve_tls, serve_tls_with};
 
     type TestResult = Result<(), Box<dyn std::error::Error>>;
 
@@ -318,72 +284,6 @@ mod tests {
     async fn serve(app: Router) -> Result<SocketAddr, Box<dyn std::error::Error>> {
         let listener = TcpListener::bind("127.0.0.1:0").await?;
         let address = listener.local_addr()?;
-        tokio::spawn(async move {
-            let _ = axum::serve(listener, app).await;
-        });
-        Ok(address)
-    }
-
-    const CA: &str = include_str!("../tests/fixtures/ca.pem");
-    const OTHER_CA: &str = include_str!("../tests/fixtures/other-ca.pem");
-    const SERVER_CERT: &str = include_str!("../tests/fixtures/server.pem");
-    const SERVER_KEY: &str = include_str!("../tests/fixtures/server.key");
-
-    fn roots(pem: &str) -> Result<RootCertStore, Box<dyn std::error::Error>> {
-        let mut store = RootCertStore::empty();
-        for cert in CertificateDer::pem_slice_iter(pem.as_bytes()) {
-            store.add(cert?)?;
-        }
-        Ok(store)
-    }
-
-    /// Accepts TLS connections for `axum::serve`; failed handshakes are skipped.
-    struct TlsListener {
-        tcp: TcpListener,
-        acceptor: TlsAcceptor,
-    }
-
-    impl axum::serve::Listener for TlsListener {
-        type Io = tokio_rustls::server::TlsStream<tokio::net::TcpStream>;
-        type Addr = SocketAddr;
-
-        async fn accept(&mut self) -> (Self::Io, Self::Addr) {
-            loop {
-                if let Ok((stream, addr)) = self.tcp.accept().await
-                    && let Ok(tls) = self.acceptor.accept(stream).await
-                {
-                    return (tls, addr);
-                }
-            }
-        }
-
-        fn local_addr(&self) -> std::io::Result<Self::Addr> {
-            self.tcp.local_addr()
-        }
-    }
-
-    async fn serve_tls(app: Router) -> Result<SocketAddr, Box<dyn std::error::Error>> {
-        serve_tls_with(|_| app).await
-    }
-
-    /// Like `serve_tls`, for an app that needs to know its own port.
-    async fn serve_tls_with(
-        app: impl FnOnce(u16) -> Router,
-    ) -> Result<SocketAddr, Box<dyn std::error::Error>> {
-        let certs = CertificateDer::pem_slice_iter(SERVER_CERT.as_bytes())
-            .collect::<Result<Vec<_>, _>>()?;
-        let key = PrivateKeyDer::from_pem_slice(SERVER_KEY.as_bytes())?;
-        let config = ServerConfig::builder_with_provider(ring_provider())
-            .with_safe_default_protocol_versions()?
-            .with_no_client_auth()
-            .with_single_cert(certs, key)?;
-        let tcp = TcpListener::bind("127.0.0.1:0").await?;
-        let address = tcp.local_addr()?;
-        let app = app(address.port());
-        let listener = TlsListener {
-            tcp,
-            acceptor: TlsAcceptor::from(Arc::new(config)),
-        };
         tokio::spawn(async move {
             let _ = axum::serve(listener, app).await;
         });

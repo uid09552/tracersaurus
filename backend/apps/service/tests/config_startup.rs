@@ -186,3 +186,29 @@ fn a_valid_configuration_starts_the_server() -> io::Result<()> {
     );
     Ok(())
 }
+
+/// REQ-WHK-003: allowed hosts without a usable signing key stop the start, and
+/// the key is not repeated.
+#[test]
+fn webhook_hosts_without_a_signing_key_stop_the_start() -> io::Result<()> {
+    for command in ["serve", "worker"] {
+        for key in ["", "dG9vIHNob3J0"] {
+            let result = run(
+                &[command],
+                &[
+                    ("TRACERSAURUS_WEBHOOK_ALLOWED_HOSTS", "hooks.example.com"),
+                    ("TRACERSAURUS_WEBHOOK_SIGNING_KEY", key),
+                ],
+            )?;
+            assert!(result.exited, "the binary kept running: {}", result.stderr);
+            assert_eq!(result.code, Some(1), "{command}");
+            assert!(
+                result.stderr.contains("webhook_signing_key"),
+                "{}",
+                result.stderr
+            );
+            assert!(!result.stderr.contains("dG9v"), "{}", result.stderr);
+        }
+    }
+    Ok(())
+}

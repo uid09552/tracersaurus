@@ -12,6 +12,7 @@ import {
   V_ORDERS,
   V_PAYMENTS,
   MEMBERS,
+  TRAINS,
   mockDashboard,
   packageDep,
   resolvedPackageDep,
@@ -893,6 +894,8 @@ test.describe('context menus (REQ-DSH-029 to 031)', () => {
     await expect(page).toHaveURL(new RegExp(`/projects/${PROJECT_ID}/services/svc-orders$`));
 
     await page.goBack();
+    // The board places the table only after the data is back; focusing before that does nothing.
+    await expect(row(page, 'cart')).toBeVisible();
     await row(page, 'cart').locator('[data-testid="row-select"]').focus();
     await page.keyboard.press('ContextMenu');
     await expect(menu(page)).toBeVisible();
@@ -1005,5 +1008,54 @@ test.describe('REQ-DSH-047: the main view uses the width of a wide window', () =
     const box = await byId(page, 'dashboard-page').boundingBox();
     // The side navigation is about 280 px wide; the rest belongs to the page.
     expect(box?.width).toBeGreaterThan(2100);
+  });
+});
+
+test.describe('rolled back release train member', () => {
+  const train = { ...TRAINS[0], name: '2027.03' };
+  const on = (stageName: string, extra: object = {}) =>
+    stageOf(stageName, { state: 'released', actualAt: '2026-12-09T09:00:00Z', ...extra });
+  const member = versionOf(V_ORDERS, 'orders', '2.5.0', [
+    on('dev'),
+    on('qa'),
+    on('prod', { rolledBackAt: '2026-12-10T11:00:00Z' }),
+  ]);
+
+  test('REQ-SCH-015: the timeline keeps its bar, muted and named', async ({ page }) => {
+    await page.clock.setFixedTime(new Date('2026-12-17T10:00:00Z'));
+    await open(page, user, dashboard(TRAIN), { trains: [train], members: { [TRAIN]: [member] } });
+
+    const back = bar(page, 'orders', 'prod');
+    await expect(back).toHaveAttribute('data-kind', 'actual');
+    await expect(back).toContainText('09-12');
+    await expect(back).toContainText('rolled back');
+    await expect(back).toHaveAttribute('title', /rolled back 10-12-2026/);
+    await expect(back).toHaveCSS('color', 'rgb(66, 70, 80)');
+    await expect(bar(page, 'orders', 'qa')).not.toContainText('rolled back');
+    await row(page, 'orders').locator('[data-testid="row-select"]').click();
+    const stages = byId(page, 'details-stage');
+    await expect(stages.filter({ hasText: 'prod' })).toContainText('rolled back');
+    await expect(stages.filter({ hasText: 'prod' })).toHaveAttribute(
+      'title',
+      'rolled back 10-12-2026',
+    );
+  });
+
+  test('REQ-TRN-017: a rolled back member does not count as done', async ({ page }) => {
+    await page.clock.setFixedTime(new Date('2026-12-17T10:00:00Z'));
+    await page.route(/\/stage-events(\?.*)?$/, (route) => route.fulfill({ json: { items: [] } }));
+    await open(page, user, dashboard(TRAIN), { trains: [train], members: { [TRAIN]: [member] } });
+
+    await expect(byId(page, 'train-status')).toBeVisible();
+    await expect(byId(page, 'train-status')).not.toContainText('Released');
+    const progress = (stage: string) =>
+      page.locator(`[data-testid="progress-step"][data-stage="${stage}"]`);
+    await expect(progress('qa')).toHaveAttribute('data-state', 'done');
+    await expect(progress('prod')).not.toHaveAttribute('data-state', 'done');
+
+    await page.goto(`/projects/${PROJECT_ID}/versions/${V_ORDERS}`);
+    const step = (stage: string) => page.locator('.stepper li').filter({ hasText: stage });
+    await expect(step('qa')).toHaveAttribute('data-phase', 'done');
+    await expect(step('prod')).not.toHaveAttribute('data-phase', 'done');
   });
 });

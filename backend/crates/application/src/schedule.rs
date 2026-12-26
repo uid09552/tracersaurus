@@ -145,6 +145,8 @@ pub struct ScheduleItem {
     /// `YYYY-MM-DD`.
     pub planned_date: Option<String>,
     pub actual_at: Option<SystemTime>,
+    /// Set while the released version is rolled back from the stage.
+    pub rolled_back_at: Option<SystemTime>,
     pub late: bool,
     pub archived: bool,
 }
@@ -278,6 +280,7 @@ fn entry(pair: &SchedulePair, today: &str) -> Option<ScheduleItem> {
         state: status.state,
         planned_date: planned,
         actual_at: status.actual_at,
+        rolled_back_at: status.rolled_back_at,
         late,
         archived: pair.archived,
     })

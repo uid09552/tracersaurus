@@ -35,6 +35,9 @@ spec:
                 secretKeyRef:
                   name: {{ default (required "database.existingSecret is required" .Values.database.existingSecret) .Values.worker.database.existingSecret }}
                   key: {{ default .Values.database.key .Values.worker.database.key }}
+            {{- with include "tracersaurus.webhookEnv" . }}
+            {{- . | nindent 12 }}
+            {{- end }}
             {{- with .Values.worker.extraEnv }}
             {{- toYaml . | nindent 12 }}
             {{- end }}

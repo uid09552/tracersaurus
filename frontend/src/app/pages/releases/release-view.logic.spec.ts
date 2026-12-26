@@ -112,3 +112,25 @@ describe('CSV export (REQ-SCH-011)', () => {
     expect(row.replace(/^shop,"?/, '').startsWith(`'${s}`)).toBe(true);
   });
 });
+
+describe('the export of a rolled back entry (REQ-SCH-015)', () => {
+  it('names the state', () => {
+    const csv = csvOf(
+      [
+        {
+          serviceVersionId: 'v',
+          projectName: 'shop',
+          serviceName: 'orders',
+          version: '2.5.0',
+          stageName: 'prod',
+          state: 'released',
+          actualAt: '2027-01-16T09:30:00Z',
+          rolledBackAt: '2027-01-16T11:00:00Z',
+          late: false,
+        },
+      ],
+      new Map(),
+    );
+    expect(csv).toContain('orders,2.5.0,prod,rolled back,,2027-01-16T09:30:00Z,no,');
+  });
+});

@@ -29,6 +29,17 @@
       "type": "object",
       "properties": { "existingSecret": { "type": "string" }, "sni": { "type": "string" } }
     },
+    "webhooks": {
+      "type": "object",
+      "properties": {
+        "allowedHosts": { "type": "array", "items": { "type": "string", "pattern": "^[^,]+$" } },
+        "privateHosts": { "type": "array", "items": { "type": "string", "pattern": "^[^,]+$" } },
+        "signingKey": {
+          "type": "object",
+          "properties": { "existingSecret": { "type": "string" }, "key": { "type": "string" } }
+        }
+      }
+    },
     "backend": {
       "type": "object",
       "properties": { "replicas": { "type": "integer", "minimum": 1 } }

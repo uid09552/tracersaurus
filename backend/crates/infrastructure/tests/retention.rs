@@ -10,7 +10,7 @@ use std::time::Duration;
 use diesel::{QueryableByName, sql_query, sql_types::Text};
 use diesel_async::{AsyncConnection, AsyncPgConnection, RunQueryDsl, SimpleAsyncConnection};
 use tracersaurus_infrastructure::{
-    ChangeLogRetention, RetentionSchedule,
+    Retention, RetentionSchedule,
     db::{self, DbSettings},
 };
 
@@ -27,7 +27,7 @@ struct Fixture {
     /// A superuser, to write and read entries of every tenant.
     admin: AsyncPgConnection,
     app: AsyncPgConnection,
-    retention: ChangeLogRetention,
+    retention: Retention,
 }
 
 #[derive(QueryableByName)]
@@ -75,7 +75,7 @@ async fn fixture() -> Result<Fixture, Box<dyn std::error::Error>> {
         owner_url,
         admin,
         app,
-        retention: ChangeLogRetention::new(pool),
+        retention: Retention::change_log(pool),
     })
 }
 

@@ -51,6 +51,17 @@ tls:
   existingSecret: ""
   sni: ""              # host name of the certificate
 
+# Webhooks for releases (ADR 0028). Off while allowedHosts is empty. Given to the
+# backend, the worker and the migration job. The worker needs egress to these hosts.
+webhooks:
+  allowedHosts: []       # hooks.example.com, "*.example.org", relay.internal:8443
+  privateHosts: []       # exact names of allowed hosts that may resolve to private addresses
+  # Required with allowedHosts. Secret holding at least 32 random bytes in base64
+  # (`openssl rand -base64 32`). Changing it changes every webhook's signing secret.
+  signingKey:
+    existingSecret: ""
+    key: WEBHOOK_SIGNING_KEY
+
 backend:
   replicas: 2
   resources:

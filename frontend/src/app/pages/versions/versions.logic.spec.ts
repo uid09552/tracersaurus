@@ -7,6 +7,11 @@ import {
   liveEvent,
   stateLabel,
   type EventInfo,
+  amendTarget,
+  isDone,
+  isPublished,
+  rollbackTime,
+  statusLabel,
 } from './versions.logic';
 
 const ev = (over: Partial<EventInfo>): EventInfo => ({
@@ -120,5 +125,50 @@ describe('releasedAt (REQ-EVT-002)', () => {
   it('records another day at midnight UTC', () => {
     expect(releasedAt('2027-01-18', now)).toBe('2027-01-18T00:00:00Z');
     expect(releasedAt('2027-01-22', now)).toBe('2027-01-22T00:00:00Z');
+  });
+});
+
+describe('rolled back stages (REQ-VER-014, REQ-TRN-017)', () => {
+  const released = { state: 'released', actualAt: '2027-01-16T09:30:00Z' };
+  const back = { ...released, rolledBackAt: '2027-01-16T11:00:00Z' };
+
+  it('are not published and not done, and are named', () => {
+    expect([isPublished(released), isPublished(back)]).toEqual([true, false]);
+    expect([isDone(released), isDone(back), isDone({ state: 'skipped' })]).toEqual([
+      true,
+      false,
+      true,
+    ]);
+    expect([statusLabel(released), statusLabel(back)]).toEqual(['Released', 'Rolled back']);
+  });
+
+  it('need a reason', () => {
+    expect(checkEvent({ kind: 'rolledBack', reason: ' ' }, false)).toEqual({
+      reason: 'Say why the version is rolled back.',
+    });
+    expect(checkEvent({ kind: 'rolledBack', reason: 'Checkout errors' }, false)).toEqual({});
+  });
+
+  it('take the time now unless one is given, never a future one', () => {
+    const now = new Date('2027-01-16T11:00:30Z');
+    expect(rollbackTime('', '', now)).toEqual({});
+    expect(rollbackTime('2027-01-16', '', now)).toEqual({});
+    expect(rollbackTime('', '10:15', now)).toEqual({ actualAt: '2027-01-16T10:15:00Z' });
+    expect(rollbackTime('2027-01-15', '23:00', now)).toEqual({ actualAt: '2027-01-15T23:00:00Z' });
+    expect(rollbackTime('2027-01-15', '', now)).toEqual({ error: 'Enter the time.' });
+    expect(rollbackTime('', '25:00', now)).toEqual({ error: 'Enter the time as HH:MM.' });
+    expect(rollbackTime('', '11:01', now)).toEqual({
+      error: 'The time must not be in the future.',
+    });
+  });
+
+  it('amends the release or rollback that was chosen, else the newest event', () => {
+    const release = ev({ id: 'r', kind: 'released', recordedAt: '2027-01-01T00:00:00Z' });
+    const rollback = ev({ id: 'b', kind: 'rolledBack', recordedAt: '2027-01-02T00:00:00Z' });
+    const planned = ev({ id: 'p', kind: 'planned', recordedAt: '2026-12-31T00:00:00Z' });
+    const events = [planned, release, rollback];
+    expect(amendTarget(events, release).id).toBe('r');
+    expect(amendTarget(events, rollback).id).toBe('b');
+    expect(amendTarget(events, planned).id).toBe('b');
   });
 });

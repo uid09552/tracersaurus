@@ -37,6 +37,7 @@ mod stages;
 mod staging;
 mod trains;
 mod versions;
+mod webhooks;
 
 use std::{sync::Arc, time::Duration};
 
@@ -83,6 +84,7 @@ pub use stages::routes as stage_routes;
 pub use staging::routes as staging_routes;
 pub use trains::{TrainApi, routes as train_routes};
 pub use versions::routes as version_routes;
+pub use webhooks::routes as webhook_routes;
 
 use stack::{ConcurrencyLimit, RateLimiter};
 

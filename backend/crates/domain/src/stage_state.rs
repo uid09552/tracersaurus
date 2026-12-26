@@ -1,7 +1,8 @@
 //! The derived stage state of a service version (REQ-EVT-004): a live `released`
 //! event wins, then a live `skipped` event, then the newest live `planned` event
 //! by `recordedAt`; with none the state is `notPlanned`. "Live" means not
-//! superseded. Also the calendar check for planned dates.
+//! superseded. A `rolledBack` event ends a publication without changing the
+//! state (REQ-EVT-011, 012). Also the calendar check for planned dates.
 
 use std::time::SystemTime;
 
@@ -10,6 +11,7 @@ pub enum EventKind {
     Planned,
     Released,
     Skipped,
+    RolledBack,
 }
 
 impl EventKind {
@@ -18,6 +20,7 @@ impl EventKind {
             Self::Planned => "planned",
             Self::Released => "released",
             Self::Skipped => "skipped",
+            Self::RolledBack => "rolledBack",
         }
     }
 
@@ -26,6 +29,7 @@ impl EventKind {
             "planned" => Some(Self::Planned),
             "released" => Some(Self::Released),
             "skipped" => Some(Self::Skipped),
+            "rolledBack" => Some(Self::RolledBack),
             _ => None,
         }
     }
@@ -56,7 +60,7 @@ pub struct EventFacts {
     pub kind: EventKind,
     /// `YYYY-MM-DD`, on a `planned` event.
     pub planned_date: Option<String>,
-    /// On a `released` event.
+    /// On a `released` or `rolledBack` event.
     pub actual_at: Option<SystemTime>,
     pub recorded_at: SystemTime,
     /// Another event supersedes this one.
@@ -67,17 +71,84 @@ pub struct EventFacts {
 pub struct StageStatus {
     pub state: StageState,
     pub planned_date: Option<String>,
+    /// The time of the newest release.
     pub actual_at: Option<SystemTime>,
+    /// Set while a released version is rolled back from the stage.
+    pub rolled_back_at: Option<SystemTime>,
+}
+
+/// A time during which a version is published to a stage.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Publication {
+    pub released_at: SystemTime,
+    /// `None` while it is published.
+    pub rolled_back_at: Option<SystemTime>,
+}
+
+/// The live releases and rollbacks of one stage, ordered by actual time, then
+/// `recordedAt`.
+fn sequence(events: &[EventFacts]) -> Vec<(SystemTime, EventKind)> {
+    let mut found: Vec<_> = events
+        .iter()
+        .filter(|e| !e.superseded && matches!(e.kind, EventKind::Released | EventKind::RolledBack))
+        .filter_map(|e| Some((e.actual_at?, e.recorded_at, e.kind)))
+        .collect();
+    found.sort_by_key(|(actual, recorded, _)| (*actual, *recorded));
+    found.into_iter().map(|(at, _, kind)| (at, kind)).collect()
+}
+
+/// The publications of one stage, oldest first, from all events of one version
+/// at that stage. Of two releases with the same time one counts. The database
+/// trigger of `stage_publications` follows the same rule.
+pub fn publications(events: &[EventFacts]) -> Vec<Publication> {
+    let sequence = sequence(events);
+    sequence
+        .iter()
+        .enumerate()
+        .filter_map(|(i, &(released_at, kind))| {
+            let next = sequence.get(i + 1);
+            if kind != EventKind::Released || next == Some(&(released_at, EventKind::Released)) {
+                return None;
+            }
+            Some(Publication {
+                released_at,
+                rolled_back_at: next
+                    .filter(|(_, kind)| *kind == EventKind::RolledBack)
+                    .map(|(at, _)| *at),
+            })
+        })
+        .collect()
+}
+
+/// When the release was made under which one version was published to a stage
+/// at `at`, by the events as they are corrected today (REQ-BOARD-005); `None`
+/// if it was not published then. `events` are those of one version at one stage.
+pub fn published_at(events: &[EventFacts], at: SystemTime) -> Option<SystemTime> {
+    publications(events)
+        .into_iter()
+        .rfind(|p| p.released_at <= at && p.rolled_back_at.is_none_or(|back| back > at))
+        .map(|p| p.released_at)
+}
+
+/// Whether releases and rollbacks alternate, starting with a release
+/// (REQ-EVT-012). Two releases with the same time count as one.
+pub fn alternates(events: &[EventFacts]) -> bool {
+    let mut published = None;
+    sequence(events).into_iter().all(|(at, kind)| match kind {
+        EventKind::RolledBack => published.take().is_some(),
+        _ => published.replace(at).is_none_or(|earlier| earlier == at),
+    })
 }
 
 /// The state of one stage from all events of one version at that stage.
 pub fn derive_status(events: &[EventFacts]) -> StageStatus {
     let live = || events.iter().filter(|e| !e.superseded);
-    if let Some(released) = live().find(|e| e.kind == EventKind::Released) {
+    if let Some(newest) = publications(events).last() {
         return StageStatus {
             state: StageState::Released,
             planned_date: None,
-            actual_at: released.actual_at,
+            actual_at: Some(newest.released_at),
+            rolled_back_at: newest.rolled_back_at,
         };
     }
     if live().any(|e| e.kind == EventKind::Skipped) {
@@ -85,6 +156,7 @@ pub fn derive_status(events: &[EventFacts]) -> StageStatus {
             state: StageState::Skipped,
             planned_date: None,
             actual_at: None,
+            rolled_back_at: None,
         };
     }
     // Several live `planned` events: the newest by `recordedAt` gives the date.
@@ -96,11 +168,13 @@ pub fn derive_status(events: &[EventFacts]) -> StageStatus {
             state: StageState::Planned,
             planned_date: planned.planned_date.clone(),
             actual_at: None,
+            rolled_back_at: None,
         },
         None => StageStatus {
             state: StageState::NotPlanned,
             planned_date: None,
             actual_at: None,
+            rolled_back_at: None,
         },
     }
 }
@@ -221,6 +295,131 @@ mod tests {
         assert_eq!(status.planned_date.as_deref(), Some("2027-01-05"));
     }
 
+    fn rolled_back(actual: u64, n: u64, superseded: bool) -> EventFacts {
+        EventFacts {
+            kind: EventKind::RolledBack,
+            planned_date: None,
+            actual_at: Some(at(actual)),
+            recorded_at: at(n),
+            superseded,
+        }
+    }
+
+    fn period(from: u64, to: Option<u64>) -> Publication {
+        Publication {
+            released_at: at(from),
+            rolled_back_at: to.map(at),
+        }
+    }
+
+    #[test]
+    fn a_publication_lasts_from_a_release_to_the_next_rollback() {
+        // Ordered by actual time, not by the order of the events.
+        let events = [
+            released(30, 3, false),
+            rolled_back(20, 2, false),
+            released(10, 1, false),
+        ];
+        assert_eq!(
+            publications(&events),
+            [period(10, Some(20)), period(30, None)]
+        );
+        assert!(alternates(&events));
+        let status = derive_status(&events);
+        assert_eq!(status.state, StageState::Released);
+        assert_eq!(status.actual_at, Some(at(30)));
+        assert_eq!(status.rolled_back_at, None);
+    }
+
+    #[test]
+    fn a_rolled_back_stage_stays_released() {
+        let events = [
+            planned("2027-01-10", 1, false),
+            released(10, 2, false),
+            rolled_back(20, 3, false),
+            planned("2027-02-01", 4, false),
+        ];
+        let status = derive_status(&events);
+        assert_eq!(status.state, StageState::Released);
+        assert_eq!(status.actual_at, Some(at(10)));
+        assert_eq!(status.rolled_back_at, Some(at(20)));
+    }
+
+    #[test]
+    fn releases_and_rollbacks_alternate_starting_with_a_release() {
+        // At equal times the one recorded first comes first.
+        assert!(alternates(&[
+            released(10, 1, false),
+            rolled_back(10, 2, false)
+        ]));
+        for broken in [
+            vec![rolled_back(10, 1, false)],
+            vec![released(20, 1, false), rolled_back(10, 2, false)],
+            vec![released(10, 1, false), released(20, 2, false)],
+            vec![
+                released(10, 1, false),
+                rolled_back(20, 2, false),
+                rolled_back(30, 3, false),
+            ],
+            // A release moved to the time of its rollback comes after it.
+            vec![rolled_back(20, 1, false), released(20, 2, false)],
+        ] {
+            assert!(!alternates(&broken), "{broken:?}");
+        }
+        assert!(alternates(&[]));
+    }
+
+    #[test]
+    fn a_superseded_rollback_or_release_does_not_count() {
+        // The rollback never happened: the release that supersedes it has the
+        // time of the release it ended, and both count as one.
+        let events = [
+            released(10, 1, false),
+            rolled_back(20, 2, true),
+            released(10, 3, false),
+        ];
+        assert!(alternates(&events));
+        assert_eq!(publications(&events), [period(10, None)]);
+        assert_eq!(derive_status(&events).rolled_back_at, None);
+        // A corrected rollback time.
+        let events = [
+            released(10, 1, false),
+            rolled_back(20, 2, true),
+            rolled_back(25, 3, false),
+        ];
+        assert_eq!(publications(&events), [period(10, Some(25))]);
+    }
+
+    /// REQ-BOARD-005: a version is published from the release on, and no longer
+    /// from the rollback on.
+    #[test]
+    fn what_was_published_at_a_time() {
+        let events = [
+            released(10, 1, false),
+            rolled_back(20, 2, false),
+            released(30, 3, false),
+        ];
+        for (when, expected) in [
+            (9, None),
+            (10, Some(10)),
+            (19, Some(10)),
+            (20, None),
+            (30, Some(30)),
+            (1000, Some(30)),
+        ] {
+            assert_eq!(
+                published_at(&events, at(when)),
+                expected.map(at),
+                "at {when}"
+            );
+        }
+        // A correction entered later counts: the superseded release does not.
+        let events = [released(10, 1, true), released(15, 2, false)];
+        assert_eq!(published_at(&events, at(12)), None);
+        assert_eq!(published_at(&events, at(15)), Some(at(15)));
+        assert_eq!(published_at(&[skipped(1, false)], at(50)), None);
+    }
+
     #[test]
     fn dates_are_real_calendar_dates() {
         for good in ["2027-01-15", "2028-02-29", "2000-02-29", "0001-01-01"] {
@@ -245,7 +444,12 @@ mod tests {
 
     #[test]
     fn kinds_round_trip() {
-        for kind in [EventKind::Planned, EventKind::Released, EventKind::Skipped] {
+        for kind in [
+            EventKind::Planned,
+            EventKind::Released,
+            EventKind::Skipped,
+            EventKind::RolledBack,
+        ] {
             assert_eq!(EventKind::parse(kind.as_str()), Some(kind));
         }
         assert_eq!(EventKind::parse("done"), None);

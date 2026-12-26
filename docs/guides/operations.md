@@ -25,6 +25,18 @@ The change history grows with every change, about 1 kB per entry with indexes (m
 * Watch `change_log_purge_failures_total`.
 * Before rolling back to an older version, remove the key from a configuration file: an older binary refuses it.
 
+## Webhooks
+
+Off until `webhook_allowed_hosts` names hosts ([configuration.md](configuration.md), Helm `webhooks.*`). Give the service and the worker the same three `webhook_*` settings; the worker sends.
+
+* **Egress.** The worker needs HTTPS to the allowed hosts, and the certificate authorities that sign their certificates. Limit its outgoing traffic to them, the database and DNS with a network policy or a firewall as a second line behind the server's own address checks. The chart has no egress policy. Proxy variables are not used.
+* **Data.** Release data (project, service, version, stage, times, reason) leaves the system, to hosts you allowed and a `user` chose. Addresses are stored in clear text in the database, so protect it and its backups accordingly ([ADR 0028](../decisions/0028-outbound-webhooks.md)).
+* **Failures.** An attempt has 10 seconds; a delivery is tried 10 times over about 3 hours. After 3 failed deliveries in a row a webhook switches itself off; its owner switches it on again. Delivery is at least once: receivers drop repeats by the `webhook-id` header.
+* **Narrowing the allowlist** takes effect at the next attempt after a restart: waiting deliveries to a removed host fail as `addressNotAllowed`.
+* **Retention.** The worker deletes deliveries after 30 days and finished delivery jobs after 7.
+* **Watch** `webhook_deliveries_failed_total`, `webhook_delivery_retries_total` and `webhook_delivery_purge_failures_total`.
+* **Updating and going back.** Migrate first, then service and worker; allow hosts after the update. Before going back to an older version, remove the `webhook_*` keys from a configuration file: an older binary refuses them.
+
 ## Backup
 
 A custom-format dump of the application database, from a role that may read every table (the owner or a superuser; row-level security does not apply to the owner):

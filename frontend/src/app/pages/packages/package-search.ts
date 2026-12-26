@@ -11,7 +11,7 @@ import {
 import { SessionService } from '../../auth/session.service';
 import { ErrorState } from '../../states/error-state';
 import { AttributeEditorPanel, AttributesEdit } from '../../shared/attribute-editor';
-import { stateLabel } from '../versions/versions.logic';
+import { statusLabel } from '../versions/versions.logic';
 import { DataTable, TableColumn } from '../../shared/data-table';
 import { FormCard } from '../../shared/form-card';
 import { toSignal } from '@angular/core/rxjs-interop';
@@ -337,7 +337,7 @@ export class PackageSearch implements OnInit {
   }
 
   protected stages(d: DependentInfo): string {
-    return d.stages.map((s) => `${s.stageName}: ${stateLabel(s.state)}`).join(', ');
+    return d.stages.map((s) => `${s.stageName}: ${statusLabel(s)}`).join(', ');
   }
 
   protected type(text: string): void {
