@@ -3,6 +3,11 @@
 
 [advisories]
 yanked = "deny"
+# humantime 2.4.0 (MIT OR Apache-2.0): unmaintained, not a vulnerability; no
+# fixed version exists. Reason: only the test tool cucumber (dev-dependency)
+# uses it, so it is not in the shipped binary. Approver: uid09552, 2026-12-26.
+# Review by 2027-03-31, or when cucumber is updated.
+ignore = ["RUSTSEC-2026-0542"]
 
 [licenses]
 version = 2
