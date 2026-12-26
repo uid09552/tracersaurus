@@ -15,7 +15,7 @@ import { Router } from '@angular/router';
 import { ApiError } from '../../api/api';
 import { DEPENDENTS_API, VersionDependent, provideDependentsApi } from '../../api/dependents-api';
 import { ErrorState } from '../../states/error-state';
-import { stateLabel } from './versions.logic';
+import { statusLabel } from './versions.logic';
 
 type Row = VersionDependent & { id: string };
 
@@ -119,7 +119,7 @@ export class DependentsPanel implements OnInit {
     {
       id: 'stages',
       header: 'Stages',
-      value: (d) => d.stages.map((s) => `${s.stageName}: ${stateLabel(s.state)}`).join(', '),
+      value: (d) => d.stages.map((s) => `${s.stageName}: ${statusLabel(s)}`).join(', '),
     },
   ];
   protected readonly next = signal<string | undefined>(undefined);

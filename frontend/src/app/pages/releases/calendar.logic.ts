@@ -105,6 +105,7 @@ export interface Dated {
   state: string;
   plannedDate?: string;
   actualAt?: string;
+  rolledBackAt?: string;
   serviceName: string;
   stageName: string;
 }

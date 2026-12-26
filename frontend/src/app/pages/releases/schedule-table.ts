@@ -17,7 +17,7 @@ import { ActivatedRoute, Router } from '@angular/router';
 import { ApiError } from '../../api/api';
 import { SCHEDULE_API, ScheduleEntryInfo, provideScheduleApi } from '../../api/schedule-api';
 import { ErrorState } from '../../states/error-state';
-import { stateLabel } from '../versions/versions.logic';
+import { rolledBackNote, statusLabel } from '../versions/versions.logic';
 import { SPRINT_API, provideSprintApi } from '../../api/sprints-api';
 import { SprintSchedules } from '../../api/sprint-schedules';
 import { SprintStatus } from '../../shared/sprint-status';
@@ -172,47 +172,50 @@ export class ScheduleTable implements OnInit, OnDestroy {
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
 
-  protected readonly columns: TableColumn<Row>[] = [
-    {
-      id: 'date',
-      header: 'Date',
-      sortable: true,
-      testid: 'row-date',
-      value: (e) => formatDate(dateOf(e)),
-      sub: (e) => (e.sprint === undefined ? '' : `Sprint ${e.sprint}`),
-    },
-    {
-      id: 'serviceName',
-      header: 'Service',
-      sortable: true,
-      testid: 'row-service',
-      value: (e) => e.serviceName,
-    },
-    {
-      id: 'projectName',
-      header: 'Project',
-      sortable: true,
-      testid: 'row-project',
-      value: (e) => e.projectName,
-    },
-    {
-      id: 'version',
-      header: 'Version',
-      sortable: true,
-      testid: 'row-version',
-      value: (e) => e.version,
-      href: (e) => `/projects/${e.projectId}/versions/${e.serviceVersionId}`,
-    },
-    {
-      id: 'stage',
-      header: 'Stage',
-      sortable: true,
-      testid: 'row-stage',
-      value: (e) => e.stageName,
-    },
-    { id: 'state', header: 'State', testid: 'row-state', value: (e) => stateLabel(e.state) },
-    { id: 'late', header: 'Late', testid: 'row-late', value: (e) => (e.late ? 'Late' : '') },
-  ];
+  protected readonly columns: TableColumn<Row>[] = (
+    [
+      {
+        id: 'date',
+        header: 'Date',
+        sortable: true,
+        testid: 'row-date',
+        value: (e) => formatDate(dateOf(e)),
+        sub: (e) => (e.sprint === undefined ? '' : `Sprint ${e.sprint}`),
+      },
+      {
+        id: 'serviceName',
+        header: 'Service',
+        sortable: true,
+        testid: 'row-service',
+        value: (e) => e.serviceName,
+      },
+      {
+        id: 'projectName',
+        header: 'Project',
+        sortable: true,
+        testid: 'row-project',
+        value: (e) => e.projectName,
+      },
+      {
+        id: 'version',
+        header: 'Version',
+        sortable: true,
+        testid: 'row-version',
+        value: (e) => e.version,
+        href: (e) => `/projects/${e.projectId}/versions/${e.serviceVersionId}`,
+      },
+      {
+        id: 'stage',
+        header: 'Stage',
+        sortable: true,
+        testid: 'row-stage',
+        value: (e) => e.stageName,
+      },
+      { id: 'state', header: 'State', testid: 'row-state', value: statusLabel },
+      { id: 'late', header: 'Late', testid: 'row-late', value: (e) => (e.late ? 'Late' : '') },
+    ] satisfies TableColumn<Row>[]
+  ).map((column) => ({ ...column, muted: rolledBackNote }));
+
   protected readonly filters = signal<Filters>(readQuery(new URLSearchParams(), new Date()));
   protected readonly items = signal<ScheduleEntryInfo[]>([]);
   protected readonly rows = computed<Row[]>(() => {
@@ -231,7 +234,6 @@ export class ScheduleTable implements OnInit, OnDestroy {
   protected readonly loading = signal(true);
   protected readonly error = signal<ApiError | null>(null);
   protected readonly rangeError = signal<string | null>(null);
-  protected readonly label = stateLabel;
   private timer: ReturnType<typeof setTimeout> | undefined;
 
   constructor() {

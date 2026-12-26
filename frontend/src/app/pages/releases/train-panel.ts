@@ -14,6 +14,7 @@ import { SCHEDULE_API, type CalendarMember, type CalendarTrain } from '../../api
 import { ErrorState } from '../../states/error-state';
 import { formatDate } from '../../shared/dates';
 import { progressOf, trainStatus } from '../dashboard/overview.logic';
+import { rolledBackNote } from '../versions/versions.logic';
 import { Icon } from '../dashboard/icon';
 import { stageOrder } from './release-view.logic';
 
@@ -102,11 +103,14 @@ const STAGE = { done: 'Completed', expected: 'Planned', open: 'Open' };
           }
           <ul class="services">
             @for (m of shownMembers(); track m.id) {
-              <li data-testid="panel-service">
-                <span aria-hidden="true">{{ m.releasedAt ? '✓' : '◷' }}</span>
+              <li data-testid="panel-service" [attr.title]="rolledBack(m) ?? null">
+                <span aria-hidden="true">{{ rolledBack(m) ? '↩' : m.releasedAt ? '✓' : '◷' }}</span>
                 <a [href]="versionHref(m)" (click)="open($event, m)"
                   >{{ m.serviceName }} <span class="soft">{{ m.version }}</span></a
                 >
+                @if (rolledBack(m)) {
+                  <span class="soft">rolled back</span>
+                }
               </li>
             }
           </ul>
@@ -291,6 +295,10 @@ export class TrainPanel {
   protected readonly tab = signal<Tab>('Overview');
   protected readonly train = signal<CalendarTrain | null>(null);
   protected readonly members = signal<CalendarMember[]>([]);
+  /** The note of a member that is rolled back from a stage: it is not ticked. */
+  protected rolledBack(m: CalendarMember): string | undefined {
+    return m.stages.map(rolledBackNote).find((note) => note !== undefined);
+  }
   protected readonly error = signal<ApiError | null>(null);
   protected readonly date = formatDate;
   protected readonly stageLabel = STAGE;

@@ -386,3 +386,42 @@ test.describe('editing in the calendar (REQ-SCH-013)', () => {
     expect(await axe()).toEqual([]);
   });
 });
+
+test('REQ-SCH-015: changing a rolled back entry amends the release, not the rollback', async ({
+  page,
+}) => {
+  const released = ENTRIES[1]; // payments 2.4.0, released to dev on 10 January
+  const writes = await open(page, {
+    entries: [{ ...released, rolledBackAt: '2027-01-12T11:00:00Z' }],
+  });
+  const at = (id: string, kind: string, actualAt: string) => ({
+    id,
+    stageId: released.stageId,
+    kind,
+    actualAt,
+    recordedAt: actualAt,
+  });
+  await page.route(/\/stage-events(\?.*)?$/, (route) => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    return route.fulfill({
+      json: {
+        items: [
+          at('release-1', 'released', '2027-01-10T09:00:00Z'),
+          at('rollback-1', 'rolledBack', '2027-01-12T11:00:00Z'),
+        ],
+      },
+    });
+  });
+  const chip = cell(page, '2027-01-10').locator('[data-testid="calendar-entry"]');
+  await chip.click({ button: 'right' });
+  await expect(item(page, 'mark-released')).toHaveCount(0);
+  await item(page, 'edit-event').click();
+  await type(page, 'edit-reason', 'Wrong day');
+  await byId(page, 'edit-save').click();
+  await expect
+    .poll(() => writes.at(-1)?.body)
+    .toMatchObject({
+      kind: 'released',
+      supersedes: 'release-1',
+    });
+});

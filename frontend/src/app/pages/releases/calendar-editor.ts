@@ -573,7 +573,12 @@ export class CalendarEditor {
       });
     } else if (id === 'edit-event') {
       const ticket = this.ticket;
-      const live = liveEvent(await this.versionsApi.events(e.serviceVersionId), e.stageId);
+      // A rollback has no date to change here: the entry stands for the release.
+      const events = await this.versionsApi.events(e.serviceVersionId);
+      const live = liveEvent(
+        events.filter((x) => x.kind !== 'rolledBack'),
+        e.stageId,
+      );
       if (ticket !== this.ticket) return;
       this.show('event', `Change ${name} on ${e.stageName}`, {
         stageId: e.stageId,

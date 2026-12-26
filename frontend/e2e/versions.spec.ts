@@ -83,6 +83,23 @@ test.describe('version list', () => {
     await expect(byId(page, 'version-status').last()).toHaveText('Withdrawn');
   });
 
+  test('REQ-SCH-015: a rolled back stage is muted and named', async ({ page }) => {
+    await mockBackend(page, user);
+    const state = await mockVersions(page);
+    state.events.push({
+      ...state.events[0],
+      id: '00000000-0000-4000-8000-000000910003',
+      kind: 'rolledBack',
+      actualAt: '2027-01-11T11:00:00Z',
+      recordedAt: '2027-01-11T11:00:00Z',
+    });
+    await page.goto(list);
+    const badge = byId(page, 'version-stages').first().getByText('dev: Rolled back');
+    await expect(badge).toHaveAttribute('title', 'rolled back 11-01-2027');
+    await expect(badge).toHaveCSS('color', 'rgb(66, 70, 80)');
+    await expect(byId(page, 'version-link')).toHaveText(['2.4.0', '2.3.0']);
+  });
+
   test('a version links to its page', async ({ page }) => {
     await open(page, user, list);
     await byId(page, 'version-link').first().click();

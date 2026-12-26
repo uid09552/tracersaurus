@@ -19,8 +19,10 @@ export interface TableColumn<R> {
   note?: (row: R) => string;
   /** A second, smaller line under the text. */
   sub?: (row: R) => string;
-  /** Chips shown after the text. */
-  badges?: (row: R) => readonly string[];
+  /** Chips shown after the text; one with `muted` is weak, with that note as its tooltip. */
+  badges?: (row: R) => readonly (string | { text: string; muted: string })[];
+  /** When it returns a note, the cell is shown weak with the note as its tooltip. */
+  muted?: (row: R) => string | undefined;
   /** Id of the element the text is wrapped in, for tests of the text alone. */
   textTestid?: string;
   bold?: boolean;
@@ -61,6 +63,8 @@ export interface TableHandle<R extends { id: string }> {
   destroy(): void;
 }
 
+const WEAK = { color: 'var(--si-sys-color-text-weak)' };
+
 function definitions<R extends { id: string }>(
   p: TableViewProps<R>,
 ): TableProps.ColumnDefinition<R>[] {
@@ -74,6 +78,7 @@ function definitions<R extends { id: string }>(
       const sub = c.sub?.(row);
       const badges = c.badges?.(row) ?? [];
       const href = c.href?.(row);
+      const muted = c.muted?.(row);
       const body = href
         ? h(
             Link,
@@ -93,7 +98,8 @@ function definitions<R extends { id: string }>(
         'span',
         {
           'data-testid': c.testid,
-          style: c.mono ? { fontFamily: 'monospace' } : undefined,
+          style: { ...(c.mono && { fontFamily: 'monospace' }), ...(muted && WEAK) },
+          title: muted,
           onDoubleClick: c.opens ? () => p.onOpen(row) : undefined,
         },
         body,
@@ -103,7 +109,11 @@ function definitions<R extends { id: string }>(
           ? h(
               SpaceBetween,
               { direction: 'horizontal', size: 'xxs' },
-              ...badges.map((b) => h(Badge, { key: b }, b)),
+              ...badges.map((b) =>
+                typeof b === 'string'
+                  ? h(Badge, { key: b }, b)
+                  : h('span', { key: b.text, title: b.muted, style: WEAK }, b.text),
+              ),
             )
           : null,
       );

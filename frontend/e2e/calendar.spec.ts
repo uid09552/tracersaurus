@@ -450,3 +450,57 @@ test.describe('release calendar with release trains (REQ-SCH-007 to 011)', () =>
     expect(result.violations.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
   });
 });
+
+test.describe('rolled back releases (REQ-SCH-015)', () => {
+  const WEAK = 'rgb(66, 70, 80)'; // the theme's weak text color
+  const back = [{ ...ENTRIES[1], rolledBackAt: '2027-01-12T11:00:00Z' }];
+
+  test('REQ-SCH-015: a rolled back release stays on its day, muted and named', async ({ page }) => {
+    await open(page, '/calendar?date=2027-01-16', back);
+    const entry = cell(page, '2027-01-10').locator('[data-testid="calendar-entry"]');
+    await expect(entry).toContainText('payments 2.4.0');
+    await expect(entry).toContainText('rolled back');
+    await expect(entry).toHaveAttribute('title', 'rolled back 12-01-2027');
+    await expect(entry).toHaveCSS('color', WEAK);
+    await cell(page, '2027-01-10').locator('[data-testid="cell-open"]').click();
+    const stage = byId(page, 'day-stage');
+    await expect(stage).toContainText('dev · Rolled back');
+    await expect(stage).toHaveAttribute('title', 'rolled back 12-01-2027');
+  });
+
+  test('REQ-TRN-017: the train panel does not tick a rolled back member', async ({ page }) => {
+    const member = (id: string, serviceName: string, rolledBackAt?: string) => ({
+      id,
+      serviceName,
+      version: '1.0.0',
+      releasedAt: '2027-01-10T09:00:00Z',
+      stages: [
+        {
+          stageId: 'stage-prod',
+          stageName: 'prod',
+          requirement: 'mandatory',
+          state: 'released',
+          actualAt: '2027-01-10T09:00:00Z',
+          ...(rolledBackAt ? { rolledBackAt } : {}),
+        },
+      ],
+    });
+    const train: MockTrain = {
+      ...TRAIN,
+      milestones: [],
+      members: [member('v1', 'cart'), member('v2', 'orders', '2027-01-12T11:00:00Z')],
+    };
+    await page.clock.setFixedTime(new Date('2027-01-20T10:00:00Z'));
+    await mockBackend(page, { roles: ['viewer'] });
+    await mockSprints(page);
+    await mockSchedule(page, ENTRIES, { trains: [train] });
+    await page.goto('/calendar?date=2027-01-16');
+    await byId(page, 'train-bar').first().click();
+    const services = byId(page, 'panel-service');
+    await expect(services.filter({ hasText: 'cart' })).toContainText('✓');
+    const orders = services.filter({ hasText: 'orders' });
+    await expect(orders).toContainText('rolled back');
+    await expect(orders).not.toContainText('✓');
+    await expect(byId(page, 'panel-stage')).not.toHaveAttribute('data-state', 'done');
+  });
+});

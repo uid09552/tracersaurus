@@ -23,7 +23,7 @@ import {
 import { SessionService } from '../../auth/session.service';
 import { ErrorState } from '../../states/error-state';
 import { fieldErrors } from '../projects/projects.logic';
-import { stateLabel } from '../versions/versions.logic';
+import { stageBadge } from '../versions/versions.logic';
 import { checkMilestone, checkTrain, milestoneState } from './trains.logic';
 import { Icon } from '../dashboard/icon';
 import { DataTable, TableAction, TableColumn } from '../../shared/data-table';
@@ -324,7 +324,6 @@ export class TrainPage implements OnInit {
   protected readonly versions = signal<{ id: string; version: string }[]>([]);
   protected readonly error = signal<ApiError | null>(null);
   protected readonly messages = signal<Record<string, string>>({});
-  protected readonly label = stateLabel;
 
   protected readonly memberColumns: TableColumn<MemberInfo>[] = [
     {
@@ -345,7 +344,7 @@ export class TrainPage implements OnInit {
       header: 'Stages',
       testid: 'member-stages',
       value: () => '',
-      badges: (m) => m.stages.map((s) => `${s.stageName}: ${stateLabel(s.state)}`),
+      badges: (m) => m.stages.map(stageBadge),
     },
     {
       id: 'released',

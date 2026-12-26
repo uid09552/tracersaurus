@@ -25,7 +25,7 @@ import {
 } from '../../api/schedule-api';
 import { ErrorState } from '../../states/error-state';
 import { Icon } from '../dashboard/icon';
-import { stateLabel } from '../versions/versions.logic';
+import { rolledBackNote, statusLabel } from '../versions/versions.logic';
 import { ContextMenu } from '../dashboard/context-menu';
 import { SessionService } from '../../auth/session.service';
 import { CalendarEditor, type CalendarTarget } from './calendar-editor';
@@ -455,6 +455,8 @@ const MAX_PAGES = 5;
                               [class]="'chip tone-' + tone(e.stageName)"
                               data-testid="calendar-entry"
                               [attr.data-kind]="e.state === 'released' ? 'released' : 'planned'"
+                              [class.rolled-back]="e.rolledBackAt"
+                              [attr.title]="note(e) ?? null"
                               [class.late]="e.late"
                               [class.selected]="selected() === entryKey(e)"
                               (focus)="selected.set(entryKey(e))"
@@ -465,8 +467,11 @@ const MAX_PAGES = 5;
                               <span class="text">{{ e.serviceName }}</span><span class="version"
                                 >&nbsp;{{ e.version }}</span
                               >
+                              @if (e.rolledBackAt) {
+                                <span aria-hidden="true">&nbsp;· rolled back</span>
+                              }
                               <span class="visually-hidden"
-                                >, {{ e.stageName }}, {{ label(e.state) }}
+                                >, {{ e.stageName }}, {{ label(e) }}
                                 {{ e.late ? ', Late' : '' }}
                                 {{
                                   trainLabel(e.serviceVersionId)
@@ -565,12 +570,14 @@ const MAX_PAGES = 5;
                             type="button"
                             [class]="'pill tone-' + tone(e.stageName)"
                             data-testid="day-stage"
+                            [class.rolled-back]="e.rolledBackAt"
+                            [attr.title]="note(e) ?? null"
                             aria-haspopup="menu"
                             (click)="menu($event, entryTarget(e))"
                             (contextmenu)="menu($event, entryTarget(e))"
                           >
                             <span aria-hidden="true">{{ mark(e) }}</span> {{ e.stageName }} ·
-                            {{ label(e.state) }}{{ e.late ? ' · Late' : '' }}
+                            {{ label(e) }}{{ e.late ? ' · Late' : '' }}
                             <span aria-hidden="true">▾</span>
                           </button>
                         }
@@ -935,6 +942,10 @@ const MAX_PAGES = 5;
       padding: 0;
       list-style: none;
     }
+    .chip.rolled-back,
+    .pill.rolled-back {
+      color: var(--si-sys-color-text-weak);
+    }
     .pill {
       border: 0;
       font: inherit;
@@ -1025,7 +1036,8 @@ export class ScheduleCalendar implements OnInit, OnDestroy {
   protected readonly error = signal<ApiError | null>(null);
   protected readonly milestonesError = signal<ApiError | null>(null);
   private readonly milestones = signal<Map<string, DayMilestone[]>>(new Map());
-  protected readonly label = stateLabel;
+  protected readonly label = statusLabel;
+  protected readonly note = rolledBackNote;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private load = 0;
 
@@ -1216,6 +1228,7 @@ export class ScheduleCalendar implements OnInit, OnDestroy {
 
   protected mark(e: ScheduleEntryInfo): string {
     if (e.late) return '!';
+    if (e.rolledBackAt) return '↩';
     return e.state === 'released' ? '✓' : '○';
   }
 

@@ -19,7 +19,7 @@ import { ActivatedRoute, Router } from '@angular/router';
 import { ApiError } from '../../api/api';
 import { VERSIONS_API, VersionInfo, provideVersionsApi } from '../../api/versions-api';
 import { ErrorState } from '../../states/error-state';
-import { stateLabel } from './versions.logic';
+import { stageBadge } from './versions.logic';
 import { Icon } from '../dashboard/icon';
 
 /**
@@ -163,7 +163,6 @@ export class VersionList implements OnInit {
   protected readonly loading = signal(true);
   protected readonly error = signal<ApiError | null>(null);
   protected readonly includeArchived = signal(false);
-  protected readonly label = stateLabel;
 
   protected readonly columns: TableColumn<VersionInfo>[] = [
     {
@@ -178,7 +177,7 @@ export class VersionList implements OnInit {
       header: 'Stages',
       testid: 'version-stages',
       value: () => '',
-      badges: (v) => v.stages.map((s) => `${s.stageName}: ${stateLabel(s.state)}`),
+      badges: (v) => v.stages.map(stageBadge),
     },
     {
       id: 'released',

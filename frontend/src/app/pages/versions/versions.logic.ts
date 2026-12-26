@@ -1,3 +1,5 @@
+import { formatDate } from '../../shared/dates';
+
 export type EventKind = 'planned' | 'released' | 'skipped' | 'rolledBack';
 
 export interface EventInfo {
@@ -136,6 +138,20 @@ export function stateLabel(state: string): string {
     default:
       return 'Not planned';
   }
+}
+
+/** The note of a rolled back stage, for tooltips; nothing for any other stage. */
+export function rolledBackNote(s: { rolledBackAt?: string }): string | undefined {
+  return s.rolledBackAt ? `rolled back ${formatDate(s.rolledBackAt)}` : undefined;
+}
+
+/** The chip of one stage in a table: muted, with a note, when rolled back. */
+export function stageBadge(
+  s: ReleaseStatus & { stageName: string },
+): string | { text: string; muted: string } {
+  const text = `${s.stageName}: ${statusLabel(s)}`;
+  const muted = rolledBackNote(s);
+  return muted ? { text, muted } : text;
 }
 
 const PLACES: [RegExp, string][] = [
