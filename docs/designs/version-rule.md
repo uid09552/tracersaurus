@@ -1,6 +1,6 @@
 # Design: a version rule per service
 
-Status: draft, **awaiting approval**. Nothing in `api/`, `docs/requirements/`, migrations, manifests or the code has changed. Reviewed once by two fresh-context reviewers; their findings are worked in, and this version was not reviewed again.
+Status: Approved by the user on 2026-12-26 ("yes, implement the version rule as designed") and implemented. Reviewed once by two fresh-context reviewers; their findings are worked in, and this version was not reviewed again.
 
 ## Problem
 

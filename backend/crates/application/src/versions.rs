@@ -17,8 +17,8 @@ use std::{
 };
 
 use tracersaurus_domain::{
-    FieldProblem, SortKey, TenantId, VersionString, check_tags, sort_key, truncate_to_micros,
-    unix_micros,
+    FieldProblem, SortKey, TenantId, VersionRule, VersionString, check_tags, sort_key,
+    truncate_to_micros, unix_micros,
 };
 
 use crate::{
@@ -448,4 +448,17 @@ impl Versions {
             .list(&context.tenant_id, service_id, &query)
             .await
     }
+}
+
+/// Why a new version may not be created under the service's rule (REQ-VER-012).
+/// Repositories call this in the transaction that would insert the version.
+pub fn rule_problem(
+    rule: Option<&VersionRule>,
+    pointer: &str,
+    version: &str,
+) -> Option<FieldProblem> {
+    rule.filter(|r| !r.allows(version)).map(|r| FieldProblem {
+        pointer: pointer.to_owned(),
+        message: r.requirement(),
+    })
 }

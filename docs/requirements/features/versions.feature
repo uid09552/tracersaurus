@@ -124,6 +124,53 @@ Feature: Service versions and release notes
     When I register the release "1.0.0" of "orders" in "shop"
     Then the response status is 409
 
+  @REQ-VER-012
+  Scenario Outline: A new version must follow the service's rule
+    Given the service "orders" has the version rule <rule>
+    When I put version "<version>" of "orders"
+    Then the response status is <status>
+
+    Examples:
+      | rule                  | version | status |
+      | semver                | 1.2.3   | 201    |
+      | semver                | v1.2.3  | 422    |
+      | regex "2027\\.[0-9]+" | 2027.4  | 201    |
+      | regex "2027\\.[0-9]+" | 2027.4a | 422    |
+      | regex "\\d{4}\\.\\d+" | 2027.4  | 201    |
+
+  @REQ-VER-012
+  Scenario: Existing versions are not checked
+    Given "orders" has versions "old-1"
+    And the service "orders" has the version rule semver
+    When I put version "old-1" of "orders" with release notes "still editable"
+    Then the response status is 200
+
+  @REQ-VER-012
+  Scenario: A release call with a refused version stores nothing
+    Given the service "orders" has the version rule semver
+    When I register the release "v2" of "orders" in "shop" at stage "prod"
+    Then the response status is 422
+    And "orders" has no versions
+
+  @REQ-VER-012
+  Scenario: A release call for an existing version is not checked
+    Given "orders" has versions "old-1"
+    And the service "orders" has the version rule semver
+    When I register the release "old-1" of "orders" in "shop" at stage "prod"
+    Then the response status is 200
+
+  @REQ-SVC-008
+  Scenario: A rule can be removed
+    Given the service "orders" has the version rule semver
+    When I remove the version rule of "orders"
+    And I put version "v1" of "orders"
+    Then the response status is 201
+
+  @REQ-SVC-008
+  Scenario: A broken pattern is refused
+    When I set the version rule of "orders" to regex "("
+    Then the response status is 422
+
   @REQ-VER-009
   Scenario: An unknown stage stores nothing and names the valid ones
     When I register the release "1.0.0" of "billing" in "shop" at stage "nope"

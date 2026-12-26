@@ -272,3 +272,36 @@ async fn archived_things_are_refused() -> TestResult {
     assert_eq!(f.counts().await?, "1 1 1");
     f.db.drop().await
 }
+
+/// REQ-VER-012: the rule is checked in the transaction, for new versions only.
+#[tokio::test]
+async fn a_new_version_must_follow_the_rule_of_the_service() -> TestResult {
+    let mut f = fixture().await?;
+    let mut old = release(None, None);
+    old.version = "old-1".to_owned();
+    old.stage = None;
+    f.releases
+        .register(&f.acme, old.clone())
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    sql_query("UPDATE services SET version_format = 'semver'")
+        .execute(&mut f.owner)
+        .await?;
+    let mut new = release(None, None);
+    new.version = "v2".to_owned();
+    let refused = f.releases.register(&f.acme, new).await;
+    assert!(
+        matches!(&refused, Err(ReleaseError::Invalid { problems, .. }) if problems[0].pointer == "/version"),
+        "{refused:?}"
+    );
+    assert_eq!(f.counts().await?, "1 1 0");
+    old.stage = Some("Prod".to_owned());
+    let staged = f
+        .releases
+        .register(&f.acme, old)
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    assert!(!staged.created);
+    assert_eq!(f.counts().await?, "1 1 1");
+    f.db.drop().await
+}

@@ -20,3 +20,4 @@ REQ-VER-001 to REQ-VER-003 are defined in the [glossary](00-glossary.md#3-versio
 | REQ-VER-009 | `registerRelease` registers a service version by project, service name and version in one call. A missing service or version is created; release notes and tags are optional. A refused call stores nothing. Approved by uid09552, 2026-12-26 (with REQ-VER-010 and REQ-VER-011). |
 | REQ-VER-010 | With a stage, the same call records a release, or a plan when `kind` is `planned`. A release without a date is recorded now. A release with a date after today (UTC) and a plan without a date get 422. |
 | REQ-VER-011 | Repeating a `registerRelease` call records no second event, also when two run at once. A stage already released on another date gets 409. |
+| REQ-VER-012 | When a service has a version rule, a new version that does not follow it gets 422 and nothing is stored. Existing versions are not checked and stay usable. |

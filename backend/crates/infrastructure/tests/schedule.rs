@@ -151,6 +151,7 @@ impl Fixture {
                     description: None,
                     purl: None,
                     tags: BTreeMap::new(),
+                    version_rule: None,
                     actor: actor(),
                     at: UNIX_EPOCH + Duration::from_micros(1_800_000_000_000_000),
                 },

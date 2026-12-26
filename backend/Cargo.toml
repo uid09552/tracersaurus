@@ -42,6 +42,9 @@ rustls-native-certs = "0.8"
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
 jsonwebtoken = { version = "12", default-features = false, features = ["rust_crypto"] }
 packageurl = { version = "0.7", default-features = false }
+# Version rules of a service (REQ-VER-012): the standard library has no regular
+# expressions. Linear-time matching; `unicode-perl` for `\d`, `\w` and `\s`.
+regex = { version = "1.13", default-features = false, features = ["std", "unicode-perl"] }
 thiserror = "2"
 utoipa = { version = "6", default-features = false, features = ["macros"] }
 # Swagger UI under /swagger (ADR 0026); `vendored` embeds the UI files, so the build downloads nothing.

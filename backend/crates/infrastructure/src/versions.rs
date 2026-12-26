@@ -12,6 +12,7 @@ use std::{collections::BTreeMap, future::Future, pin::Pin};
 use diesel::{
     dsl::sql,
     prelude::*,
+    sql_query,
     sql_types::{BigInt, Bool, Nullable, Text},
 };
 use diesel_async::RunQueryDsl;
@@ -20,13 +21,14 @@ use tracersaurus_application::{
     services::TagFilter,
     versions::{
         Lookup, VersionChange, VersionError, VersionItem, VersionQuery, VersionRecord,
-        VersionRepository, VersionSort,
+        VersionRepository, VersionSort, rule_problem,
     },
 };
-use tracersaurus_domain::TenantId;
+use tracersaurus_domain::{FieldProblem, TenantId};
 
 use crate::{
     db::{self, DbError, Pool, TenantWork},
+    services::rule_of,
     sqltime::{from_micros, micros, ts, ts_opt},
 };
 
@@ -221,6 +223,33 @@ pub(crate) async fn insert(
     Ok(item_from(row))
 }
 
+/// Why `version` may not be created for the service: its rule (REQ-VER-012),
+/// read in the transaction that would insert the version.
+pub(crate) async fn refusal(
+    conn: &mut diesel_async::AsyncPgConnection,
+    service_id: &str,
+    pointer: &str,
+    version: &str,
+) -> Result<Option<FieldProblem>, diesel::result::Error> {
+    #[derive(QueryableByName)]
+    struct Stored {
+        #[diesel(sql_type = Nullable<Text>)]
+        format: Option<String>,
+        #[diesel(sql_type = Nullable<Text>)]
+        pattern: Option<String>,
+    }
+    let stored: Option<Stored> = sql_query(
+        "SELECT version_format AS format, version_pattern AS pattern \
+         FROM services WHERE id = as_uuid($1)",
+    )
+    .bind::<Text, _>(service_id.to_owned())
+    .get_result(conn)
+    .await
+    .optional()?;
+    let rule = stored.and_then(|s| rule_of(s.format.as_deref(), s.pattern.as_deref()));
+    Ok(rule_problem(rule.as_ref(), pointer, version))
+}
+
 /// The version with this string, locked until the transaction ends.
 pub(crate) async fn locked(
     conn: &mut diesel_async::AsyncPgConnection,
@@ -289,6 +318,8 @@ enum Outcome<T> {
     Done(T),
     NoService,
     Stale,
+    /// The version does not follow the rule of the service.
+    Refused(FieldProblem),
 }
 
 impl VersionRepository for PgVersionRepository {
@@ -336,6 +367,11 @@ impl VersionRepository for PgVersionRepository {
                     let Some(project_id) = project_of(conn, &record.service_id).await? else {
                         return Ok(Outcome::NoService);
                     };
+                    if let Some(problem) =
+                        refusal(conn, &record.service_id, "#/path/version", &record.version).await?
+                    {
+                        return Ok(Outcome::Refused(problem));
+                    }
                     Ok(Outcome::Done(insert(conn, &project_id, &record).await?))
                 }
                 .boxed()
@@ -344,6 +380,7 @@ impl VersionRepository for PgVersionRepository {
             .map_err(error)?;
             match outcome {
                 Outcome::Done(item) => Ok(item),
+                Outcome::Refused(problem) => Err(VersionError::Invalid(vec![problem])),
                 _ => Err(VersionError::NotFound),
             }
         })
@@ -556,6 +593,7 @@ impl VersionRepository for PgVersionRepository {
                 Outcome::Done(item) => Ok(item),
                 Outcome::Stale => Err(VersionError::PreconditionFailed),
                 Outcome::NoService => Err(VersionError::NotFound),
+                Outcome::Refused(problem) => Err(VersionError::Invalid(vec![problem])),
             }
         })
     }

@@ -1,4 +1,4 @@
-import { AppCheckbox, AppInput, AppTextarea } from '../../shared/fields';
+import { AppCheckbox, AppInput, AppSelect, AppTextarea } from '../../shared/fields';
 import { VersionList } from '../versions/version-list';
 import { HistoryTable } from '../../shared/history-table';
 import { Icon } from '../dashboard/icon';
@@ -13,6 +13,7 @@ import {
   ServiceInfo,
   StageInfo,
 } from '../../api/api';
+import type { ServiceUpdate } from '../../api/generated/types.gen';
 import { SessionService } from '../../auth/session.service';
 import { ErrorState } from '../../states/error-state';
 import { BoardEntry, BoardPanel } from '../../shared/board';
@@ -35,6 +36,7 @@ import { ServiceSnippets } from './service-snippets';
   imports: [
     AppCheckbox,
     AppInput,
+    AppSelect,
     AppTextarea,
     VersionList,
     HistoryTable,
@@ -85,6 +87,33 @@ import { ServiceSnippets } from './service-snippets';
                 [value]="description"
                 (valueChange)="description = $event.detail"
               ></app-textarea>
+            </div>
+            <div>
+              <app-select
+                data-testid="detail-version-rule"
+                label="Version rule"
+                helperText="Checked for new versions only"
+                [disabled]="!session.canWrite()"
+                [value]="ruleFormat()"
+                (valueChange)="ruleFormat.set($any($event.detail))"
+              >
+                <ix-select-item label="Any version" value="none" />
+                <ix-select-item label="SemVer 2.0.0" value="semver" />
+                <ix-select-item label="Regular expression" value="regex" />
+              </app-select>
+              @if (ruleFormat() === 'regex') {
+                <app-input
+                  data-testid="detail-version-pattern"
+                  label="Pattern (must match the whole version)"
+                  [disabled]="!session.canWrite()"
+                  [value]="rulePattern"
+                  (valueChange)="rulePattern = $event.detail"
+                  [invalid]="!!messages()['versionRule']"
+                ></app-input>
+              }
+              @if (messages()['versionRule']; as message) {
+                <p role="alert" data-testid="error-version-rule">{{ message }}</p>
+              }
             </div>
             @if (session.canWrite()) {
               <div class="form-actions">
@@ -246,6 +275,8 @@ export class ServiceDetail implements OnInit {
 
   protected purl = '';
   protected description = '';
+  protected readonly ruleFormat = signal<'none' | 'semver' | 'regex'>('none');
+  protected rulePattern = '';
   protected readonly tagsValid = signal(true);
 
   /** A plain link that routes inside the app (`RouterLink` would land in the first bundle). */
@@ -291,6 +322,8 @@ export class ServiceDetail implements OnInit {
     this.purl = service.purl ?? '';
     this.description = service.description ?? '';
     this.tags.set({ ...service.tags });
+    this.ruleFormat.set(service.versionRule?.format ?? 'none');
+    this.rulePattern = service.versionRule?.pattern ?? '';
   }
 
   private applyRules(rules: {
@@ -330,12 +363,22 @@ export class ServiceDetail implements OnInit {
     }
   }
 
+  /** The rule to send, only when the form differs from what is saved. */
+  private ruleChange(): Pick<ServiceUpdate, 'versionRule'> {
+    const format = this.ruleFormat();
+    const pattern = format === 'regex' ? this.rulePattern : undefined;
+    const saved = this.service()?.versionRule;
+    if (format === (saved?.format ?? 'none') && pattern === saved?.pattern) return {};
+    return { versionRule: { format, ...(pattern ? { pattern } : {}) } };
+  }
+
   protected async saveDetails(): Promise<void> {
-    this.messages.update((m) => ({ ...m, details: '', purl: '' }));
+    this.messages.update((m) => ({ ...m, details: '', purl: '', versionRule: '' }));
     try {
       const updated = await this.api.updateService(this.serviceId, this.etag, {
         description: this.description,
         ...(this.purl ? { purl: this.purl } : {}),
+        ...this.ruleChange(),
       });
       this.service.set(updated);
       this.etag = (await this.api.service(this.serviceId)).etag;
@@ -344,7 +387,11 @@ export class ServiceDetail implements OnInit {
       this.messages.update((m) => ({
         ...m,
         purl: errors['purl'] ?? '',
-        details: errors['purl'] ? '' : (errors['form'] ?? errors['description'] ?? ''),
+        versionRule: errors['versionRule'] ?? '',
+        details:
+          errors['purl'] || errors['versionRule']
+            ? ''
+            : (errors['form'] ?? errors['description'] ?? ''),
       }));
     }
   }

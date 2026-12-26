@@ -174,6 +174,15 @@ async fn store(
         Some(version) if version.archived => return Ok(Err(ReleaseError::VersionArchived)),
         Some(version) => version,
         None => {
+            if let Some(problem) =
+                versions::refusal(conn, &service_id, "/version", &record.version.version).await?
+            {
+                // The service exists, or it has no rule: nothing was written.
+                return Ok(Err(ReleaseError::Invalid {
+                    problems: vec![problem],
+                    allowed: vec![],
+                }));
+            }
             let mut new = record.version.clone();
             new.service_id = service_id;
             versions::insert(conn, project_id, &new).await?

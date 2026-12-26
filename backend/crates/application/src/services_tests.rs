@@ -6,13 +6,13 @@ use std::{
     time::{Duration, UNIX_EPOCH},
 };
 
-use tracersaurus_domain::{Role, TenantId, TenantName};
+use tracersaurus_domain::{Role, TenantId, TenantName, VersionRule};
 
 use crate::{
     auth::{AuthContext, AuthMethod},
     ports::{AuditEvent, AuditLog, FixedClock},
     projects::{NewProject, Projects, SortField},
-    services::{NewService, ServiceError, ServicePatch, ServiceQuery, Services},
+    services::{NewService, ServiceError, ServicePatch, ServiceQuery, Services, VersionRuleInput},
     testing::InMemoryProjects,
 };
 
@@ -84,12 +84,14 @@ fn new(name: &str) -> NewService {
         description: None,
         purl: None,
         tags: BTreeMap::new(),
+        version_rule: None,
     }
 }
 
 fn tagged(name: &str, key: &str, value: &str) -> NewService {
     NewService {
         tags: BTreeMap::from([(key.to_owned(), value.to_owned())]),
+        version_rule: None,
         ..new(name)
     }
 }
@@ -298,6 +300,7 @@ async fn update_checks_in_the_promised_order() {
     let empty = ServicePatch::default();
     let bad_tags = ServicePatch {
         tags: Some(BTreeMap::from([("Bad".to_owned(), String::new())])),
+        version_rule: None,
         ..ServicePatch::default()
     };
     let up = |who: &AuthContext, id: &str, m: Option<&str>, p: ServicePatch| {
@@ -388,4 +391,93 @@ async fn another_tenant_cannot_read_a_service() {
         w.services.get(&me, "x").await.err(),
         Some(ServiceError::NotFound)
     );
+}
+
+fn rule(format: &str, pattern: Option<&str>) -> Option<VersionRuleInput> {
+    Some(VersionRuleInput {
+        format: format.to_owned(),
+        pattern: pattern.map(str::to_owned),
+    })
+}
+
+#[tokio::test]
+async fn a_version_rule_is_set_replaced_and_removed() {
+    let w = world();
+    let who = context(ACME, "acme");
+    let shop = project(&w, &who, "shop").await;
+    let mut input = new("orders");
+    input.version_rule = rule("semver", None);
+    let made = w.services.create(&who, &shop, input).await.unwrap();
+    assert_eq!(made.version_rule, Some(VersionRule::SemVer));
+
+    let patch = |version_rule| ServicePatch {
+        version_rule,
+        ..ServicePatch::default()
+    };
+    let changed = w
+        .services
+        .update(
+            &who,
+            &made.id,
+            Some(&made.etag()),
+            patch(rule("regex", Some("v[0-9]+"))),
+        )
+        .await
+        .unwrap();
+    assert_eq!(changed.version_rule, VersionRule::pattern("v[0-9]+").ok());
+    // Another change leaves the rule alone.
+    let described = w
+        .services
+        .update(
+            &who,
+            &made.id,
+            Some(&changed.etag()),
+            ServicePatch {
+                description: Some("x".to_owned()),
+                ..ServicePatch::default()
+            },
+        )
+        .await
+        .unwrap();
+    assert!(described.version_rule.is_some());
+    let cleared = w
+        .services
+        .update(
+            &who,
+            &made.id,
+            Some(&described.etag()),
+            patch(rule("none", None)),
+        )
+        .await
+        .unwrap();
+    assert_eq!(cleared.version_rule, None);
+}
+
+#[tokio::test]
+async fn a_bad_version_rule_is_refused_at_its_field() {
+    let w = world();
+    let who = context(ACME, "acme");
+    let shop = project(&w, &who, "shop").await;
+    for (input_rule, pointer) in [
+        (rule("regex", Some("(")), "/versionRule/pattern"),
+        (rule("calver", None), "/versionRule/format"),
+        // `none` only removes a rule.
+        (rule("none", None), "/versionRule/format"),
+    ] {
+        let mut input = new("orders");
+        input.version_rule = input_rule;
+        let refused = w.services.create(&who, &shop, input).await.unwrap_err();
+        assert_eq!(pointers(refused), [pointer]);
+    }
+    let made = w.services.create(&who, &shop, new("orders")).await.unwrap();
+    let patch = ServicePatch {
+        version_rule: rule("regex", None),
+        ..ServicePatch::default()
+    };
+    let refused = w
+        .services
+        .update(&who, &made.id, Some(&made.etag()), patch)
+        .await
+        .unwrap_err();
+    assert_eq!(pointers(refused), ["/versionRule/pattern"]);
 }

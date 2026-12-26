@@ -96,6 +96,7 @@ async fn seed(
                 description: None,
                 purl: None,
                 tags: BTreeMap::new(),
+                version_rule: None,
             },
         )
         .await

@@ -6,13 +6,13 @@ use std::{
     time::{Duration, UNIX_EPOCH},
 };
 
-use tracersaurus_domain::{Role, TenantId, TenantName};
+use tracersaurus_domain::{FieldProblem, Role, TenantId, TenantName};
 
 use crate::{
     auth::{AuthContext, AuthMethod},
     ports::{AuditEvent, AuditLog, FixedClock},
     projects::{NewProject, Projects},
-    services::{NewService, Services},
+    services::{NewService, ServicePatch, Services, VersionRuleInput},
     testing::InMemoryProjects,
     versions::{
         VersionError, VersionItem, VersionPatch, VersionPut, VersionQuery, VersionSort, Versions,
@@ -48,6 +48,7 @@ fn context(tenant: &str, name: &str) -> AuthContext {
 }
 
 struct World {
+    services: Services,
     versions: Versions,
     service: String,
     who: AuthContext,
@@ -83,12 +84,14 @@ async fn world() -> World {
                 description: None,
                 purl: None,
                 tags: BTreeMap::new(),
+                version_rule: None,
             },
         )
         .await
         .unwrap_or_else(|e| unreachable!("{e:?}"))
         .id;
     World {
+        services,
         versions: Versions::new(store.clone(), clock, events),
         service,
         who,
@@ -564,4 +567,41 @@ async fn the_same_put_repeated_always_gives_the_same_result() {
         assert_eq!(second, first, "case {case}, {version}");
         assert_eq!(third, first, "case {case}, {version}");
     }
+}
+
+async fn semver_only(w: &World) {
+    let current = w.services.get(&w.who, &w.service).await.unwrap();
+    let patch = ServicePatch {
+        version_rule: Some(VersionRuleInput {
+            format: "semver".to_owned(),
+            pattern: None,
+        }),
+        ..ServicePatch::default()
+    };
+    w.services
+        .update(&w.who, &w.service, Some(&current.etag()), patch)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn the_rule_of_the_service_refuses_only_new_versions() {
+    let w = world().await;
+    put(&w, "old-1", VersionPut::default()).await.unwrap();
+    semver_only(&w).await;
+
+    let refused = put(&w, "v1.2.3", VersionPut::default()).await;
+    assert_eq!(
+        refused,
+        Err(VersionError::Invalid(vec![FieldProblem {
+            pointer: "#/path/version".to_owned(),
+            message: "must be a SemVer 2.0.0 version".to_owned(),
+        }]))
+    );
+    assert!(put(&w, "1.2.3", VersionPut::default()).await.unwrap().1);
+    assert!(!put(&w, "old-1", notes("still editable")).await.unwrap().1);
+    assert_eq!(
+        listed(&w, query(VersionSort::Version, false)).await.len(),
+        2
+    );
 }

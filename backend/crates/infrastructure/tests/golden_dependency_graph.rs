@@ -205,6 +205,7 @@ async fn the_graph_matches_the_golden_answers() -> TestResult {
                             description: None,
                             purl: body["purl"].as_str().map(str::to_owned),
                             tags: BTreeMap::new(),
+                            version_rule: None,
                         },
                     )
                     .await

@@ -16,6 +16,7 @@ interface MockService {
   description?: string;
   purl?: string;
   tags: Record<string, string>;
+  versionRule?: { format: string; pattern?: string };
   archived: boolean;
   version: number;
 }
@@ -75,6 +76,7 @@ export async function mockSettings(page: Page): Promise<Settings> {
     name: s.name,
     ...(s.description ? { description: s.description } : {}),
     ...(s.purl ? { purl: s.purl } : {}),
+    ...(s.versionRule ? { versionRule: s.versionRule } : {}),
     tags: s.tags,
     archived: s.archived,
     audit,
@@ -224,7 +226,16 @@ export async function mockSettings(page: Page): Promise<Settings> {
       if (request.headers()['if-match'] !== `"${service.version}"`) {
         return route.fulfill(problem(412, 'Precondition failed'));
       }
-      Object.assign(service, request.postDataJSON() as object, { version: service.version + 1 });
+      const patch = request.postDataJSON() as Partial<MockService>;
+      if (patch.versionRule?.pattern === '(') {
+        return route.fulfill(
+          problem(422, 'Unprocessable', {
+            errors: [{ pointer: '/versionRule/pattern', message: 'must be a regular expression' }],
+          }),
+        );
+      }
+      Object.assign(service, patch, { version: service.version + 1 });
+      if (service.versionRule?.format === 'none') delete service.versionRule;
     }
     return route.fulfill({ headers: { etag: `"${service.version}"` }, json: serviceView(service) });
   });

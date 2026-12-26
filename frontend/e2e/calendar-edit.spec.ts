@@ -220,6 +220,31 @@ test.describe('editing in the calendar (REQ-SCH-013)', () => {
     });
   });
 
+  test('a version the service rule refuses is explained on the form (REQ-VER-012)', async ({
+    page,
+  }) => {
+    await open(page);
+    await page.route(`**/api/v1/services/${SERVICE}/versions/v2`, (route) =>
+      route.fulfill({
+        status: 422,
+        contentType: 'application/problem+json',
+        json: {
+          type: 'about:blank',
+          title: 'Unprocessable',
+          status: 422,
+          errors: [{ pointer: '#/path/version', message: 'must be a SemVer 2.0.0 version' }],
+        },
+      }),
+    );
+    await cell(page, '2027-01-21').locator('[data-testid="cell-open"]').click();
+    await item(page, 'new-release').click();
+    await choose(page, 'edit-service', SERVICE);
+    await type(page, 'edit-version', 'v2');
+    await choose(page, 'edit-stage', 'stage-prod');
+    await save(page);
+    await expect(byId(page, 'edit-error')).toHaveText('must be a SemVer 2.0.0 version');
+  });
+
   test('a release train is edited with its ETag, and removed after a question', async ({
     page,
   }) => {

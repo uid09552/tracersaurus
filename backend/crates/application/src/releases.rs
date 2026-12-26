@@ -413,6 +413,7 @@ impl Releases {
                 description: None,
                 purl: None,
                 tags: BTreeMap::new(),
+                version_rule: None,
                 actor: actor.clone(),
                 at: now,
             },
