@@ -12,6 +12,7 @@ export const KINDS: Record<string, string> = {
   dependency: 'Dependency',
   sbom: 'SBOM',
   sprint: 'Sprint',
+  webhook: 'Webhook',
 };
 
 const LONGEST = 120;
