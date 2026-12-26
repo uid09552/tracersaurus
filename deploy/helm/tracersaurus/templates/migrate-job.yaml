@@ -35,6 +35,9 @@ spec:
                 secretKeyRef:
                   name: {{ required "database.existingSecret is required" .Values.database.existingSecret }}
                   key: {{ .Values.database.key }}
+            {{- with include "tracersaurus.webhookEnv" . }}
+            {{- . | nindent 12 }}
+            {{- end }}
             {{- with .Values.migration.changeLogRetentionDays }}
             - name: TRACERSAURUS_CHANGE_LOG_RETENTION_DAYS
               value: {{ . | int | quote }}
