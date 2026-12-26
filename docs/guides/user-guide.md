@@ -29,7 +29,7 @@ Open the address your operator gave you and sign in with your organization's log
 | Projects | Create projects and open their services, stages and settings. |
 | Services and versions (open a project first) | Create versions, write release notes and tags, record stage events, upload an SBOM, and see **Used by**: the versions that depend on this one. |
 | Release trains (per project) | Plan trains, add versions, set milestones. |
-| Staging board (per project) | See which version is in which stage right now. |
+| Staging board (per project) | See which version is in which stage right now. Pick a past date to see what was published at the end of that day (UTC), by the events as corrected today. |
 | Search | Find a package by name or package URL and see every service version that carries it, directly or through other packages. Use it when a vulnerability is announced elsewhere to see which versions carry the package. Tracersaurus does not match vulnerabilities itself, and the result is only as complete as the SBOMs uploaded: versions without an SBOM do not appear, and archived versions are hidden unless you ask for them. |
 | Releases | List what shipped and when, as a sortable table. |
 | Calendar | See planned and released stage dates in a month or week grid. Released entries have a solid edge, planned ones a dashed edge, late ones are marked *Late*. Milestones of release trains appear as ◆ on their planned day, with the train and whether they are reached or open; a stage state filter hides them. Filters, the view and the day are in the address, so you can share it. *Show as table* opens the same range in Releases. |

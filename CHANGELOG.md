@@ -10,6 +10,7 @@ All notable changes. Format: [Keep a Changelog](https://keepachangelog.com/en/1.
 * Projects, services, versions, stages, stage events, release trains and milestones.
 * `POST /api/v1/releases` (`registerRelease`, MCP `register_release`): a pipeline registers a service, its version, and a release or plan at a stage in one call. See [pipelines.md](docs/guides/pipelines.md).
 * Rolling back a release: the stage event kind `rolledBack`, `rolledBackAt` on a stage status and a schedule entry; the staging board and the dependents filter by stage show only published versions. All pods must run this version before the first rollback ([helm.md](docs/guides/helm.md)).
+* The staging board on a past date: `asOf` on `getStagingBoard` (MCP `get_staging_board`) shows what was published at a time, without planned versions, including what was archived since.
 * SBOM upload (CycloneDX, SPDX), background parsing, package search and dependency graph, reverse lookup of dependents.
 * MCP endpoint `/mcp` with a tool contract (`api/mcp-tools.json`), see [mcp.md](docs/guides/mcp.md).
 * Per-tenant quotas.
