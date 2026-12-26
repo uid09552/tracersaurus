@@ -1,11 +1,13 @@
-//! The signing secrets of webhooks (ADR 0028). A secret is not stored: it is
-//! derived from the operator's `webhook_signing_key`, so a database leak does
+//! The signing secrets and signatures of webhooks (ADR 0028). A secret is not
+//! stored: it is derived from the operator's `webhook_signing_key`, so a database leak does
 //! not reveal it, and changing the key changes every secret.
 
 use hmac::{Hmac, KeyInit, Mac};
 use sha2::Sha256;
 use tracersaurus_application::webhooks::{SigningSecret, SigningSecrets};
 use tracersaurus_domain::TenantId;
+
+use crate::config::Config;
 
 /// Shortest accepted signing key, in bytes.
 pub const KEY_BYTES_MIN: usize = 32;
@@ -55,6 +57,20 @@ fn base64_encode(bytes: &[u8]) -> String {
     text
 }
 
+/// The `webhook-signature` header of the Standard Webhooks convention: `v1,` and
+/// the base64 HMAC-SHA256 of `id.timestamp.body` under the secret's bytes.
+/// `None` for a secret that is not `whsec_` and base64.
+pub fn signature(secret: &SigningSecret, id: &str, timestamp: u64, body: &[u8]) -> Option<String> {
+    let key = base64_decode(secret.expose().strip_prefix("whsec_")?)?;
+    let mut mac = Hmac::<Sha256>::new_from_slice(&key).ok()?;
+    mac.update(format!("{id}.{timestamp}.").as_bytes());
+    mac.update(body);
+    Some(format!(
+        "v1,{}",
+        base64_encode(&mac.finalize().into_bytes())
+    ))
+}
+
 /// Derives the signing secrets from the operator's key.
 pub struct DerivedSecrets {
     key: Option<Vec<u8>>,
@@ -64,6 +80,15 @@ impl DerivedSecrets {
     /// `key` is the decoded `webhook_signing_key`, if one is configured.
     pub fn new(key: Option<Vec<u8>>) -> Self {
         Self { key }
+    }
+
+    pub fn from_config(config: &Config) -> Self {
+        Self::new(
+            config
+                .webhook_signing_key
+                .as_ref()
+                .and_then(|secret| base64_decode(secret.expose())),
+        )
     }
 }
 
@@ -111,6 +136,22 @@ mod tests {
         ] {
             assert_eq!(base64_decode(bad), None, "{bad}");
         }
+    }
+
+    /// REQ-WHK-005: the published example of Standard Webhooks.
+    #[test]
+    fn req_whk_005_a_signature_follows_standard_webhooks() {
+        let secret = SigningSecret::new("whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw".to_owned());
+        assert_eq!(
+            signature(
+                &secret,
+                "msg_p5jXN8AQM9LWM0D4loKWxJek",
+                1_614_265_330,
+                br#"{"test": 2432232314}"#,
+            )
+            .as_deref(),
+            Some("v1,g0hM9SsE+OTPJTGt/tmIKtSyZlE3uFJELVlNIOLJ1OE=")
+        );
     }
 
     /// REQ-WHK-002. The expected value was computed apart, with Python's `hmac`,

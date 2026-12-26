@@ -9,6 +9,11 @@ mod jwks;
 mod server;
 mod tenants;
 mod tls;
+#[cfg(test)]
+mod tls_testing;
+#[cfg(test)]
+mod webhook_delivery_tests;
+mod webhook_sender;
 mod webhooks;
 mod worker;
 

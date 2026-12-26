@@ -54,12 +54,7 @@ use tracersaurus_infrastructure::{
     PgWebhookRepository, SystemClock, TracingAuditLog, db,
 };
 
-use crate::{
-    auth,
-    config::Config,
-    database, devmode,
-    webhooks::{DerivedSecrets, base64_decode},
-};
+use crate::{auth, config::Config, database, devmode, webhooks::DerivedSecrets};
 
 /// `dev` is the role of the dev user when `--dev-mode` is on.
 pub async fn serve(config: Config, dev: Option<Role>) -> anyhow::Result<()> {
@@ -263,14 +258,10 @@ pub async fn serve(config: Config, dev: Option<Role>) -> anyhow::Result<()> {
 fn webhooks(config: &Config, pool: &db::Pool) -> anyhow::Result<Webhooks> {
     let policy = WebhookPolicy::new(&config.webhook_allowed_hosts, &config.webhook_private_hosts)
         .map_err(anyhow::Error::msg)?;
-    let key = config
-        .webhook_signing_key
-        .as_ref()
-        .and_then(|secret| base64_decode(secret.expose()));
     Ok(Webhooks::new(
         Arc::new(PgWebhookRepository::new(pool.clone())),
         Arc::new(policy),
-        Arc::new(DerivedSecrets::new(key)),
+        Arc::new(DerivedSecrets::from_config(config)),
         Arc::new(SystemClock),
         Arc::new(TracingAuditLog),
     ))
