@@ -1,6 +1,6 @@
 # Design: the staging board on a past date
 
-Status: **proposal, awaiting approval.** Nothing here is implemented. It changes the API contract and what users see (AGENTS.md rules 1 and 2). It needs [roll-back-release.md](roll-back-release.md) first: without rollbacks the past cannot be told correctly, and it reads that design's table.
+Status: **approved by the user on 2026-12-26** ("yes, implement all three plans as designed"), being implemented. It changes the API contract and what users see (AGENTS.md rules 1 and 2). It needs [roll-back-release.md](roll-back-release.md) first: without rollbacks the past cannot be told correctly, and it reads that design's table.
 
 ## Problem
 

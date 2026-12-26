@@ -1,6 +1,6 @@
 # Design: webhooks for releases
 
-Status: **proposal, awaiting approval.** Nothing here is implemented. It adds operations, two tables, two direct dependencies and a new trust boundary (outbound calls to addresses users enter), so it also needs an ADR; the text proposed for ADR 0028 is at the end. It needs [roll-back-release.md](roll-back-release.md) first, for the `rolledBack` event.
+Status: **approved by the user on 2026-12-26** ("yes, implement all three plans as designed"), being implemented. It adds operations, two tables, two direct dependencies and a new trust boundary (outbound calls to addresses users enter), so it also needs an ADR; the text proposed for ADR 0028 is at the end. It needs [roll-back-release.md](roll-back-release.md) first, for the `rolledBack` event.
 
 ## Problem
 

@@ -1,6 +1,6 @@
 # Design: roll back a release
 
-Status: **proposal, awaiting approval.** Nothing here is implemented. It changes the API contract, the database schema and release semantics (AGENTS.md rules 1, 2 and 9). It takes the `withdrawn` event out of [stage-publish-policy.md](stage-publish-policy.md), under a new name: the UI and the contract already say "withdrawn" for archived versions. The publish modes `block` and `overwrite` stay there and are not part of this.
+Status: **approved by the user on 2026-12-26** ("yes, implement all three plans as designed"), being implemented. It changes the API contract, the database schema and release semantics (AGENTS.md rules 1, 2 and 9). It takes the `withdrawn` event out of [stage-publish-policy.md](stage-publish-policy.md), under a new name: the UI and the contract already say "withdrawn" for archived versions. The publish modes `block` and `overwrite` stay there and are not part of this.
 
 ## Problem
 
