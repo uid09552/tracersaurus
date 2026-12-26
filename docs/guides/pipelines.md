@@ -25,12 +25,13 @@ The page of a service has this command filled in, under "API snippets".
 
 The answer is the version with the state of every stage: 201 if the call created the version, 200 otherwise.
 
-* **Repeating the call is safe** and records nothing new. It needs no `Idempotency-Key`.
+* **Repeating the call is safe** and records nothing new, unless the version was rolled back from the stage in between (see below). It needs no `Idempotency-Key`.
 * **Leave out `date`** when you record a release as it happens. A job that sends its own current date gets 409 when it runs again the next day.
 * **409** also means: the stage was released on another date (`stage-already-released`; correct it with `recordStageEvent` and `supersedes`), a plan for a skipped stage, or an archived project, service or version. Nothing is restored.
 * **422** lists every wrong field. For an unknown stage, `allowed` names the active ones.
 * A refused call stores nothing.
 * Release notes and tags that are sent again overwrite edits made in the UI since.
+* **After a rollback** (a `rolledBack` stage event), a call without `date` or with today's records the release again: the version is published to the stage. A call with the date of an earlier release records nothing. So a call *without* a date that is only retried after a rollback publishes the version again, because it says "released now". That is right if the job really deploys. If it may be a mere retry, send `date`: the retry is then safe on the day of its release.
 
 ## Two calls: the script
 
@@ -45,7 +46,7 @@ Use the two older calls if you need the exact release time (`actualAt`) or alrea
 ## The two calls
 
 1. `PUT /api/v1/services/{serviceId}/versions/{version}` (`putServiceVersion`): creates the version (201) or updates notes and tags (200). Safe to repeat. An archived version answers 409 `version-archived`, and the script stops.
-2. `POST /api/v1/service-versions/{id}/stage-events` (`recordStageEvent`) with `{"stageId": …, "kind": "released"}` and an `Idempotency-Key`. The script derives the key from service, version, stage and time, so re-running the job returns the first event (200). A different release time for a stage that is already released is 409: correct it with a superseding event in the UI.
+2. `POST /api/v1/service-versions/{id}/stage-events` (`recordStageEvent`) with `{"stageId": …, "kind": "released"}` and an `Idempotency-Key`. The script derives the key from service, version, stage and time, so re-running the job returns the first event (200). A different release time for a stage that is released and not rolled back is 409: correct it with a superseding event in the UI. To record a rollback, send `{"stageId": …, "kind": "rolledBack", "reason": …}` with its own `Idempotency-Key`.
 
 In both forms, the events of a key are recorded with the key's ID as the actor and the source `ci`.
 

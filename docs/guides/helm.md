@@ -49,6 +49,8 @@ Required values are checked when rendering; a missing one fails with its name. T
 
 **Upgrading from a chart with `oidc.uiClientId`** (breaking): create the session Secret above and set `oidc.sessionSecret.existingSecret`; change the identity provider's client from a public single-page client to the confidential gateway client with the two redirect addresses ([Keycloak](oidc-keycloak.md), [Auth0](oidc-auth0.md)); remove `oidc.uiClientId`; then `helm upgrade`. Users sign in again once. The database must be reachable from the migration job and the backend; the identity provider from the backend and the gateway.
 
+**Upgrading to rollbacks** (migration `2027-01-06-000000_stage_rollback`): all backend and worker pods must run the new version before the first rollback is recorded, because older code reads a `rolledBack` event as a plan. The migration fills a new table from the existing stage events; on a very large database this takes about as long as the upgrade that added the staging board's derived table ([ADR 0024](../decisions/0024-current-stage-status.md)). Once a rollback is recorded, the migration cannot be undone (its down migration fails rather than delete history).
+
 ## The gateway files
 
 Helm reads only files inside the chart, so `deploy/helm/tracersaurus/files/apisix/` holds copies of `deploy/apisix/config.yaml` and `apisix.yaml`. After changing the gateway configuration, copy both files; `make helm-test` fails while they differ.

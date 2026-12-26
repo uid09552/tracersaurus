@@ -10,7 +10,7 @@ Open the address your operator gave you and sign in with your organization's log
 
 * A **tenant** is your organization. You only ever see its data.
 * A **project** groups the **services** of one product. A **service version** (a "release" in the page names) is the unit that is released.
-* **Stages** (for example test, staging, production) are defined per project. A version reaches a stage through a **stage event** with a time. Its current stage is derived from these events.
+* **Stages** (for example test, staging, production) are defined per project. A version reaches a stage through a **stage event** with a time. Its current stage is derived from these events. A release can be taken back (**rolled back**, with a reason): the history keeps it, but the version no longer counts as published to that stage until it is released again.
 * A **release train** groups the versions that ship together; **milestones** mark dates on it.
 * An **SBOM** (CycloneDX or SPDX) attached to a version lists its packages. From it Tracersaurus knows which version carries which dependency and which versions depend on each other.
 
