@@ -18,7 +18,7 @@ What Tracersaurus does for users and API clients, as identified requirements (`R
 | STAGE | [stages.md](stages.md) | [stages.feature](features/stages.feature) |
 | SVC | [services.md](services.md) | [services.feature](features/services.feature) |
 | VER | [versions.md](versions.md), case tables in the [glossary](00-glossary.md#3-version-identity-ordering-and-latest-version) | [versions.feature](features/versions.feature) |
-| EVT, BOARD | [stage-events.md](stage-events.md) | [stage-events.feature](features/stage-events.feature), [staging-board.feature](features/staging-board.feature) |
+| EVT, BOARD | [stage-events.md](stage-events.md) | [stage-events.feature](features/stage-events.feature), [staging-board.feature](features/staging-board.feature), [as-of-board.feature](features/as-of-board.feature), [as-of-board-ui.feature](features/as-of-board-ui.feature) |
 | SCH | [schedule.md](schedule.md) | [schedule.feature](features/schedule.feature) |
 | SPR | [sprints.md](sprints.md) | [sprints.feature](features/sprints.feature) |
 | KEY | [api-keys.md](api-keys.md) | [api-keys.feature](features/api-keys.feature) |
@@ -52,7 +52,7 @@ Every bullet under "Planned features" and "What it is not" in the [README](../..
 | SBOM per service version | REQ-SBOM-001 to REQ-SBOM-008, REQ-PURL-001, REQ-PURL-002 |
 | Stages per project | REQ-STAGE-001 to REQ-STAGE-007, REQ-PROJ-001, REQ-PROJ-002 |
 | Stage rules per service | REQ-SVC-005, REQ-SVC-006, REQ-EVT-003 |
-| Staging view | REQ-BOARD-001 to REQ-BOARD-003 |
+| Staging view | REQ-BOARD-001 to REQ-BOARD-007 |
 | Release calendar (planned and actual, week and month) | REQ-SCH-001, REQ-SCH-002, REQ-SCH-005 |
 | Release trains, milestones, Gantt-like timeline | REQ-TRN-001 to REQ-TRN-016 |
 | Table view (sort and filter) | REQ-SCH-003, REQ-SCH-004, REQ-SCH-006 |

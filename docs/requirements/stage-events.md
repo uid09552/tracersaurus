@@ -3,7 +3,7 @@
 * Status: Proposed
 * Approver: — (record name and date here on approval)
 * Task: T0.4 ([#7](https://github.com/uid09552/tracersaurus/issues/7))
-* Scenarios: [features/stage-events.feature](features/stage-events.feature), [features/staging-board.feature](features/staging-board.feature), [features/rollback.feature](features/rollback.feature)
+* Scenarios: [features/stage-events.feature](features/stage-events.feature), [features/staging-board.feature](features/staging-board.feature), [features/rollback.feature](features/rollback.feature), [features/as-of-board.feature](features/as-of-board.feature), [features/as-of-board-ui.feature](features/as-of-board-ui.feature)
 * Sources: README "Stages and release workflow", "Release history is append-only", [ADR 0001](../decisions/0001-domain-model.md) C1 and F2, [glossary](00-glossary.md) (Stage event, Supersede, Stage state, Staging board, Idempotency key), operations `recordStageEvent`, `listStageEvents`, `getStagingBoard`
 
 Where ADR 0001 and the draft contract differ, these requirements follow ADR 0001; the contract follow-ups are T0.6a items 14 and 16.
@@ -27,5 +27,8 @@ Where ADR 0001 and the draft contract differ, these requirements follow ADR 0001
 | REQ-BOARD-002 | Each cell's `nextPlanned` is the service version in state `planned` at that stage with the earliest planned date, ties broken by the lower version in total order. |
 | REQ-BOARD-003 | The board has one row per active service of the project and one cell per active stage in stage order, and shows each stage's requirement for the service. |
 | REQ-BOARD-004 | `latestReleased` counts only versions that are published to the stage. Approved by the user, 2026-12-26. |
+| REQ-BOARD-005 | With `asOf`, the staging board shows per service and stage the version that was published at that time, by the events as corrected today, and no planned versions. A malformed time gets 400. Approved by the user, 2026-12-26. |
+| REQ-BOARD-006 | With `asOf`, versions, services and stages archived since then are included when they were published at that time. Approved by the user, 2026-12-26. |
+| REQ-BOARD-007 | On the staging board page a person picks a past date. The page then shows the state at the end of that day (UTC), says so, and keeps the date in the URL as `asOf`. Approved by the user, 2026-12-26. |
 
 Releases and rollbacks are ordered by actual time, then `recordedAt`. A `released` event that supersedes a rollback, with the actual time of the release that rollback ended, takes the rollback back: both releases count as one. Design: [roll-back-release.md](../designs/roll-back-release.md).
