@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   backLabel,
   checkEvent,
+  releasedAt,
   historyOf,
   liveEvent,
   stateLabel,
@@ -106,4 +107,18 @@ describe('backLabel', () => {
       expect(backLabel(url)).toBeNull();
     },
   );
+});
+
+describe('releasedAt (REQ-EVT-002)', () => {
+  const now = new Date('2027-01-20T15:30:00Z');
+
+  it('leaves the time to the server for a blank date or today', () => {
+    expect(releasedAt('', now)).toBeUndefined();
+    expect(releasedAt('2027-01-20', now)).toBeUndefined();
+  });
+
+  it('records another day at midnight UTC', () => {
+    expect(releasedAt('2027-01-18', now)).toBe('2027-01-18T00:00:00Z');
+    expect(releasedAt('2027-01-22', now)).toBe('2027-01-22T00:00:00Z');
+  });
 });

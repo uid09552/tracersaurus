@@ -39,6 +39,7 @@ import {
   historyOf,
   liveEvent,
   stateLabel,
+  releasedAt,
 } from './versions.logic';
 import { BoardEntry, BoardPanel } from '../../shared/board';
 
@@ -350,8 +351,8 @@ function cameFrom(router: Router): { url: string; label: string } | null {
         @if (kind === 'released') {
           <app-input
             data-testid="event-actual"
-            label="Released at (blank: now)"
-            type="datetime-local"
+            label="Release date (blank: now)"
+            type="date"
             [value]="actualAt"
             (valueChange)="actualAt = $event.detail"
           ></app-input>
@@ -938,9 +939,7 @@ export class VersionDetail implements OnInit {
       stageId: this.draftStage,
       kind: this.kind,
       ...(this.kind === 'planned' ? { plannedDate: this.plannedDate } : {}),
-      ...(this.kind === 'released' && this.actualAt
-        ? { actualAt: new Date(this.actualAt).toISOString() }
-        : {}),
+      ...(this.kind === 'released' ? { actualAt: releasedAt(this.actualAt, new Date()) } : {}),
       ...(this.reason.trim() ? { reason: this.reason.trim() } : {}),
       ...(this.amends ? { supersedes: this.amends.id } : {}),
     };

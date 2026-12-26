@@ -40,6 +40,15 @@ export function liveEvent(events: readonly EventInfo[], stageId: string): EventI
     .sort((a, b) => b.recordedAt.localeCompare(a.recordedAt))[0];
 }
 
+/**
+ * The `actualAt` of a release on the picked date (`YYYY-MM-DD`, UTC). Blank or
+ * today is left to the server, which records now; another day is its midnight,
+ * as `registerRelease` does.
+ */
+export function releasedAt(date: string, now: Date): string | undefined {
+  return date === '' || date === now.toISOString().slice(0, 10) ? undefined : `${date}T00:00:00Z`;
+}
+
 export interface EventDraft {
   kind: EventKind;
   plannedDate?: string;

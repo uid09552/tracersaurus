@@ -38,7 +38,7 @@ use crate::trains::{
 };
 use crate::versions::{
     Lookup, VersionChange, VersionError, VersionItem, VersionQuery, VersionRecord,
-    VersionRepository, VersionSort,
+    VersionRepository, VersionSort, rule_problem,
 };
 
 type Fut<'a, T> = std::pin::Pin<Box<dyn std::future::Future<Output = T> + Send + 'a>>;
@@ -536,6 +536,7 @@ impl ServiceRepository for InMemoryProjects {
                 description: record.description,
                 purl: record.purl,
                 tags: record.tags,
+                version_rule: record.version_rule,
                 archived: false,
                 created_at: record.at,
                 created_by: record.actor,
@@ -654,6 +655,9 @@ impl ServiceRepository for InMemoryProjects {
             if let Some(archived) = change.patch.archived {
                 item.archived = archived;
             }
+            if let Some(rule) = change.version_rule {
+                item.version_rule = rule;
+            }
             item.updated_at = Some(change.at);
             Ok(item.clone())
         })
@@ -753,10 +757,10 @@ impl VersionRepository for InMemoryProjects {
         record: VersionRecord,
     ) -> Fut<'a, Result<VersionItem, VersionError>> {
         Box::pin(async move {
-            let (project_id, service_name) = lock(&self.services)
+            let (project_id, service_name, rule) = lock(&self.services)
                 .iter()
                 .find(|(t, s)| t == tenant.as_str() && s.id == record.service_id)
-                .map(|(_, s)| (s.project_id.clone(), s.name.clone()))
+                .map(|(_, s)| (s.project_id.clone(), s.name.clone(), s.version_rule.clone()))
                 .ok_or(VersionError::NotFound)?;
             let mut rows = lock(&self.versions);
             if rows
@@ -764,6 +768,9 @@ impl VersionRepository for InMemoryProjects {
                 .any(|(_, v)| v.service_id == record.service_id && v.version == record.version)
             {
                 return Err(VersionError::Conflict);
+            }
+            if let Some(problem) = rule_problem(rule.as_ref(), "#/path/version", &record.version) {
+                return Err(VersionError::Invalid(vec![problem]));
             }
             let item = VersionItem {
                 id: format!("30000000-0000-4000-8000-{:012x}", rows.len() + 1),
@@ -1005,6 +1012,16 @@ impl ReleaseRepository for InMemoryProjects {
             let mut version = match known {
                 Some(version) => version,
                 None => {
+                    if let Some(problem) = rule_problem(
+                        service.version_rule.as_ref(),
+                        "/version",
+                        &record.version.version,
+                    ) {
+                        return Err(ReleaseError::Invalid {
+                            problems: vec![problem],
+                            allowed: vec![],
+                        });
+                    }
                     let mut new = record.version.clone();
                     new.service_id = service.id.clone();
                     VersionRepository::create(self, tenant, new)

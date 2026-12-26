@@ -18,9 +18,12 @@ use serde::{Deserialize, Serialize};
 use tracersaurus_application::{
     auth::AuthContext,
     projects::SortField,
-    services::{NewService, ServiceError, ServiceItem, ServicePatch, ServiceQuery, Services},
+    services::{
+        NewService, ServiceError, ServiceItem, ServicePatch, ServiceQuery, Services,
+        VersionRuleInput,
+    },
 };
-use tracersaurus_domain::Role;
+use tracersaurus_domain::{Role, VersionRule};
 use utoipa::ToSchema;
 
 use crate::{
@@ -92,6 +95,36 @@ pub fn routes(services: Arc<Services>) -> Secured {
         )
 }
 
+/// What new version strings must look like (`VersionRule` in the contract).
+#[derive(Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct VersionRuleBody {
+    /// `semver` or `regex`.
+    format: String,
+    /// Only with `regex`: must match the whole version.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    pattern: Option<String>,
+}
+
+/// A rule to set, or `none` to remove it (`VersionRuleChange` in the contract).
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct VersionRuleChange {
+    /// `semver`, `regex` or `none`.
+    format: String,
+    /// Only with `regex`: must match the whole version.
+    #[schema(nullable = false)]
+    pattern: Option<String>,
+}
+
+fn rule_view(rule: &VersionRule) -> VersionRuleBody {
+    VersionRuleBody {
+        format: rule.format().to_owned(),
+        pattern: rule.text().map(str::to_owned),
+    }
+}
+
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ServiceView {
@@ -109,6 +142,9 @@ pub(crate) struct ServiceView {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false, schema_with = a_string)]
     latest_version: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    version_rule: Option<VersionRuleBody>,
     archived: bool,
     audit: Audit,
 }
@@ -132,6 +168,7 @@ fn view(service: &ServiceItem) -> ServiceView {
         purl: service.purl.clone(),
         latest_version: service.latest_version.clone(),
         tags: service.tags.clone(),
+        version_rule: service.version_rule.as_ref().map(rule_view),
         archived: service.archived,
         audit: audit_of(service.created_at, &service.created_by, service.updated_at),
     }
@@ -148,6 +185,8 @@ pub(crate) struct ServiceCreate {
     purl: Option<String>,
     #[serde(default)]
     tags: BTreeMap<String, String>,
+    #[schema(nullable = false)]
+    version_rule: Option<VersionRuleBody>,
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -161,6 +200,8 @@ pub(crate) struct ServiceUpdate {
     tags: Option<BTreeMap<String, String>>,
     #[schema(nullable = false)]
     archived: Option<bool>,
+    #[schema(nullable = false)]
+    version_rule: Option<VersionRuleChange>,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -250,6 +291,10 @@ async fn create_service(
                 description: input.description,
                 purl: input.purl,
                 tags: input.tags,
+                version_rule: input.version_rule.map(|r| VersionRuleInput {
+                    format: r.format,
+                    pattern: r.pattern,
+                }),
             },
         )
         .await
@@ -319,6 +364,10 @@ async fn update_service(
         purl: input.purl,
         tags: input.tags,
         archived: input.archived,
+        version_rule: input.version_rule.map(|r| VersionRuleInput {
+            format: r.format,
+            pattern: r.pattern,
+        }),
     };
     let service = services
         .update(context, id, if_match, patch)

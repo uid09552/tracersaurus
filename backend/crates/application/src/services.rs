@@ -13,7 +13,7 @@ use std::{
 };
 
 use tracersaurus_domain::{
-    FieldProblem, TenantId, check_description, check_name, check_purl, check_tags,
+    FieldProblem, TenantId, VersionRule, check_description, check_name, check_purl, check_tags,
     truncate_to_micros, unix_micros,
 };
 
@@ -37,6 +37,8 @@ pub struct ServiceItem {
     pub description: Option<String>,
     pub purl: Option<String>,
     pub tags: BTreeMap<String, String>,
+    /// What new version strings must look like (REQ-SVC-008).
+    pub version_rule: Option<VersionRule>,
     pub archived: bool,
     pub created_at: SystemTime,
     pub created_by: Actor,
@@ -63,12 +65,30 @@ impl ServiceItem {
     }
 }
 
+/// A version rule as a caller writes it: `semver`, `regex` with a pattern, or
+/// `none` to remove the rule.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VersionRuleInput {
+    pub format: String,
+    pub pattern: Option<String>,
+}
+
+impl VersionRuleInput {
+    fn checked(&self) -> Result<Option<VersionRule>, FieldProblem> {
+        VersionRule::parse(&self.format, self.pattern.as_deref()).map_err(|p| FieldProblem {
+            pointer: format!("/versionRule{}", p.pointer),
+            message: p.message,
+        })
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewService {
     pub name: String,
     pub description: Option<String>,
     pub purl: Option<String>,
     pub tags: BTreeMap<String, String>,
+    pub version_rule: Option<VersionRuleInput>,
 }
 
 /// What a caller changes. Fields left `None` stay as they are.
@@ -78,6 +98,7 @@ pub struct ServicePatch {
     pub purl: Option<String>,
     pub tags: Option<BTreeMap<String, String>>,
     pub archived: Option<bool>,
+    pub version_rule: Option<VersionRuleInput>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -171,6 +192,7 @@ pub struct ServiceRecord {
     pub description: Option<String>,
     pub purl: Option<String>,
     pub tags: BTreeMap<String, String>,
+    pub version_rule: Option<VersionRule>,
     pub actor: Actor,
     pub at: SystemTime,
 }
@@ -178,6 +200,8 @@ pub struct ServiceRecord {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ServiceChange {
     pub patch: ServicePatch,
+    /// The checked `patch.version_rule`: `Some(None)` removes the rule.
+    pub version_rule: Option<Option<VersionRule>>,
     pub at: SystemTime,
 }
 
@@ -297,6 +321,22 @@ impl Services {
         );
         problems.extend(input.purl.as_deref().and_then(|p| check_purl("/purl", p)));
         problems.extend(check_tags("/tags", &input.tags));
+        let version_rule = match input.version_rule.as_ref().map(VersionRuleInput::checked) {
+            None => None,
+            // `none` only removes a rule.
+            Some(Ok(None)) => {
+                problems.push(FieldProblem {
+                    pointer: "/versionRule/format".to_owned(),
+                    message: "must be semver or regex".to_owned(),
+                });
+                None
+            }
+            Some(Ok(rule)) => rule,
+            Some(Err(problem)) => {
+                problems.push(problem);
+                None
+            }
+        };
         if !problems.is_empty() {
             return Err(ServiceError::Invalid(problems));
         }
@@ -312,6 +352,7 @@ impl Services {
             description: input.description,
             purl: input.purl,
             tags: input.tags,
+            version_rule,
             actor: Actor::of(context),
             at: truncate_to_micros(self.clock.now()),
         };
@@ -346,7 +387,15 @@ impl Services {
         if expected != current.etag() {
             return Err(ServiceError::PreconditionFailed);
         }
-        let problems = check_patch(&patch);
+        let mut problems = check_patch(&patch);
+        let version_rule = match patch.version_rule.as_ref().map(VersionRuleInput::checked) {
+            None => None,
+            Some(Ok(rule)) => Some(rule),
+            Some(Err(problem)) => {
+                problems.push(problem);
+                None
+            }
+        };
         if !problems.is_empty() {
             return Err(ServiceError::Invalid(problems));
         }
@@ -359,7 +408,11 @@ impl Services {
                 &context.tenant_id,
                 id,
                 expected,
-                ServiceChange { patch, at },
+                ServiceChange {
+                    patch,
+                    version_rule,
+                    at,
+                },
             )
             .await?;
         self.audited(context, &updated.id);

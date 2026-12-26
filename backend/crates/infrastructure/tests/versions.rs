@@ -98,6 +98,7 @@ async fn fixture() -> Result<Fixture, Box<dyn std::error::Error>> {
                 description: None,
                 purl: None,
                 tags: BTreeMap::new(),
+                version_rule: None,
                 actor: actor(),
                 at,
             },
@@ -549,5 +550,37 @@ async fn the_service_reports_its_newest_version_that_is_not_archived() -> TestRe
         .map_err(|e| format!("{e:?}"))?;
     assert_eq!(read(&f).await?.as_deref(), Some("1.9.0"));
     f.db.drop().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_new_version_must_follow_the_rule_of_the_service() -> TestResult {
+    let f = fixture().await?;
+    f.versions
+        .create(&f.acme, record(&f.service, "old-1", &[]))
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    let mut conn = f.db.owner().await?;
+    sql_query("UPDATE services SET version_format = 'semver'")
+        .execute(&mut conn)
+        .await?;
+    let refused = f
+        .versions
+        .create(&f.acme, record(&f.service, "v2", &[]))
+        .await;
+    assert!(
+        matches!(&refused, Err(VersionError::Invalid(p)) if p[0].pointer == "#/path/version"),
+        "{refused:?}"
+    );
+    assert!(
+        f.versions
+            .create(&f.acme, record(&f.service, "2.0.0", &[]))
+            .await
+            .is_ok()
+    );
+    assert_eq!(
+        found(&f, &query(VersionSort::Version, false)).await?.len(),
+        2
+    );
     Ok(())
 }

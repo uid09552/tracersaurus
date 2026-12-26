@@ -18,7 +18,7 @@ import { AppModal } from '../../shared/modal';
 import { ProjectsService } from '../../shell/projects.service';
 import { fieldErrors } from '../projects/projects.logic';
 import { checkMilestone, checkTrain } from '../trains/trains.logic';
-import { type EventKind, checkEvent, liveEvent } from '../versions/versions.logic';
+import { type EventKind, checkEvent, liveEvent, releasedAt } from '../versions/versions.logic';
 import type { DayMilestone } from './calendar.logic';
 import type { MenuTarget } from './calendar-menu.logic';
 
@@ -282,8 +282,8 @@ const textOf = (e: unknown) => {
               } @else if (draft().kind === 'released') {
                 <app-input
                   data-testid="edit-actual"
-                  label="Released at (blank: now)"
-                  type="datetime-local"
+                  label="Release date (blank: now)"
+                  type="date"
                   [value]="draft().actualAt"
                   [invalid]="!!errors()['actualAt']"
                   (valueChange)="set('actualAt', $event.detail)"
@@ -725,9 +725,7 @@ export class CalendarEditor {
       stageId: d.stageId,
       kind: d.kind,
       ...(d.kind === 'planned' ? { plannedDate: d.date } : {}),
-      ...(d.kind === 'released' && d.actualAt
-        ? { actualAt: new Date(d.actualAt).toISOString() }
-        : {}),
+      ...(d.kind === 'released' ? { actualAt: releasedAt(d.actualAt, new Date()) } : {}),
       ...(d.reason.trim() ? { reason: d.reason.trim() } : {}),
       ...(this.supersedes() ? { supersedes: this.supersedes() } : {}),
     });

@@ -18,7 +18,7 @@ use tracersaurus_application::{
     },
     tenants::{NewTenant, TenantRepository},
 };
-use tracersaurus_domain::{TenantId, TenantName};
+use tracersaurus_domain::{TenantId, TenantName, VersionRule};
 use tracersaurus_infrastructure::{
     PgProjectRepository, PgServiceRepository, PgTenantRepository,
     db::{self, DbSettings},
@@ -108,6 +108,7 @@ fn record(project: &str, name: &str, tags: &[(&str, &str)]) -> ServiceRecord {
             .iter()
             .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
             .collect(),
+        version_rule: None,
         actor: actor(),
         at: UNIX_EPOCH + Duration::from_micros(1_800_000_000_123_456),
     }
@@ -186,6 +187,7 @@ async fn a_name_is_unique_per_project_and_archived_services_keep_it() -> TestRes
             archived: Some(true),
             ..ServicePatch::default()
         },
+        version_rule: None,
         at: UNIX_EPOCH + Duration::from_micros(1_800_000_001_000_000),
     };
     f.services
@@ -319,6 +321,7 @@ async fn an_update_needs_the_current_etag_and_moves_it() -> TestResult {
             ),
             ..ServicePatch::default()
         },
+        version_rule: None,
         at: UNIX_EPOCH + Duration::from_micros(at),
     };
     assert_eq!(
@@ -407,6 +410,7 @@ async fn another_tenant_sees_and_changes_nothing() -> TestResult {
             archived: Some(true),
             ..ServicePatch::default()
         },
+        version_rule: None,
         at: UNIX_EPOCH + Duration::from_micros(1_800_000_009_000_000),
     };
     assert_eq!(
@@ -449,5 +453,56 @@ async fn the_database_refuses_bad_tags_and_a_versioned_purl() -> TestResult {
         );
     }
     f.db.drop().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_version_rule_is_stored_replaced_and_removed() -> TestResult {
+    let f = fixture().await?;
+    let mut with_rule = record(&f.shop, "orders", &[]);
+    with_rule.version_rule = Some(VersionRule::SemVer);
+    let mut current = f
+        .services
+        .create(&f.acme, with_rule)
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    assert_eq!(current.version_rule, Some(VersionRule::SemVer));
+
+    let pattern = VersionRule::pattern("v[0-9]+").map_err(|e| e.to_string())?;
+    // Set a pattern, leave it alone, then remove it.
+    for (step, (change, expected)) in [
+        (Some(Some(pattern.clone())), Some(pattern.clone())),
+        (None, Some(pattern)),
+        (Some(None), None),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let change = ServiceChange {
+            patch: ServicePatch::default(),
+            version_rule: change,
+            at: current.created_at + Duration::from_secs(step as u64 + 1),
+        };
+        current = f
+            .services
+            .update(&f.acme, &current.id, &current.etag(), change)
+            .await
+            .map_err(|e| format!("{e:?}"))?;
+        assert_eq!(current.version_rule, expected, "step {step}");
+    }
+    // The change history shows the rule being set and removed (ADR 0023).
+    #[derive(diesel::QueryableByName)]
+    struct Line {
+        #[diesel(sql_type = diesel::sql_types::BigInt)]
+        rows: i64,
+    }
+    let mut owner = f.db.owner().await?;
+    let history: Line = sql_query(
+        "SELECT count(*) AS rows FROM change_log WHERE entity = 'service' \
+         AND operation = 'update' AND changes ? 'version_pattern'",
+    )
+    .get_result(&mut owner)
+    .await?;
+    assert_eq!(history.rows, 2);
     Ok(())
 }

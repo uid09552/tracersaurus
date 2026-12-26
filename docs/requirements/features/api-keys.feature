@@ -105,6 +105,15 @@ Feature: API keys per person
     When I reload the page
     Then the configuration holds the placeholder again
 
+  @REQ-KEY-010 @ui
+  Scenario: Trying the API with a new key
+    Given I am "alice" logged in
+    When I open the settings page
+    Then the API explorer link opens "/swagger/" in a new tab
+    When I create a key "explorer"
+    Then the dialog has the same API explorer link
+    And neither link contains the key
+
   @REQ-KEY-008 @ui
   Scenario: Creating and revoking a key in the settings page
     Given I am "alice" logged in

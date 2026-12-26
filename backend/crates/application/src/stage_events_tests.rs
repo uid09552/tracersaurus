@@ -90,6 +90,7 @@ async fn world() -> World {
                 description: None,
                 purl: None,
                 tags: BTreeMap::new(),
+                version_rule: None,
             },
         )
         .await

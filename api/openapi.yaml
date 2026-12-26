@@ -570,6 +570,7 @@ paths:
         Without `stage` only the version is registered. `kind` is `released` unless sent; a release without `date` is recorded now, and a plan needs a `date`.
         Repeating a call records nothing new. A stage that is already released on another date is 409 with the problem type `https://tracersaurus.dev/problems/stage-already-released`: correct it with `recordStageEvent` and `supersedes`.
         An archived project, service or version is 409 and is not restored. A refused call stores nothing.
+        A version that would be created and does not follow the service's `versionRule` is 422 (`/version`).
       x-roles: [user]
       requestBody:
         required: true
@@ -753,6 +754,7 @@ paths:
       description: |
         Same request twice gives the same result. The first call creates the version (201),
         later calls change only the fields in the body (200). An archived version is not changed and is never restored by this call: 409 with the problem type `https://tracersaurus.dev/problems/version-archived`, so a pipeline can tell it from other conflicts. `If-Match`, when sent, is checked first (412), then the archived rule (409).
+        A version that would be created and does not follow the service's `versionRule` is 422 (`#/path/version`).
       x-roles: [user]
       parameters:
         - $ref: '#/components/parameters/IfMatchOptional'
@@ -2467,8 +2469,27 @@ components:
         latestVersion:
           description: The newest version that is not archived, by the documented version ordering. Absent when there is none.
           allOf: [{ $ref: '#/components/schemas/VersionString' }]
+        versionRule: { $ref: '#/components/schemas/VersionRule' }
         archived: { type: boolean }
         audit: { $ref: '#/components/schemas/Audit' }
+    VersionRule:
+      description: |
+        What new version strings of the service must look like. Existing versions are not checked.
+        `semver` is SemVer 2.0.0. `regex` needs `pattern`, which must match the whole version; `(?i)`, look-around and back-references are not supported.
+      type: object
+      additionalProperties: false
+      required: [format]
+      properties:
+        format: { type: string, enum: [semver, regex] }
+        pattern: { type: string, minLength: 1, maxLength: 200 }
+    VersionRuleChange:
+      description: A `VersionRule`, or `none` to remove the rule.
+      type: object
+      additionalProperties: false
+      required: [format]
+      properties:
+        format: { type: string, enum: [semver, regex, none] }
+        pattern: { type: string, minLength: 1, maxLength: 200 }
     ServiceCreate:
       type: object
       additionalProperties: false
@@ -2478,6 +2499,7 @@ components:
         description: { type: string, maxLength: 2000 }
         purl: { $ref: '#/components/schemas/Purl' }
         tags: { $ref: '#/components/schemas/Tags' }
+        versionRule: { $ref: '#/components/schemas/VersionRule' }
     ServiceUpdate:
       type: object
       additionalProperties: false
@@ -2487,6 +2509,7 @@ components:
         purl: { $ref: '#/components/schemas/Purl' }
         tags: { $ref: '#/components/schemas/Tags' }
         archived: { type: boolean }
+        versionRule: { $ref: '#/components/schemas/VersionRuleChange' }
     ServicePage:
       type: object
       additionalProperties: false

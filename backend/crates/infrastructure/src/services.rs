@@ -25,7 +25,7 @@ use tracersaurus_application::{
         TagFilter,
     },
 };
-use tracersaurus_domain::TenantId;
+use tracersaurus_domain::{TenantId, VersionRule};
 
 use crate::{
     db::{self, DbError, Pool, TenantWork},
@@ -47,6 +47,8 @@ diesel::table! {
         created_by_id -> Text,
         created_by_name -> Text,
         updated_at -> Nullable<Timestamptz>,
+        version_format -> Nullable<Text>,
+        version_pattern -> Nullable<Text>,
     }
 }
 
@@ -78,6 +80,8 @@ type Row = (
     String,
     Option<i64>,
     Option<String>,
+    Option<String>,
+    Option<String>,
 );
 
 macro_rules! columns {
@@ -100,6 +104,8 @@ macro_rules! columns {
                 "(SELECT sv.version FROM service_versions sv WHERE sv.service_id = services.id \
                  AND NOT sv.archived ORDER BY sv.sort_parseable DESC, sv.sort_key DESC LIMIT 1)",
             ),
+            services::version_format,
+            services::version_pattern,
         )
     };
 }
@@ -119,6 +125,14 @@ fn error(error: DbError) -> ServiceError {
 
 fn json(tags: &BTreeMap<String, String>) -> String {
     serde_json::to_string(tags).unwrap_or_else(|_| "{}".to_owned())
+}
+
+/// The stored rule; the table's check keeps format and pattern consistent.
+pub(crate) fn rule_of(format: Option<&str>, pattern: Option<&str>) -> Option<VersionRule> {
+    match format? {
+        "semver" => Some(VersionRule::SemVer),
+        _ => Some(VersionRule::Pattern(pattern?.to_owned())),
+    }
 }
 
 fn item_from(row: Row) -> ServiceItem {
@@ -143,6 +157,7 @@ fn item_from(row: Row) -> ServiceItem {
         },
         updated_at: row.11.map(from_micros),
         latest_version: row.12,
+        version_rule: rule_of(row.13.as_deref(), row.14.as_deref()),
     }
 }
 
@@ -152,6 +167,9 @@ struct Changes {
     description: Option<String>,
     purl: Option<String>,
     archived: Option<bool>,
+    /// The outer `None` leaves the rule alone, the inner one writes NULL.
+    version_format: Option<Option<&'static str>>,
+    version_pattern: Option<Option<String>>,
 }
 
 /// Services, kept in Postgres.
@@ -201,6 +219,8 @@ pub(crate) async fn insert(
             services::tags.eq(sql::<Text>("CAST(")
                 .bind::<Text, _>(json(&record.tags))
                 .sql(" AS jsonb)")),
+            services::version_format.eq(record.version_rule.as_ref().map(VersionRule::format)),
+            services::version_pattern.eq(record.version_rule.as_ref().and_then(VersionRule::text)),
             services::created_at.eq(ts!(record.at)),
             services::created_by_kind.eq(record.actor.kind.as_str()),
             services::created_by_id.eq(&record.actor.id),
@@ -388,6 +408,14 @@ impl ServiceRepository for PgServiceRepository {
                         description: change.patch.description,
                         purl: change.patch.purl,
                         archived: change.patch.archived,
+                        version_format: change
+                            .version_rule
+                            .as_ref()
+                            .map(|r| r.as_ref().map(VersionRule::format)),
+                        version_pattern: change
+                            .version_rule
+                            .as_ref()
+                            .map(|r| r.as_ref().and_then(VersionRule::text).map(str::to_owned)),
                     };
                     // The ETag is compared in the UPDATE itself, so two writers
                     // holding the same ETag cannot both succeed.

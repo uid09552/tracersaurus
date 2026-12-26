@@ -198,6 +198,7 @@ async fn the_schedule_matches_the_golden_answers() -> TestResult {
                             description: None,
                             purl: body["purl"].as_str().map(str::to_owned),
                             tags,
+                            version_rule: None,
                         },
                     )
                     .await

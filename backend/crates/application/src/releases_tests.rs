@@ -7,7 +7,9 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-use tracersaurus_domain::{EventKind, Role, TenantId, TenantName, parse_rfc3339, utc_date};
+use tracersaurus_domain::{
+    EventKind, FieldProblem, Role, TenantId, TenantName, parse_rfc3339, utc_date,
+};
 
 use crate::{
     auth::{AuthContext, AuthMethod},
@@ -15,7 +17,7 @@ use crate::{
     projects::{NewProject, ProjectPatch, Projects},
     quotas::{QuotaError, QuotaLimits, QuotaUsage, Quotas, Resource},
     releases::{NewRelease, Registered, ReleaseError, Releases},
-    services::{ServicePatch, ServiceQuery, Services},
+    services::{ServicePatch, ServiceQuery, Services, VersionRuleInput},
     stage_events::{EventSource, NewStageEvent, StageEventItem, StageEvents},
     testing::InMemoryProjects,
     versions::{VersionPatch, Versions},
@@ -487,4 +489,59 @@ async fn another_tenants_project_looks_like_one_that_does_not_exist() {
     assert!(answers[0].contains("/project"), "{answers:?}");
     assert!(answers.iter().all(|a| *a == answers[0]), "{answers:?}");
     assert!(w.service_names().await.is_empty());
+}
+
+impl World {
+    async fn semver_only(&self, service_id: &str) {
+        let current = self.services.get(&self.who, service_id).await.unwrap();
+        let patch = ServicePatch {
+            version_rule: Some(VersionRuleInput {
+                format: "semver".to_owned(),
+                pattern: None,
+            }),
+            ..ServicePatch::default()
+        };
+        self.services
+            .update(&self.who, service_id, Some(&current.etag()), patch)
+            .await
+            .unwrap();
+    }
+}
+
+#[tokio::test]
+async fn the_rule_of_the_service_holds_for_a_release_call() {
+    let w = world().await;
+    let old = w
+        .ok(NewRelease {
+            version: "old-1".to_owned(),
+            ..call("orders")
+        })
+        .await;
+    let service = old.version.service_id.clone();
+    w.semver_only(&service).await;
+
+    let refused = w
+        .register(NewRelease {
+            version: "v2".to_owned(),
+            ..at("prod", None, None)
+        })
+        .await;
+    assert_eq!(
+        refused.unwrap_err(),
+        ReleaseError::Invalid {
+            problems: vec![FieldProblem {
+                pointer: "/version".to_owned(),
+                message: "must be a SemVer 2.0.0 version".to_owned(),
+            }],
+            allowed: vec![],
+        }
+    );
+    // An existing version can still be released.
+    let released = w
+        .ok(NewRelease {
+            version: "old-1".to_owned(),
+            ..at("prod", None, None)
+        })
+        .await;
+    assert!(!released.created);
 }

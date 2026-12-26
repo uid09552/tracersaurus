@@ -2813,6 +2813,7 @@ name = "tracersaurus-domain"
 version = "0.0.1"
 dependencies = [
  "packageurl",
+ "regex",
 ]
 
 [[package]]

@@ -573,3 +573,49 @@ fn names_stages(world: &mut Scenario, one: String, two: String) {
     assert_eq!(world.body["allowed"], json!([one, two]));
     assert_eq!(world.body["errors"][0]["pointer"], "/stage");
 }
+
+// ---- version rules (REQ-SVC-008, REQ-VER-012) ----
+
+impl Scenario {
+    async fn set_version_rule(&mut self, service: &str, rule: Value) {
+        let kept = (self.status, self.body.clone());
+        let path = format!("/services/{}", self.service(service));
+        let tag = self.call("GET", &path, None, None).await;
+        let change = json!({ "versionRule": rule });
+        self.call("PATCH", &path, tag.as_deref(), Some(change))
+            .await;
+        if self.status == 200 {
+            (self.status, self.body) = kept;
+        }
+    }
+}
+
+#[given(regex = r#"^the service "([^"]+)" has the version rule semver$"#)]
+async fn semver_rule(world: &mut Scenario, service: String) {
+    world
+        .set_version_rule(&service, json!({ "format": "semver" }))
+        .await;
+    assert!(world.status < 300, "{:?}", world.body);
+}
+
+#[given(regex = r#"^the service "([^"]+)" has the version rule regex "(.+)"$"#)]
+async fn regex_rule(world: &mut Scenario, service: String, pattern: String) {
+    world
+        .set_version_rule(&service, json!({ "format": "regex", "pattern": pattern }))
+        .await;
+    assert!(world.status < 300, "{:?}", world.body);
+}
+
+#[when(regex = r#"^I set the version rule of "([^"]+)" to regex "(.+)"$"#)]
+async fn set_regex_rule(world: &mut Scenario, service: String, pattern: String) {
+    world
+        .set_version_rule(&service, json!({ "format": "regex", "pattern": pattern }))
+        .await;
+}
+
+#[when(regex = r#"^I remove the version rule of "([^"]+)"$"#)]
+async fn remove_rule(world: &mut Scenario, service: String) {
+    world
+        .set_version_rule(&service, json!({ "format": "none" }))
+        .await;
+}

@@ -21,6 +21,9 @@ mod tenant;
 mod time;
 mod version;
 mod version_order;
+mod version_rule;
+#[cfg(test)]
+mod version_rule_tests;
 
 pub use api_key::{
     ID_LEN, KEY_PREFIX, SECRET_LEN, base32, format_api_key, key_prefix, parse_api_key,
@@ -41,3 +44,4 @@ pub use version::{VersionString, VersionStringError};
 pub use version_order::{
     SortKey, compare_order, compare_total, latest_version, sort_key, sort_versions,
 };
+pub use version_rule::{VersionRule, VersionRuleError};

@@ -232,6 +232,7 @@ async fn the_dependents_match_the_golden_answers() -> TestResult {
                             description: None,
                             purl: body["purl"].as_str().map(str::to_owned),
                             tags: BTreeMap::new(),
+                            version_rule: None,
                         },
                     )
                     .await

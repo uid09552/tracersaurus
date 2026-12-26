@@ -14,4 +14,5 @@
 | REQ-SVC-004 | Tags follow the glossary: lowercase keys, values up to 256 characters, at most 50 per item; anything else gets 422. |
 | REQ-SVC-005 | `getStageRules` returns one rule per active stage. A stage without a stored rule is `optional`. |
 | REQ-SVC-006 | `setStageRules` replaces the service's rules. A stage of another project, or an unknown requirement value, gets 422. |
+| REQ-SVC-008 | A service may have a version rule: SemVer 2.0.0, or a regular expression of 1 to 200 characters that must match the whole version. It is set when the service is created or changed, and removed with `none`. A pattern that cannot be used gets 422. Approved by the user, 2026-12-26 (with REQ-VER-012). |
 | REQ-SVC-007 | The service page shows curl commands for this service: register a release or a plan in one call, list, add, update and get a version, record a release, upload an SBOM, archive and restore a version. Each sends the API key from a placeholder in the `X-API-Key` header and can be copied. |

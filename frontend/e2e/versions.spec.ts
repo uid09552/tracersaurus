@@ -235,6 +235,17 @@ test.describe('version detail', () => {
     expect(v.writes.at(-1)?.body).toMatchObject({ stageId: STAGES[1].id, kind: 'released' });
   });
 
+  test('the release date is picked, not typed freely (REQ-EVT-002)', async ({ page }) => {
+    const v = await open(page, user, detail(V240));
+    await card(page, 'qa').locator('[data-testid="record-event"]').click();
+    const date = byId(page, 'event-actual');
+    await expect(date.getByRole('button', { name: /Choose date/ })).toBeVisible();
+    await date.locator('input').fill('2020/01/18');
+    await byId(page, 'save-event').click();
+    await closed(page, 'event-dialog');
+    expect(v.writes.at(-1)?.body).toMatchObject({ actualAt: '2020-01-18T00:00:00Z' });
+  });
+
   test('a skip needs a reason', async ({ page }) => {
     const v = await open(page, user, detail(V240));
     await card(page, 'prod').locator('[data-testid="record-event"]').click();

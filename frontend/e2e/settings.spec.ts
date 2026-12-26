@@ -3,6 +3,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { mockBackend, type Scenario } from './mock-backend';
 import { mockSettings, type Settings } from './mock-settings';
 import { mockVersions } from './mock-versions';
+import { choose } from './select';
 
 const SHOP = '00000000-0000-4000-8000-000000000001';
 const byId = (page: Page, id: string) => page.locator(`[data-testid="${id}"]`);
@@ -220,6 +221,40 @@ test.describe('service detail: tags and stage rules', () => {
     await expect(byId(page, 'service-title')).toHaveText('orders');
     return s;
   }
+
+  test('set, change and remove the version rule (REQ-SVC-008)', async ({ page }) => {
+    const s = await seeded(page);
+    const rule = byId(page, 'detail-version-rule');
+    const pattern = input(page, 'detail-version-pattern');
+    const save = byId(page, 'save-service-details');
+    const sent = () => s.writes.filter((w) => w.method === 'PATCH').at(-1)?.body;
+    await expect(pattern).toHaveCount(0);
+
+    await choose(page, 'detail-version-rule', 'regex');
+    await pattern.fill('(');
+    await save.click();
+    await expect(byId(page, 'error-version-rule')).toContainText('regular expression');
+    await pattern.fill('v[0-9]+');
+    await save.click();
+    await expect.poll(sent).toMatchObject({
+      versionRule: { format: 'regex', pattern: 'v[0-9]+' },
+    });
+    await expect(byId(page, 'error-version-rule')).toHaveCount(0);
+    await page.reload();
+    await expect(pattern).toHaveValue('v[0-9]+');
+    expect(await axe(page)).toEqual([]);
+
+    await choose(page, 'detail-version-rule', 'semver');
+    await expect(pattern).toHaveCount(0);
+    await save.click();
+    await expect.poll(sent).toMatchObject({ versionRule: { format: 'semver' } });
+
+    await choose(page, 'detail-version-rule', 'none');
+    await save.click();
+    await expect.poll(sent).toMatchObject({ versionRule: { format: 'none' } });
+    await page.reload();
+    await expect(rule.getByRole('button').first()).toContainText('Any version');
+  });
 
   test('add tags with key suggestions, remove one, and it persists', async ({ page }) => {
     const s = await seeded(page);

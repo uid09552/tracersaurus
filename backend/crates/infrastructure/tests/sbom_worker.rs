@@ -116,6 +116,7 @@ async fn fixture() -> Result<Fixture, Box<dyn std::error::Error>> {
                 description: None,
                 purl: None,
                 tags: BTreeMap::new(),
+                version_rule: None,
                 actor: actor(),
                 at,
             },
