@@ -15,7 +15,16 @@ Task T1.11 ([#27](https://github.com/uid09552/tracersaurus/issues/27)). Chart: `
 
 Every container runs as non-root with a read-only root file system, no capabilities, `RuntimeDefault` seccomp and resource limits; no pod mounts a service account token. The chart never passes `--dev-mode`.
 
-The worker Deployment (`worker.enabled`, default on) parses uploaded SBOMs; its database login role must be a member of `tracersaurus_worker`.
+The worker Deployment (`worker.enabled`, default on) parses uploaded SBOMs and sends webhooks; its database login role must be a member of `tracersaurus_worker`.
+
+**Webhooks** are off until `webhooks.allowedHosts` names hosts. Then `webhooks.signingKey.existingSecret` is required; the backend, the worker and the migration job get the settings ([operations.md](operations.md#webhooks), which also has the egress note):
+
+```sh
+kubectl create secret generic tracersaurus-webhooks --from-literal=WEBHOOK_SIGNING_KEY="$(openssl rand -base64 32)"
+helm upgrade tracersaurus deploy/helm/tracersaurus --reuse-values \
+  --set 'webhooks.allowedHosts={hooks.example.com}' \
+  --set webhooks.signingKey.existingSecret=tracersaurus-webhooks
+```
 
 **Not included:** a Postgres (the database is an external service) and an Ingress (expose the gateway service, type `LoadBalancer` or your ingress).
 

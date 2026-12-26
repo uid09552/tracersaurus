@@ -45,6 +45,7 @@ A package in an SBOM whose purl is a registered service and whose version is one
 * **Attach an SBOM:** open the version, *SBOM*, choose a CycloneDX or SPDX JSON file. Progress is shown while uploading. Parsing runs in the background; the panel shows the state and any error.
 * **Find what is affected by a package:** *Search*, enter the name, open the package, read the list *Service versions that contain it*; turn on *Include indirect dependents* to include versions that get it through other packages. On a version page the panel *Used by* shows who depends on it.
 * **Create an API key for a pipeline:** *Settings*, *Create key*. The secret is shown once; copy it into your CI's secret store.
+* **Tell another system about releases:** in the project settings, *Webhooks*, add an HTTPS address and choose the events; Tracersaurus then posts each release, rollback or correction to it, signed with a secret that is shown once (your operator has to allow the host first).
 
 ## When something is refused
 
