@@ -14,6 +14,7 @@ import {
   untracked,
 } from '@angular/core';
 import { Icon } from './icon';
+import { ApiError } from '../../api/api';
 import { DEPENDENCIES_API, DependencyInfo } from '../../api/dependencies-api';
 import type { MemberInfo } from '../../api/trains-api';
 import { stageCell, type StageCell } from './dashboard.logic';
@@ -24,6 +25,17 @@ import { Bar, bandsOf, barsOf, todayPosition, weeksOf, type StageLike } from './
 import { isoWeek, type Week } from './timeline.logic';
 import type { SprintSchedule } from '../../api/generated/types.gen';
 import { sprintAt, sprintBands, sprintWeekText } from '../../shared/sprints';
+
+interface RowFailure {
+  service: string;
+  title: string;
+  traceId?: string;
+}
+
+function failureOf(service: string, error: unknown): RowFailure {
+  if (error instanceof ApiError) return { service, title: error.title, traceId: error.traceId };
+  return { service, title: 'Request failed.' };
+}
 
 interface DateCell extends StageCell {
   stage: string;
@@ -52,6 +64,15 @@ interface BandSegment {
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   imports: [Icon],
   template: `
+    @if (failure(); as f) {
+      <p role="alert">
+        The dependencies of {{ f.service }} could not be loaded: {{ f.title }}
+        @if (f.traceId) {
+          (trace {{ f.traceId }})
+        }
+        Expand the row again to retry.
+      </p>
+    }
     <div class="scroll">
       <table class="grid" data-testid="release-grid">
         <caption class="visually-hidden">
@@ -631,6 +652,8 @@ export class ReleaseGrid implements OnChanges {
   });
 
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  /** The last failed read of a row's dependencies. */
+  protected readonly failure = signal<RowFailure | null>(null);
 
   constructor() {
     // Each new range of weeks starts at today (REQ-DSH-046).
@@ -653,7 +676,7 @@ export class ReleaseGrid implements OnChanges {
   private focused = '';
 
   ngOnChanges(changes: SimpleChanges): void {
-    if (changes['members']) void this.load();
+    if (changes['members']) this.load();
   }
 
   protected tone(stage: string): number {
@@ -665,7 +688,15 @@ export class ReleaseGrid implements OnChanges {
       this.rows.update((list) => collapse(list, row.key));
       return;
     }
-    const deps = await this.serviceDependenciesOf(row.id);
+    const members = this.members();
+    let deps: DependencyInfo[];
+    try {
+      deps = await this.serviceDependenciesOf(row.id);
+    } catch (error) {
+      if (this.members() === members) this.failure.set(failureOf(row.service, error));
+      return;
+    }
+    this.failure.set(null);
     const stages = await Promise.all(
       deps.map(async (dep): Promise<StageLike[]> => {
         const ref = serviceRefOf(dep);
@@ -687,18 +718,18 @@ export class ReleaseGrid implements OnChanges {
   private async serviceDependenciesOf(versionId: string): Promise<DependencyInfo[]> {
     const known = this.serviceDeps.get(versionId);
     if (known) return known;
-    const deps = serviceDependencies(await this.api.list(versionId).catch(() => []));
+    const deps = serviceDependencies(await this.api.list(versionId));
     this.serviceDeps.set(versionId, deps);
     return deps;
   }
 
-  /** The members are the top rows. A row is expandable once its dependencies are known to include service versions. */
-  private async load(): Promise<void> {
-    const members = this.members();
+  /**
+   * The members are the top rows. Their dependencies are read only when a row is
+   * expanded (REQ-DSH-017), so opening a large train does not ask once per member.
+   */
+  private load(): void {
     this.serviceDeps.clear();
-    this.rows.set(members.map((m) => memberRow(m, false)));
-    await Promise.all(members.map((m) => this.serviceDependenciesOf(m.id)));
-    if (this.members() !== members) return; // other members arrived meanwhile
-    this.rows.set(members.map((m) => memberRow(m, (this.serviceDeps.get(m.id)?.length ?? 0) > 0)));
+    this.failure.set(null);
+    this.rows.set(this.members().map((m) => memberRow(m, true)));
   }
 }
