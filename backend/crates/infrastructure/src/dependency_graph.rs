@@ -59,11 +59,13 @@ fn error(_: DbError) -> GraphError {
 /// is the number of services with the package's purl (without its version),
 /// `sv` the version of that service with the package's version, if any. The
 /// package resolves only when exactly one service matches and has the version.
+/// The purl is computed in a sub-select: under row-level security an index is
+/// not used through `split_part`, which is not leakproof (#263).
 pub(crate) const RESOLVE: &str = "LEFT JOIN LATERAL ( \
         SELECT count(*) AS n, min(v.id::text) AS sv \
         FROM services rs \
         LEFT JOIN service_versions v ON v.service_id = rs.id AND v.version = p.version \
-        WHERE p.purl IS NOT NULL AND rs.purl = split_part(p.purl, '@', 1)) r ON true";
+        WHERE p.purl IS NOT NULL AND rs.purl = (SELECT split_part(p.purl, '@', 1))) r ON true";
 pub(crate) const RESOLVED: &str = "CASE WHEN r.n = 1 THEN r.sv END AS resolved";
 pub(crate) const UNRESOLVED: &str =
     "COALESCE(r.n >= 1 AND (r.n > 1 OR r.sv IS NULL), false) AS unresolved";

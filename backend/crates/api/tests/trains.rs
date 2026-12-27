@@ -53,6 +53,7 @@ struct World {
     stages: Arc<Stages>,
     events: Arc<StageEvents>,
     trains: Arc<Trains>,
+    store: Arc<InMemoryProjects>,
 }
 
 /// The clock stands on 2027-01-15.
@@ -71,7 +72,13 @@ fn world() -> World {
             clock.clone(),
             Arc::new(Quiet),
         )),
-        trains: Arc::new(Trains::new(store.clone(), store, clock, Arc::new(Quiet))),
+        trains: Arc::new(Trains::new(
+            store.clone(),
+            store.clone(),
+            clock,
+            Arc::new(Quiet),
+        )),
+        store,
     }
 }
 
@@ -398,6 +405,31 @@ async fn a_new_train_has_a_location_and_a_bad_range_is_422() -> TestResult {
     )
     .await?;
     assert_eq!(bad.status, StatusCode::UNPROCESSABLE_ENTITY);
+    Ok(())
+}
+
+/// #265: a list reads its items together, not one by one.
+#[tokio::test]
+async fn lists_of_versions_and_members_do_not_read_item_by_item() -> TestResult {
+    let w = world();
+    let (project, id) = train(&w).await?;
+    for service in ["orders", "cart", "billing"] {
+        let v = version(&w, &project, service, "1.0.0").await?;
+        user(&w, "PUT", &format!("/trains/{id}/members/{v}"), None).await?;
+    }
+    let found = user(&w, "GET", &format!("/projects/{project}/services"), None).await?;
+    let service = text(&found.body["items"][0]["id"])?;
+
+    for path in [
+        format!("/trains/{id}/members"),
+        format!("/services/{service}/versions"),
+    ] {
+        let before = w.store.single_reads();
+        let listed = user(&w, "GET", &path, None).await?;
+        assert_eq!(listed.status, StatusCode::OK, "{path}");
+        assert!(listed.body["items"][0]["stages"].is_array(), "{path}");
+        assert_eq!(w.store.single_reads() - before, 0, "{path}");
+    }
     Ok(())
 }
 

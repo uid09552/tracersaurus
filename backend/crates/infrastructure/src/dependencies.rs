@@ -108,15 +108,20 @@ struct Row {
 }
 
 /// The select of one dependency with its target and the cross-product resolution of a package.
+///
+/// `has_children` uses `(SELECT true .. LIMIT 1)` and not `EXISTS`: PostgreSQL may
+/// answer an `EXISTS` from a hash of the whole table, so that one page read every
+/// dependency of the tenant (#264). `(SELECT r.sv::uuid)` is for the same reason
+/// as in [`RESOLVE`]: a cast is not leakproof, so it would rule out the index.
 fn select_item() -> String {
     format!(
         "SELECT d.id::text AS id, d.service_version_id::text AS service_version_id, \
      d.source, d.sbom_id::text AS sbom_id, \
      (extract(epoch FROM d.created_at) * 1000000)::bigint AS created_micros, d.created_by_kind, d.created_by_id, d.created_by_name, \
-     (EXISTS (SELECT 1 FROM dependencies c WHERE c.service_version_id = d.target_service_version_id) \
-      OR EXISTS (SELECT 1 FROM dependencies c WHERE c.service_version_id = r.sv::uuid AND r.n = 1) \
-      OR EXISTS (SELECT 1 FROM package_edges e WHERE e.service_version_id = d.service_version_id \
-                 AND e.parent_package_id = d.target_package_id)) AS has_children, \
+     (COALESCE((SELECT true FROM dependencies c WHERE c.service_version_id = d.target_service_version_id LIMIT 1), false) \
+      OR COALESCE((SELECT true FROM dependencies c WHERE c.service_version_id = (SELECT r.sv::uuid) AND r.n = 1 LIMIT 1), false) \
+      OR COALESCE((SELECT true FROM package_edges e WHERE e.service_version_id = d.service_version_id \
+                   AND e.parent_package_id = d.target_package_id LIMIT 1), false)) AS has_children, \
      p.id::text AS p_id, p.key AS p_key, p.purl AS p_purl, p.purl_missing AS p_missing, p.name AS p_name, p.version AS p_version, \
      t.id::text AS t_id, t.service_id::text AS t_service_id, s.name AS t_service_name, \
      t.project_id::text AS t_project_id, t.version AS t_version, t.archived AS t_archived, \
@@ -396,9 +401,9 @@ async fn list(
                e.service_version_id::text AS service_version_id, 'sbom'::text AS source, e.sbom_id::text AS sbom_id, \
                (extract(epoch FROM s.uploaded_at) * 1000000)::bigint AS created_micros, \
                s.uploaded_by_kind AS created_by_kind, s.uploaded_by_id AS created_by_id, s.uploaded_by_name AS created_by_name, \
-               (EXISTS (SELECT 1 FROM package_edges g WHERE g.service_version_id = e.service_version_id \
-                       AND g.parent_package_id = e.child_package_id) \
-                OR EXISTS (SELECT 1 FROM dependencies c WHERE c.service_version_id = r.sv::uuid AND r.n = 1)) AS has_children, \
+               (COALESCE((SELECT true FROM package_edges g WHERE g.service_version_id = e.service_version_id \
+                          AND g.parent_package_id = e.child_package_id LIMIT 1), false) \
+                OR COALESCE((SELECT true FROM dependencies c WHERE c.service_version_id = (SELECT r.sv::uuid) AND r.n = 1 LIMIT 1), false)) AS has_children, \
                p.id::text AS p_id, p.key AS p_key, p.purl AS p_purl, p.purl_missing AS p_missing, p.name AS p_name, p.version AS p_version, \
                NULL::text AS t_id, NULL::text AS t_service_id, NULL::text AS t_service_name, \
                NULL::text AS t_project_id, NULL::text AS t_version, NULL::boolean AS t_archived, \

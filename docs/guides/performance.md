@@ -11,14 +11,20 @@ Scale 1 is the stated size of one tenant: 20 projects with 100 services each, 5 
 | The same, three other tenants asking at the same time | 3 s | 778 ms | 996 ms |
 | Which service versions depend on a service version, with indirect | 3 s | 248 ms | 480 ms |
 | Dependency graph below a version, depth 5 | 1 s | 98 ms | 806 ms |
+| Dependencies of one version, one page (first, next, or below a package) | 100 ms | 3 ms | not measured |
+| Database reads for the members of a train with 200 members | 100 ms | 37 ms | not measured |
 | Schedule of one project for one month | 2 s | 37 ms | 348 ms |
 | Staging board of one project (first page) | 1 s | 31 ms | 23 ms |
+
+Every service of the measured tenant has a purl, and the tenant has at least 10,000 services, its quota. With that data the rows for package dependents (transitive), service version dependents, the graph and the dependency list were measured again for scale 1: 110 ms, 94 ms, 133 ms and 3 ms; their other figures in the table predate it.
 
 Measured on a developer container with Postgres 16 and no tuning beyond the indexes of the migrations. The numbers are a record, not a promise: the limits are what the test enforces.
 
 **Package edges (SBOM-sourced).** Each version has one current SBOM revision and two to three `package_edges`; every fifth version has an edge to package 1, so the transitive lookup of package 1 walks edges as well as direct links.
 
 **Result.** All limits are met at ten times the scale, so there is no need for a flattened reverse index (T8.2), and the pgGraph and Apache AGE comparison that T9.1 asks for only when limits are missed is not needed.
+
+**Leakproof functions.** Under row-level security PostgreSQL does not use an index through a function or cast that is not leakproof, such as `split_part` or `::uuid`, when its argument comes from another table of the query. Compute it in a sub-select: `rs.purl = (SELECT split_part(p.purl, '@', 1))`. A plan looked at as the table owner does not show this; look as `tracersaurus_app` (#263, #264).
 
 **What tuning found.** With the SBOM edges in the data the transitive package lookup first measured 2.46 s at scale 10 (limit 2 s) and 3.04 s with three busy neighbours (limit 3 s). The cause was not the indexes but one query shape: `unnest(text[], text[]) JOIN dependencies ON d.service_version_id = u.ctx::uuid`. The service connects as a role under row-level security. Measured, not proven: under that role the planner stopped using the forward index for the join (probably because the `text`-to-`uuid` cast can raise an error and is not leakproof, so it may not be pushed below the policy) and read about 900,000 rows through the package index (246 ms for a frontier of 20 pairs; as the table owner, which bypasses the policies, the same query took 4 ms, which is why it did not show in earlier checks). Casting the arrays first (`unnest($1::text[]::uuid[], $2::text[]::uuid[])`) keeps the join on uuid columns and uses the forward index again (4 ms). The same change is made in the dependency graph. The rule for new queries: join on uuid columns, cast the arrays, not the columns.
 

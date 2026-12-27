@@ -133,7 +133,7 @@ export class App implements OnInit, OnDestroy {
     if (isSignedOutPage(window.location.pathname)) this.session.signedOut();
     if (this.session.state() === 'loading') await this.session.load();
     if (this.session.state() !== 'ready') return;
-    await this.projectList.load();
+    await this.projectList.ensure();
     this.selection.start();
     this.url.set(this.router.url);
   }

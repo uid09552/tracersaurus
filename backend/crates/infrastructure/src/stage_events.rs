@@ -211,18 +211,30 @@ struct OwnedVersionRow {
     #[diesel(sql_type = Text)]
     id: String,
     #[diesel(sql_type = Text)]
-    project_id: String,
-    #[diesel(sql_type = Text)]
     service_id: String,
 }
 
-/// Three reads whatever the number of versions, plus one for each service.
+#[derive(QueryableByName)]
+struct ServiceStageRow {
+    #[diesel(sql_type = Text)]
+    service_id: String,
+    #[diesel(sql_type = Text)]
+    id: String,
+    #[diesel(sql_type = Text)]
+    name: String,
+    #[diesel(sql_type = Bool)]
+    release_of_record: bool,
+    #[diesel(sql_type = Text)]
+    requirement: String,
+}
+
+/// Three reads, whatever the number of versions and of services (#265).
 async fn overviews_of(
     conn: &mut AsyncPgConnection,
     version_ids: &[String],
 ) -> Result<HashMap<String, Overview>, diesel::result::Error> {
     let versions: Vec<OwnedVersionRow> = sql_query(
-        "SELECT id::text AS id, project_id::text AS project_id, service_id::text AS service_id \
+        "SELECT id::text AS id, service_id::text AS service_id \
          FROM service_versions WHERE id = ANY($1::text[]::uuid[])",
     )
     .bind::<Array<Text>, _>(version_ids)
@@ -243,20 +255,42 @@ async fn overviews_of(
             .or_default()
             .push(item);
     }
-    let mut stages: HashMap<String, Vec<StageInfo>> = HashMap::new();
-    let mut found = HashMap::new();
-    for version in versions {
-        if !stages.contains_key(&version.service_id) {
-            let of_service = stages_of(conn, &version.project_id, &version.service_id).await?;
-            stages.insert(version.service_id.clone(), stage_infos(of_service));
-        }
-        let overview = Overview {
-            stages: stages[&version.service_id].clone(),
-            events: events.remove(&version.id).unwrap_or_default(),
-        };
-        found.insert(version.id, overview);
+    let rows: Vec<ServiceStageRow> = sql_query(
+        "SELECT v.service_id::text AS service_id, s.id::text AS id, s.name AS name, \
+           s.release_of_record AS release_of_record, \
+           COALESCE(r.requirement, 'optional') AS requirement \
+         FROM (SELECT DISTINCT service_id, project_id FROM service_versions \
+               WHERE id = ANY($1::text[]::uuid[])) v \
+         JOIN stages s ON s.project_id = v.project_id AND NOT s.archived \
+         LEFT JOIN stage_rules r ON r.stage_id = s.id AND r.service_id = v.service_id \
+         ORDER BY v.service_id, s.position, s.id",
+    )
+    .bind::<Array<Text>, _>(version_ids)
+    .load(conn)
+    .await?;
+    let mut stages: HashMap<String, Vec<StageRow>> = HashMap::new();
+    for row in rows {
+        stages.entry(row.service_id).or_default().push(StageRow {
+            id: row.id,
+            name: row.name,
+            release_of_record: row.release_of_record,
+            requirement: row.requirement,
+        });
     }
-    Ok(found)
+    let stages: HashMap<String, Vec<StageInfo>> = stages
+        .into_iter()
+        .map(|(service, rows)| (service, stage_infos(rows)))
+        .collect();
+    Ok(versions
+        .into_iter()
+        .map(|version| {
+            let overview = Overview {
+                stages: stages.get(&version.service_id).cloned().unwrap_or_default(),
+                events: events.remove(&version.id).unwrap_or_default(),
+            };
+            (version.id, overview)
+        })
+        .collect())
 }
 
 fn stage_infos(rows: Vec<StageRow>) -> Vec<StageInfo> {

@@ -96,6 +96,26 @@ styles_css="$(curl -fsS "$base/" | grep -Eo 'styles-[A-Z0-9]{8}\.css' | head -n1
 has "/$styles_css" '^cache-control: .*immutable' "hashed stylesheets are cached as immutable"
 status="$(curl -s -o /dev/null -w '%{http_code}' "$base/main-AAAAAAAA.js")"
 if [ "$status" = 404 ]; then pass "a missing hashed asset is 404, not index.html"; else fail "missing asset returned $status"; fi
+# Every chunk, whatever characters its content hash uses (#256). Listed from the
+# image itself, so lazy chunks that index.html does not name are checked too.
+assets="$(docker exec "tracersaurus-ui-test-a-$$" sh -c 'cd /usr/share/nginx/html && ls *.js *.css')"
+uncached=0
+total=0
+for asset in $assets; do
+  total=$((total + 1))
+  # Read all headers first, as in `has`: a pipe into `grep -q` breaks under pipefail.
+  found="$(headers "/$asset")"
+  if ! grep -Eiq '^cache-control: .*immutable' <<<"$found"; then uncached=$((uncached + 1)); echo "not cached: $asset"; fi
+done
+if [ "$total" -gt 0 ] && [ "$uncached" -eq 0 ]; then
+  pass "all $total scripts and stylesheets are cached as immutable"
+else
+  fail "$uncached of $total scripts and stylesheets are not cached as immutable"
+fi
+for missing in chunk-AbCd_f-1.js chunk--Ab1_c-d.js; do
+  status="$(curl -s -o /dev/null -w '%{http_code}' "$base/$missing")"
+  if [ "$status" = 404 ]; then pass "the missing chunk $missing is 404"; else fail "missing chunk $missing returned $status"; fi
+done
 
 has / "^content-security-policy: .*default-src 'self'" "CSP default-src 'self'"
 has / "^content-security-policy: .*script-src 'self';" "CSP allows only same-origin scripts"

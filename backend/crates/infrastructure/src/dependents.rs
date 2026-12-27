@@ -86,6 +86,21 @@ impl StepRow {
     }
 }
 
+/// The versions in `$1` whose service is the only one with its purl (`mine`), and
+/// the packages of their version strings with the purl cut before the version
+/// (`theirs`). Both are materialized so that `packages` is read once per step:
+/// joined directly, `split_part` (not leakproof under row-level security) made
+/// the planner read it once per service (#263).
+const RESOLVES_TO: &str = "WITH mine AS MATERIALIZED ( \
+       SELECT v.id, v.version, s.purl FROM service_versions v \
+       JOIN services s ON s.tenant_id = v.tenant_id AND s.id = v.service_id \
+       WHERE v.tenant_id = current_tenant_id() AND v.id = ANY($1::text[]::uuid[]) AND s.purl IS NOT NULL \
+         AND (SELECT count(*) FROM services s2 WHERE s2.tenant_id = s.tenant_id AND s2.purl = s.purl) = 1), \
+     theirs AS MATERIALIZED ( \
+       SELECT p.id, p.version, split_part(p.purl, '@', 1) AS purl FROM packages p \
+       WHERE p.tenant_id = current_tenant_id() AND p.purl IS NOT NULL \
+         AND p.version IN (SELECT version FROM mine))";
+
 /// One step back from every node of the frontier.
 async fn step(
     conn: &mut AsyncPgConnection,
@@ -129,34 +144,28 @@ async fn step(
             .await?,
         );
         rows.extend(
-            diesel::sql_query(
-                "SELECT 'sv'::text AS from_kind, ''::text AS from_ctx, v.id::text AS from_id, \
+            diesel::sql_query(format!(
+                "{RESOLVES_TO} \
+                 SELECT 'sv'::text AS from_kind, ''::text AS from_ctx, m.id::text AS from_id, \
                     'sv'::text AS to_kind, ''::text AS to_ctx, d.service_version_id::text AS to_id \
-                 FROM service_versions v \
-                 JOIN services s ON s.tenant_id = v.tenant_id AND s.id = v.service_id \
-                 JOIN packages p ON p.tenant_id = v.tenant_id AND p.version = v.version \
-                   AND split_part(p.purl, '@', 1) = s.purl \
-                 JOIN dependencies d ON d.tenant_id = p.tenant_id AND d.target_package_id = p.id \
-                 WHERE v.tenant_id = current_tenant_id() AND v.id = ANY($1::text[]::uuid[]) \
-                   AND (SELECT count(*) FROM services s2 WHERE s2.tenant_id = s.tenant_id AND s2.purl = s.purl) = 1"
-            )
+                 FROM mine m \
+                 JOIN theirs p ON p.version = m.version AND p.purl = m.purl \
+                 JOIN dependencies d ON d.tenant_id = current_tenant_id() AND d.target_package_id = p.id"
+            ))
             .bind::<Array<Text>, _>(&versions)
             .load::<StepRow>(conn)
             .await?,
         );
         // ... or an SBOM edge to a package that resolves to it: the parent, in that SBOM's context.
         rows.extend(
-            diesel::sql_query(
-                "SELECT 'sv'::text AS from_kind, ''::text AS from_ctx, v.id::text AS from_id, \
+            diesel::sql_query(format!(
+                "{RESOLVES_TO} \
+                 SELECT 'sv'::text AS from_kind, ''::text AS from_ctx, m.id::text AS from_id, \
                     'pkg'::text AS to_kind, e.service_version_id::text AS to_ctx, e.parent_package_id::text AS to_id \
-                 FROM service_versions v \
-                 JOIN services s ON s.tenant_id = v.tenant_id AND s.id = v.service_id \
-                 JOIN packages p ON p.tenant_id = v.tenant_id AND p.version = v.version \
-                   AND split_part(p.purl, '@', 1) = s.purl \
-                 JOIN package_edges e ON e.tenant_id = p.tenant_id AND e.child_package_id = p.id \
-                 WHERE v.tenant_id = current_tenant_id() AND v.id = ANY($1::text[]::uuid[]) \
-                   AND (SELECT count(*) FROM services s2 WHERE s2.tenant_id = s.tenant_id AND s2.purl = s.purl) = 1",
-            )
+                 FROM mine m \
+                 JOIN theirs p ON p.version = m.version AND p.purl = m.purl \
+                 JOIN package_edges e ON e.tenant_id = current_tenant_id() AND e.child_package_id = p.id"
+            ))
             .bind::<Array<Text>, _>(&versions)
             .load::<StepRow>(conn)
             .await?,

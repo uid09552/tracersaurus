@@ -3,7 +3,7 @@
 //! only translate HTTP; the rules live in the application's [`Versions`] use
 //! case. Body and `If-Match` are checked in the order the contract promises.
 
-use std::{collections::BTreeMap, sync::Arc};
+use std::{collections::BTreeMap, sync::Arc, time::SystemTime};
 
 use axum::{
     Extension, Json,
@@ -17,7 +17,7 @@ use axum::{
 use serde::{Deserialize, Serialize};
 use tracersaurus_application::{
     auth::AuthContext,
-    stage_events::{StageEventError, StageEvents},
+    stage_events::{StageEventError, StageEvents, StageStatusItem},
     versions::{
         VersionError, VersionItem, VersionPatch, VersionPut, VersionQuery, VersionSort, Versions,
     },
@@ -164,15 +164,47 @@ pub(crate) async fn view(
     context: &AuthContext,
     version: &VersionItem,
 ) -> Result<VersionView, ApiError> {
-    let (stages, released_at) =
-        events
-            .status(context, &version.id)
-            .await
-            .map_err(|error| match error {
-                StageEventError::NotFound => ApiError::not_found(),
-                _ => ApiError::from_status(StatusCode::SERVICE_UNAVAILABLE),
-            })?;
-    Ok(VersionView {
+    let status = events
+        .status(context, &version.id)
+        .await
+        .map_err(status_problem)?;
+    Ok(view_of(version, status))
+}
+
+/// [`view`] of many versions, with their stage histories read together.
+pub(crate) async fn views(
+    events: &StageEvents,
+    context: &AuthContext,
+    versions: &[VersionItem],
+) -> Result<Vec<VersionView>, ApiError> {
+    let ids: Vec<String> = versions.iter().map(|v| v.id.clone()).collect();
+    let mut statuses = events
+        .statuses_of(context, &ids)
+        .await
+        .map_err(status_problem)?;
+    versions
+        .iter()
+        .map(|version| {
+            let status = statuses
+                .remove(&version.id)
+                .ok_or_else(ApiError::not_found)?;
+            Ok(view_of(version, status))
+        })
+        .collect()
+}
+
+fn status_problem(error: StageEventError) -> ApiError {
+    match error {
+        StageEventError::NotFound => ApiError::not_found(),
+        _ => ApiError::from_status(StatusCode::SERVICE_UNAVAILABLE),
+    }
+}
+
+fn view_of(
+    version: &VersionItem,
+    (stages, released_at): (Vec<StageStatusItem>, Option<SystemTime>),
+) -> VersionView {
+    VersionView {
         id: version.id.clone(),
         service_id: version.service_id.clone(),
         service_name: Some(version.service_name.clone()),
@@ -185,7 +217,7 @@ pub(crate) async fn view(
         released_at: released_at.map(time),
         archived: version.archived,
         audit: audit_of(version.created_at, &version.created_by, version.updated_at),
-    })
+    }
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -455,10 +487,7 @@ async fn list_versions(
     let page = Page::from_rows(rows, parsed.limit, |v| {
         Cursor::new(vec![sort.clone(), v.sort_key(field), v.id.clone()])
     });
-    let mut items = Vec::with_capacity(page.items.len());
-    for version in &page.items {
-        items.push(view(events, context, version).await?);
-    }
+    let items = views(events, context, &page.items).await?;
     Ok(Json(VersionPage {
         items,
         next_cursor: page.next_cursor,

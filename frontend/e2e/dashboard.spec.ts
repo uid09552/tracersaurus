@@ -247,13 +247,63 @@ test.describe('release table tree and timeline', () => {
     await open(page, user, dashboard(TRAIN), tree);
 
     await expect(toggle(page, 'orders')).toHaveCount(1);
-    await expect(toggle(page, 'cart')).toHaveCount(0);
     await toggle(page, 'orders').click();
 
     await expect(row(page, 'payments')).toHaveAttribute('data-depth', '1');
     await expect(row(page, 'iam')).toHaveAttribute('data-depth', '1');
     await expect(row(page, 'payments').locator('[data-testid="row-version"]')).toHaveText('3.8.1');
     await expect(row(page, 'lodash')).toHaveCount(0);
+  });
+
+  test('REQ-DSH-017: dependencies are read only when a row is expanded', async ({ page }) => {
+    const reads: string[] = [];
+    page.on('request', (r) => {
+      if (/\/service-versions\/[^/]+\/dependencies/.test(r.url())) reads.push(r.url());
+    });
+    await open(page, user, dashboard(TRAIN), tree);
+
+    await expect(toggle(page, 'orders')).toHaveCount(1);
+    await expect(toggle(page, 'cart')).toHaveCount(1);
+    await page.waitForLoadState('networkidle');
+    expect(reads).toEqual([]);
+
+    await toggle(page, 'cart').click();
+
+    await expect(toggle(page, 'cart')).toHaveCount(0);
+    expect(reads).toHaveLength(1);
+  });
+
+  for (const size of [10, 100]) {
+    test(`REQ-DSH-017: opening a train of ${size} members takes at most 15 requests`, async ({
+      page,
+    }) => {
+      const requests: string[] = [];
+      page.on('request', (r) => {
+        const url = new URL(r.url());
+        if (url.pathname.startsWith('/api/')) requests.push(url.pathname + url.search);
+      });
+      const members = Array.from({ length: size }, (_, i) =>
+        versionOf(`00000000-0000-4000-8000-0000000090${String(i).padStart(2, '0')}`, `s${i}`, '1', []),
+      );
+      await open(page, user, dashboard(TRAIN), { members: { ...MEMBERS, [TRAIN]: members } });
+
+      await expect(page.locator('[data-testid="dashboard-row"]')).toHaveCount(size);
+      await page.waitForLoadState('networkidle');
+      expect(requests.length).toBeLessThanOrEqual(15);
+      expect(requests.filter((url) => url.includes('/projects?'))).toHaveLength(1);
+      expect(requests.filter((url) => url.includes('/timeline?'))).toHaveLength(1);
+    });
+  }
+
+  test('REQ-DSH-017: a failed read of the dependencies of a row is shown', async ({ page }) => {
+    await open(page, user, dashboard(TRAIN), {
+      failingDependencies: { versionId: V_ORDERS, status: 503, traceId: 'row-trace' },
+    });
+
+    await toggle(page, 'orders').click();
+
+    await expect(page.getByRole('alert').filter({ hasText: 'row-trace' })).toBeVisible();
+    await expect(toggle(page, 'orders')).toHaveAttribute('aria-expanded', 'false');
   });
 
   test('REQ-DSH-018: a dependency row shows its own stage bars', async ({ page }) => {

@@ -852,7 +852,7 @@ export class Dashboard implements OnInit, OnDestroy {
     window.addEventListener('focus', this.refreshSprints);
     window.addEventListener('focus', this.refreshTrainStages);
     window.addEventListener('tracersaurus:sprint-changed', this.refreshSprints);
-    await this.projects.load();
+    await this.projects.ensure();
     this.projectsLoaded.set(true);
     // Plain subscription instead of `effect`: effects would pull the effect machinery into the first bundle.
     this.sub = this.route.queryParamMap.subscribe((params) => {
@@ -987,9 +987,12 @@ export class Dashboard implements OnInit, OnDestroy {
     const project = this.projectId();
     this.sprints.sync(project ? [project] : []);
     if (project && project !== this.loadedProject) {
+      const switched = this.loadedProject !== undefined;
       this.loadedProject = project;
       this.stageData.sync(project, []);
-      this.timelineRequest?.abort();
+      // Switching projects keeps the timeline component, so ask for its range
+      // again. On the first load it asks itself.
+      if (switched) this.retryTimeline();
       this.trains.set([]);
       this.members.set([]);
       this.detail.set(undefined);
@@ -1006,7 +1009,6 @@ export class Dashboard implements OnInit, OnDestroy {
         project,
         this.trains().map((train) => train.id),
       );
-      this.retryTimeline();
     }
     const train = this.trainId();
     if (train && train !== this.loadedTrain) {

@@ -139,6 +139,22 @@ Feature: Main dashboard: release train status by stage
     Then the rows "payments" and "iam" are shown below "orders", indented one level, with their versions
     And no row is shown for the package "lodash"
 
+  @REQ-DSH-017
+  Scenario: Dependencies are read when a row is expanded
+    Given "cart 5.1.0" is in "RTrain-2026.12" and has no dependencies
+    When I open the dashboard for "RTrain-2026.12" in "shop"
+    Then the row "cart" has an expand control
+    And no dependencies have been read
+    When I expand the row "cart"
+    Then the row "cart" has no expand control
+
+  @REQ-DSH-017
+  Scenario: A failed read of a row's dependencies is shown
+    Given reading the dependencies of "orders 2.16.0" fails with status 503 and traceId "abc123"
+    When I open the dashboard for "RTrain-2026.12" in "shop" and expand the row "orders"
+    Then the failure is shown with "abc123"
+    And the row "orders" keeps its expand control
+
   @REQ-DSH-018
   Scenario: A dependency row shows its own stage bars
     Given "payments 3.8.1" was released to "dev" at "2026-12-04T09:00:00Z"

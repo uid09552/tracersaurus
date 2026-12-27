@@ -25,7 +25,7 @@ The main dashboard is the first page after login. It shows the service versions 
 | REQ-DSH-014 | With no release trains in the project, the dashboard shows the empty state "No release trains yet". A `user` gets the action "New release train", a dialog for name, dates and description. The created train becomes the selected one and is in the URL. |
 | REQ-DSH-015 | A train without services offers the action "Add service versions" to a `user`, which opens the train page. |
 | REQ-DSH-016 | A `viewer` sees the empty states without actions, and the text "Ask a user of your tenant to create one". |
-| REQ-DSH-017 | The release table is a tree. The rows are the train's service versions. A row with service version dependencies has an expand control; expanding shows the dependency service versions below it, indented, with their versions. Packages are not rows of the table. |
+| REQ-DSH-017 | The release table is a tree. The rows are the train's service versions. Each of these rows has an expand control, and its dependencies are read only when it is expanded. Expanding shows the dependency service versions below it, indented, with their versions; a row without any then loses its control. A failed read is shown with its `traceId`, and the row keeps its control. A dependency row has an expand control if it has dependencies. Packages are not rows of the table. |
 | REQ-DSH-018 | A dependency row shows its own stage bars, from its service version's stage status. |
 | REQ-DSH-019 | Selecting a dependency row shows its details and puts its version in the URL, like any row. |
 | REQ-DSH-020 | A service version already on the path to the root is shown marked "already shown" and does not expand again. |

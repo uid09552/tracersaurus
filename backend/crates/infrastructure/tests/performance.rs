@@ -16,18 +16,22 @@ use diesel::{QueryableByName, sql_query, sql_types::Text};
 use diesel_async::RunQueryDsl;
 use tracersaurus_application::{
     auth::{AuthContext, AuthMethod},
+    dependencies::{DependencyQuery, DependencyRepository},
     dependency_graph::DependencyGraphs,
     dependents::{DependentQuery, Dependents},
     ports::FixedClock,
     schedule::{Schedule, ScheduleQuery},
-    stage_events::StageEvents,
+    stage_events::{StageEventRepository, StageEvents},
     staging_board::{BoardQuery, StagingBoard},
     tenants::{NewTenant, TenantRepository},
+    trains::TrainRepository,
+    versions::VersionRepository,
 };
 use tracersaurus_domain::{Role, TenantName, parse_rfc3339};
 use tracersaurus_infrastructure::{
-    PgDependentRepository, PgGraphRepository, PgScheduleRepository, PgStageEventRepository,
-    PgStageRepository, PgStagingBoardRepository, PgTenantRepository, TracingAuditLog,
+    PgDependencyRepository, PgDependentRepository, PgGraphRepository, PgScheduleRepository,
+    PgStageEventRepository, PgStageRepository, PgStagingBoardRepository, PgTenantRepository,
+    PgTrainRepository, PgVersionRepository, TracingAuditLog,
     db::{self, DbSettings},
 };
 
@@ -41,6 +45,14 @@ const RUNS: usize = 20;
 struct Id {
     #[diesel(sql_type = Text)]
     id: String,
+}
+
+#[derive(QueryableByName)]
+struct Edge {
+    #[diesel(sql_type = Text)]
+    version: String,
+    #[diesel(sql_type = Text)]
+    parent: String,
 }
 
 fn scale() -> u32 {
@@ -78,8 +90,9 @@ fn generate(t: &str, services_per_project: u32, packages: u32) -> Vec<String> {
              SELECT '{t}', 'project-' || g, {actor} FROM generate_series(1, 20) g"
         ),
         format!(
-            "INSERT INTO services (tenant_id, project_id, name, created_by_kind, created_by_id, created_by_name) \
-             SELECT '{t}', p.id, 'svc-' || g, {actor} FROM projects p, generate_series(1, {services_per_project}) g WHERE p.tenant_id = '{t}'"
+            "INSERT INTO services (tenant_id, project_id, name, purl, created_by_kind, created_by_id, created_by_name) \
+             SELECT '{t}', p.id, 'svc-' || g, 'pkg:npm/' || p.name || '/svc-' || g, {actor} \
+             FROM projects p, generate_series(1, {services_per_project}) g WHERE p.tenant_id = '{t}'"
         ),
         format!(
             "INSERT INTO service_versions (tenant_id, project_id, service_id, version, sort_parseable, sort_key, \
@@ -205,6 +218,16 @@ async fn the_reverse_lookups_and_the_graph_meet_their_latency_limits() -> TestRe
     for statement in generate(t, services_per_project, packages) {
         sql_query(statement).execute(&mut owner).await?;
     }
+    // Up to the quota of 10,000 services, each with a purl: finding the service
+    // of a package must not depend on how many there are (#263).
+    let extra = 10_000u32.saturating_sub(20 * services_per_project);
+    sql_query(format!(
+        "INSERT INTO services (tenant_id, project_id, name, purl, created_by_kind, created_by_id, created_by_name) \
+         SELECT '{t}', p.id, 'extra-' || g, 'pkg:npm/extra/' || g, 'user', 'u', 'U' \
+         FROM (SELECT id FROM projects WHERE tenant_id = '{t}' ORDER BY name LIMIT 1) p, generate_series(1, {extra}) g"
+    ))
+    .execute(&mut owner)
+    .await?;
     // Three neighbours a quarter of the size, to load the database while the
     // main tenant is measured.
     let mut neighbours = Vec::new();
@@ -251,6 +274,73 @@ async fn the_reverse_lookups_and_the_graph_meet_their_latency_limits() -> TestRe
     .get_result(&mut owner)
     .await?;
 
+    // Packages that resolve to a service version, listed by the measured version.
+    sql_query(format!(
+        "INSERT INTO packages (tenant_id, key, purl, purl_missing, type, name, version) \
+         SELECT '{t}', s.purl || '@1.1', s.purl || '@1.1', false, 'npm', s.name, '1.1' \
+         FROM services s WHERE s.tenant_id = '{t}' AND s.name IN ('svc-1', 'svc-2', 'svc-3') \
+         ON CONFLICT DO NOTHING"
+    ))
+    .execute(&mut owner)
+    .await?;
+    sql_query(format!(
+        "INSERT INTO dependencies (tenant_id, service_version_id, target_package_id, source, \
+           created_by_kind, created_by_id, created_by_name) \
+         SELECT '{t}', '{}'::uuid, p.id, 'manual', 'user', 'u', 'U' FROM packages p \
+         WHERE p.tenant_id = '{t}' AND p.purl LIKE 'pkg:npm/project-%' ON CONFLICT DO NOTHING",
+        leaf.id
+    ))
+    .execute(&mut owner)
+    .await?;
+    // A package with packages below it in an SBOM.
+    let edge: Edge = sql_query(format!(
+        "SELECT service_version_id::text AS version, parent_package_id::text AS parent \
+         FROM package_edges WHERE tenant_id = '{t}' ORDER BY service_version_id, parent_package_id LIMIT 1"
+    ))
+    .get_result(&mut owner)
+    .await?;
+    // A train with 200 members, one version each of 200 services, in the project
+    // that has the extra services. Those have no version yet: give 200 one.
+    let large: Id = sql_query(format!(
+        "SELECT id::text AS id FROM projects WHERE tenant_id = '{t}' ORDER BY name LIMIT 1"
+    ))
+    .get_result(&mut owner)
+    .await?;
+    sql_query(format!(
+        "INSERT INTO service_versions (tenant_id, project_id, service_id, version, sort_parseable, sort_key, \
+           created_by_kind, created_by_id, created_by_name) \
+         SELECT '{t}', s.project_id, s.id, '1.0', true, '1.0', 'user', 'u', 'U' FROM services s \
+         WHERE s.project_id = '{}'::uuid AND s.name LIKE 'extra-%' \
+         ORDER BY s.name LIMIT 200",
+        large.id
+    ))
+    .execute(&mut owner)
+    .await?;
+    let train: Id = sql_query(format!(
+        "INSERT INTO release_trains (tenant_id, project_id, name, start_date, end_date, \
+           created_by_kind, created_by_id, created_by_name) \
+         VALUES ('{t}', '{}'::uuid, 'large', date '2027-01-01', date '2027-01-31', 'user', 'u', 'U') \
+         RETURNING id::text AS id",
+        large.id
+    ))
+    .get_result(&mut owner)
+    .await?;
+    let joined = sql_query(format!(
+        "INSERT INTO train_members (tenant_id, project_id, train_id, service_version_id, service_id, \
+           added_by_kind, added_by_id, added_by_name) \
+         SELECT '{t}', v.project_id, r.id, v.id, v.service_id, 'user', 'u', 'U' \
+         FROM release_trains r \
+         JOIN (SELECT DISTINCT ON (service_id) id, service_id, project_id FROM service_versions \
+               WHERE tenant_id = '{t}') v ON v.project_id = r.project_id \
+         WHERE r.id = '{}'::uuid LIMIT 200",
+        train.id
+    ))
+    .execute(&mut owner)
+    .await?
+;
+    assert_eq!(joined, 200, "members of the large train");
+    sql_query("ANALYZE").execute(&mut owner).await?;
+
     let project: Id = sql_query(format!(
         "SELECT id::text AS id FROM projects WHERE tenant_id = '{t}' ORDER BY name LIMIT 1"
     ))
@@ -284,6 +374,70 @@ async fn the_reverse_lookups_and_the_graph_meet_their_latency_limits() -> TestRe
         Arc::new(PgStagingBoardRepository::new(pool.clone())),
     );
     let query = query_of;
+    let dependencies = PgDependencyRepository::new(pool.clone());
+    let page = |after: Option<String>, parent: Option<String>| DependencyQuery {
+        source: None,
+        q: None,
+        parent_package_id: parent,
+        limit: 20,
+        after,
+    };
+    let first = dependencies
+        .list(&context.tenant_id, &leaf.id, &page(None, None))
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    let next = first.get(19).map(|item| item.id.clone());
+    assert!(next.is_some(), "the measured version has a second page");
+
+    let list = |version: String, query: DependencyQuery| {
+        let (dependencies, tenant) = (&dependencies, &context.tenant_id);
+        async move {
+            p95(|| async {
+                dependencies
+                    .list(tenant, &version, &query)
+                    .await
+                    .map(|_| ())
+                    .map_err(|e| format!("{e:?}").into())
+            })
+            .await
+        }
+    };
+    // What `GET /trains/{id}/members` reads for 200 members (#265).
+    let trains = PgTrainRepository::new(pool.clone());
+    let versions = PgVersionRepository::new(pool.clone());
+    let histories = PgStageEventRepository::new(pool.clone());
+    let members = p95(|| async {
+        let tenant = &context.tenant_id;
+        let ids = trains
+            .member_ids(tenant, &train.id)
+            .await
+            .map_err(|e| format!("{e:?}"))?;
+        versions
+            .get_many(tenant, &ids)
+            .await
+            .map_err(|e| format!("{e:?}"))?;
+        histories
+            .overviews(tenant, &ids)
+            .await
+            .map(|_| ())
+            .map_err(|e| format!("{e:?}").into())
+    })
+    .await?;
+    let listed = [
+        ("train members, 200", members),
+        (
+            "dependency list, first page",
+            list(leaf.id.clone(), page(None, None)).await?,
+        ),
+        (
+            "dependency list, next page",
+            list(leaf.id.clone(), page(next, None)).await?,
+        ),
+        (
+            "dependency list, children of a package",
+            list(edge.version.clone(), page(None, Some(edge.parent.clone()))).await?,
+        ),
+    ];
 
     let mut cases: Vec<(&str, Duration, Duration)> = vec![
         (
@@ -420,6 +574,9 @@ async fn the_reverse_lookups_and_the_graph_meet_their_latency_limits() -> TestRe
         Duration::from_secs(3),
         shared,
     ));
+    for (name, measured) in listed {
+        cases.push((name, Duration::from_millis(100), measured));
+    }
     let mut missed = Vec::new();
     for (name, limit, measured) in cases {
         println!("scale {scale}: {name}: p95 {measured:?} (limit {limit:?})");
