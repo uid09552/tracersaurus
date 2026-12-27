@@ -29,7 +29,7 @@ use utoipa::ToSchema;
 use crate::{
     ApiError, Cursor, FieldError, Page, QuerySpec, Secured,
     projects::{Audit, audit_of, parse},
-    versions::{VersionView, view as version_view},
+    versions::{VersionView, view as version_view, views as version_views},
 };
 
 const TRAIN_QUERY: QuerySpec = QuerySpec {
@@ -578,16 +578,12 @@ async fn member_views(
     context: &AuthContext,
     ids: Vec<String>,
 ) -> Result<Vec<VersionView>, ApiError> {
-    let mut items = Vec::with_capacity(ids.len());
-    for id in ids {
-        let version = api
-            .versions
-            .get(context, &id)
-            .await
-            .map_err(|_| ApiError::from_status(StatusCode::SERVICE_UNAVAILABLE))?;
-        items.push(version_view(&api.events, context, &version).await?);
-    }
-    Ok(items)
+    let versions = api
+        .versions
+        .get_many(context, &ids)
+        .await
+        .map_err(|_| ApiError::from_status(StatusCode::SERVICE_UNAVAILABLE))?;
+    version_views(&api.events, context, &versions).await
 }
 
 /// `GET /trains/{trainId}/members`.

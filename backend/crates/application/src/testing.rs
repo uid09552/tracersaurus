@@ -1,7 +1,14 @@
 //! Test doubles for the ports, shared by the tests of this crate and the
 //! adapters. Not used by the service itself.
 
-use std::{collections::HashMap, sync::Mutex, time::SystemTime};
+use std::{
+    collections::HashMap,
+    sync::{
+        Mutex,
+        atomic::{AtomicUsize, Ordering},
+    },
+    time::SystemTime,
+};
 
 use tracersaurus_domain::{TenantId, published_at};
 
@@ -77,9 +84,47 @@ pub struct InMemoryProjects {
     webhooks: Mutex<Vec<(String, WebhookItem, String)>>,
     /// Deliveries with their tenant and webhook.
     deliveries: Mutex<Vec<(String, String, DeliveryItem)>>,
+    /// Calls that read one version, or the stage history of one.
+    single_reads: AtomicUsize,
 }
 
 impl InMemoryProjects {
+    fn overview_of(
+        &self,
+        tenant: &TenantId,
+        service_version_id: &str,
+    ) -> Result<Option<Overview>, StageEventError> {
+        let Some(version) = lock(&self.versions)
+            .iter()
+            .find(|(t, v)| t == tenant.as_str() && v.id == service_version_id)
+            .map(|(_, v)| v.clone())
+        else {
+            return Ok(None);
+        };
+        let stages = lock(&self.stages)
+            .get(&version.project_id)
+            .cloned()
+            .unwrap_or_default();
+        let stages = crate::stages::in_order(&stages, false)
+            .into_iter()
+            .map(|s| StageInfo {
+                requirement: self.requirement_of(&version.service_id, &s.id),
+                id: s.id,
+                name: s.name,
+                release_of_record: s.release_of_record,
+            })
+            .collect();
+        Ok(Some(Overview {
+            stages,
+            events: self.events_of(tenant.as_str(), service_version_id),
+        }))
+    }
+
+    /// How many versions or stage histories were read one by one.
+    pub fn single_reads(&self) -> usize {
+        self.single_reads.load(Ordering::SeqCst)
+    }
+
     /// The service with its newest non-archived version, as the database computes it.
     fn with_latest(&self, mut service: ServiceItem) -> ServiceItem {
         let names: Vec<String> = lock(&self.versions)
@@ -814,10 +859,25 @@ impl VersionRepository for InMemoryProjects {
         id: &'a str,
     ) -> Fut<'a, Result<Option<VersionItem>, VersionError>> {
         Box::pin(async move {
+            self.single_reads.fetch_add(1, Ordering::SeqCst);
             Ok(lock(&self.versions)
                 .iter()
                 .find(|(t, v)| t == tenant.as_str() && v.id == id)
                 .map(|(_, v)| v.clone()))
+        })
+    }
+
+    fn get_many<'a>(
+        &'a self,
+        tenant: &'a TenantId,
+        ids: &'a [String],
+    ) -> Fut<'a, Result<Vec<VersionItem>, VersionError>> {
+        Box::pin(async move {
+            Ok(lock(&self.versions)
+                .iter()
+                .filter(|(t, v)| t == tenant.as_str() && ids.contains(&v.id))
+                .map(|(_, v)| v.clone())
+                .collect())
         })
     }
 
@@ -1260,30 +1320,8 @@ impl StageEventRepository for InMemoryProjects {
         service_version_id: &'a str,
     ) -> Fut<'a, Result<Option<Overview>, StageEventError>> {
         Box::pin(async move {
-            let Some(version) = lock(&self.versions)
-                .iter()
-                .find(|(t, v)| t == tenant.as_str() && v.id == service_version_id)
-                .map(|(_, v)| v.clone())
-            else {
-                return Ok(None);
-            };
-            let stages = lock(&self.stages)
-                .get(&version.project_id)
-                .cloned()
-                .unwrap_or_default();
-            let stages = crate::stages::in_order(&stages, false)
-                .into_iter()
-                .map(|s| StageInfo {
-                    requirement: self.requirement_of(&version.service_id, &s.id),
-                    id: s.id,
-                    name: s.name,
-                    release_of_record: s.release_of_record,
-                })
-                .collect();
-            Ok(Some(Overview {
-                stages,
-                events: self.events_of(tenant.as_str(), service_version_id),
-            }))
+            self.single_reads.fetch_add(1, Ordering::SeqCst);
+            self.overview_of(tenant, service_version_id)
         })
     }
 
@@ -1295,7 +1333,7 @@ impl StageEventRepository for InMemoryProjects {
         Box::pin(async move {
             let mut found = HashMap::new();
             for id in service_version_ids {
-                if let Some(overview) = self.overview(tenant, id).await? {
+                if let Some(overview) = self.overview_of(tenant, id)? {
                     found.insert(id.clone(), overview);
                 }
             }

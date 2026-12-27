@@ -13,7 +13,7 @@ use diesel::{
     dsl::sql,
     prelude::*,
     sql_query,
-    sql_types::{BigInt, Bool, Nullable, Text},
+    sql_types::{Array, BigInt, Bool, Nullable, Text},
 };
 use diesel_async::RunQueryDsl;
 use tracersaurus_application::{
@@ -411,6 +411,33 @@ impl VersionRepository for PgVersionRepository {
             .await
             .map_err(error)?;
             Ok(row.map(item_from))
+        })
+    }
+
+    fn get_many<'a>(
+        &'a self,
+        tenant: &'a TenantId,
+        ids: &'a [String],
+    ) -> Fut<'a, Result<Vec<VersionItem>, VersionError>> {
+        Box::pin(async move {
+            let ids = ids.to_vec();
+            let rows: Vec<Row> = db::with_tenant(&self.pool, tenant, move |conn| {
+                async move {
+                    service_versions::table
+                        .filter(
+                            sql::<Bool>("service_versions.id = ANY(")
+                                .bind::<Array<Text>, _>(ids)
+                                .sql("::uuid[])"),
+                        )
+                        .select(columns!())
+                        .load(conn)
+                        .await
+                }
+                .boxed()
+            })
+            .await
+            .map_err(error)?;
+            Ok(rows.into_iter().map(item_from).collect())
         })
     }
 

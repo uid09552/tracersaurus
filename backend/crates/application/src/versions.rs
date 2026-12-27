@@ -9,7 +9,7 @@
 //! then the body (422).
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, HashMap},
     future::Future,
     pin::Pin,
     sync::Arc,
@@ -178,6 +178,13 @@ pub trait VersionRepository: Send + Sync {
         tenant: &'a TenantId,
         id: &'a str,
     ) -> Fut<'a, Result<Option<VersionItem>, VersionError>>;
+
+    /// The versions among `ids` that are in the tenant, in any order.
+    fn get_many<'a>(
+        &'a self,
+        tenant: &'a TenantId,
+        ids: &'a [String],
+    ) -> Fut<'a, Result<Vec<VersionItem>, VersionError>>;
 
     /// Versions of the service matching `query`, in its order, at most
     /// `limit + 1`. `NotFound` if the service is not in the tenant.
@@ -371,6 +378,28 @@ impl Versions {
             .get(&context.tenant_id, id)
             .await?
             .ok_or(VersionError::NotFound)
+    }
+
+    /// [`Self::get`] of many versions in one read, in the order of `ids`.
+    /// `NotFound` if any of them is not in the tenant.
+    pub async fn get_many(
+        &self,
+        context: &AuthContext,
+        ids: &[String],
+    ) -> Result<Vec<VersionItem>, VersionError> {
+        if !ids.iter().all(|id| is_id(id)) {
+            return Err(VersionError::NotFound);
+        }
+        let mut found: HashMap<String, VersionItem> = self
+            .repository
+            .get_many(&context.tenant_id, ids)
+            .await?
+            .into_iter()
+            .map(|version| (version.id.clone(), version))
+            .collect();
+        ids.iter()
+            .map(|id| found.remove(id).ok_or(VersionError::NotFound))
+            .collect()
     }
 
     /// `if_match` is the raw header value, if the request had one.

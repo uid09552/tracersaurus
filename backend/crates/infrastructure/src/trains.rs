@@ -4,11 +4,11 @@
 //! its row (`FOR UPDATE`), so concurrent writers run one after the other, and the
 //! constraints (one version per service, same project) back the decisions.
 
-use std::{future::Future, pin::Pin, time::SystemTime};
+use std::{collections::HashMap, future::Future, pin::Pin, time::SystemTime};
 
 use diesel::{
     QueryableByName, sql_query,
-    sql_types::{BigInt, Bool, Nullable, Text},
+    sql_types::{Array, BigInt, Bool, Nullable, Text},
 };
 use diesel_async::{AsyncPgConnection, RunQueryDsl};
 use tracersaurus_application::{
@@ -236,6 +236,53 @@ async fn member_ids_of(
     .load(conn)
     .await?;
     Ok(rows.into_iter().map(|r| r.v).collect())
+}
+
+/// [`milestones_of`] many trains in one read, by train ID.
+async fn milestones_of_all(
+    conn: &mut AsyncPgConnection,
+    train_ids: &[String],
+) -> Result<HashMap<String, Vec<MilestoneItem>>, diesel::result::Error> {
+    let rows: Vec<MilestoneRow> = sql_query(format!(
+        "SELECT {MILESTONE} FROM train_milestones m \
+         WHERE m.train_id = ANY($1::text[]::uuid[]) ORDER BY m.planned_date, m.id"
+    ))
+    .bind::<Array<Text>, _>(train_ids)
+    .load(conn)
+    .await?;
+    let mut found: HashMap<String, Vec<MilestoneItem>> = HashMap::new();
+    for item in rows.into_iter().map(MilestoneRow::item) {
+        found.entry(item.train_id.clone()).or_default().push(item);
+    }
+    Ok(found)
+}
+
+#[derive(QueryableByName)]
+struct MemberOfTrain {
+    #[diesel(sql_type = Text)]
+    t: String,
+    #[diesel(sql_type = Text)]
+    v: String,
+}
+
+/// [`member_ids_of`] many trains in one read, by train ID.
+async fn member_ids_of_all(
+    conn: &mut AsyncPgConnection,
+    train_ids: &[String],
+) -> Result<HashMap<String, Vec<String>>, diesel::result::Error> {
+    let rows: Vec<MemberOfTrain> = sql_query(
+        "SELECT m.train_id::text AS t, m.service_version_id::text AS v FROM train_members m \
+         JOIN services s ON s.id = m.service_id WHERE m.train_id = ANY($1::text[]::uuid[]) \
+         ORDER BY s.name, m.service_version_id",
+    )
+    .bind::<Array<Text>, _>(train_ids)
+    .load(conn)
+    .await?;
+    let mut found: HashMap<String, Vec<String>> = HashMap::new();
+    for row in rows {
+        found.entry(row.t).or_default().push(row.v);
+    }
+    Ok(found)
 }
 
 /// Release trains, kept in Postgres.
@@ -892,15 +939,18 @@ impl TrainRepository for PgTrainRepository {
                     .bind::<BigInt, _>(i64::from(query.limit) + 1)
                     .load(conn)
                     .await?;
-                    let mut rows = Vec::with_capacity(trains.len());
-                    for row in trains {
-                        let train = row.item();
-                        rows.push(TimelineRow {
-                            milestones: milestones_of(conn, &train.id).await?,
-                            member_ids: member_ids_of(conn, &train.id).await?,
+                    let trains: Vec<TrainItem> = trains.into_iter().map(TrainRow::item).collect();
+                    let ids: Vec<String> = trains.iter().map(|t| t.id.clone()).collect();
+                    let mut milestones = milestones_of_all(conn, &ids).await?;
+                    let mut member_ids = member_ids_of_all(conn, &ids).await?;
+                    let rows = trains
+                        .into_iter()
+                        .map(|train| TimelineRow {
+                            milestones: milestones.remove(&train.id).unwrap_or_default(),
+                            member_ids: member_ids.remove(&train.id).unwrap_or_default(),
                             train,
-                        });
-                    }
+                        })
+                        .collect();
                     Done::<Vec<TimelineRow>>::Ok(Ok(rows))
                 }
                 .boxed()
