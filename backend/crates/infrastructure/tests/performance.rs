@@ -21,15 +21,17 @@ use tracersaurus_application::{
     dependents::{DependentQuery, Dependents},
     ports::FixedClock,
     schedule::{Schedule, ScheduleQuery},
-    stage_events::StageEvents,
+    stage_events::{StageEventRepository, StageEvents},
     staging_board::{BoardQuery, StagingBoard},
     tenants::{NewTenant, TenantRepository},
+    trains::TrainRepository,
+    versions::VersionRepository,
 };
 use tracersaurus_domain::{Role, TenantName, parse_rfc3339};
 use tracersaurus_infrastructure::{
     PgDependencyRepository, PgDependentRepository, PgGraphRepository, PgScheduleRepository,
     PgStageEventRepository, PgStageRepository, PgStagingBoardRepository, PgTenantRepository,
-    TracingAuditLog,
+    PgTrainRepository, PgVersionRepository, TracingAuditLog,
     db::{self, DbSettings},
 };
 
@@ -297,6 +299,46 @@ async fn the_reverse_lookups_and_the_graph_meet_their_latency_limits() -> TestRe
     ))
     .get_result(&mut owner)
     .await?;
+    // A train with 200 members, one version each of 200 services, in the project
+    // that has the extra services. Those have no version yet: give 200 one.
+    let large: Id = sql_query(format!(
+        "SELECT id::text AS id FROM projects WHERE tenant_id = '{t}' ORDER BY name LIMIT 1"
+    ))
+    .get_result(&mut owner)
+    .await?;
+    sql_query(format!(
+        "INSERT INTO service_versions (tenant_id, project_id, service_id, version, sort_parseable, sort_key, \
+           created_by_kind, created_by_id, created_by_name) \
+         SELECT '{t}', s.project_id, s.id, '1.0', true, '1.0', 'user', 'u', 'U' FROM services s \
+         WHERE s.project_id = '{}'::uuid AND s.name LIKE 'extra-%' \
+         ORDER BY s.name LIMIT 200",
+        large.id
+    ))
+    .execute(&mut owner)
+    .await?;
+    let train: Id = sql_query(format!(
+        "INSERT INTO release_trains (tenant_id, project_id, name, start_date, end_date, \
+           created_by_kind, created_by_id, created_by_name) \
+         VALUES ('{t}', '{}'::uuid, 'large', date '2027-01-01', date '2027-01-31', 'user', 'u', 'U') \
+         RETURNING id::text AS id",
+        large.id
+    ))
+    .get_result(&mut owner)
+    .await?;
+    let joined = sql_query(format!(
+        "INSERT INTO train_members (tenant_id, project_id, train_id, service_version_id, service_id, \
+           added_by_kind, added_by_id, added_by_name) \
+         SELECT '{t}', v.project_id, r.id, v.id, v.service_id, 'user', 'u', 'U' \
+         FROM release_trains r \
+         JOIN (SELECT DISTINCT ON (service_id) id, service_id, project_id FROM service_versions \
+               WHERE tenant_id = '{t}') v ON v.project_id = r.project_id \
+         WHERE r.id = '{}'::uuid LIMIT 200",
+        train.id
+    ))
+    .execute(&mut owner)
+    .await?
+;
+    assert_eq!(joined, 200, "members of the large train");
     sql_query("ANALYZE").execute(&mut owner).await?;
 
     let project: Id = sql_query(format!(
@@ -360,7 +402,29 @@ async fn the_reverse_lookups_and_the_graph_meet_their_latency_limits() -> TestRe
             .await
         }
     };
+    // What `GET /trains/{id}/members` reads for 200 members (#265).
+    let trains = PgTrainRepository::new(pool.clone());
+    let versions = PgVersionRepository::new(pool.clone());
+    let histories = PgStageEventRepository::new(pool.clone());
+    let members = p95(|| async {
+        let tenant = &context.tenant_id;
+        let ids = trains
+            .member_ids(tenant, &train.id)
+            .await
+            .map_err(|e| format!("{e:?}"))?;
+        versions
+            .get_many(tenant, &ids)
+            .await
+            .map_err(|e| format!("{e:?}"))?;
+        histories
+            .overviews(tenant, &ids)
+            .await
+            .map(|_| ())
+            .map_err(|e| format!("{e:?}").into())
+    })
+    .await?;
     let listed = [
+        ("train members, 200", members),
         (
             "dependency list, first page",
             list(leaf.id.clone(), page(None, None)).await?,

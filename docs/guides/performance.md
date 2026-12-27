@@ -12,6 +12,7 @@ Scale 1 is the stated size of one tenant: 20 projects with 100 services each, 5 
 | Which service versions depend on a service version, with indirect | 3 s | 248 ms | 480 ms |
 | Dependency graph below a version, depth 5 | 1 s | 98 ms | 806 ms |
 | Dependencies of one version, one page (first, next, or below a package) | 100 ms | 3 ms | not measured |
+| Database reads for the members of a train with 200 members | 100 ms | 37 ms | not measured |
 | Schedule of one project for one month | 2 s | 37 ms | 348 ms |
 | Staging board of one project (first page) | 1 s | 31 ms | 23 ms |
 
