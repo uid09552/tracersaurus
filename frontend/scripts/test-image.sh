@@ -103,7 +103,9 @@ uncached=0
 total=0
 for asset in $assets; do
   total=$((total + 1))
-  if ! headers "/$asset" | grep -Eiq '^cache-control: .*immutable'; then uncached=$((uncached + 1)); fi
+  # Read all headers first, as in `has`: a pipe into `grep -q` breaks under pipefail.
+  found="$(headers "/$asset")"
+  if ! grep -Eiq '^cache-control: .*immutable' <<<"$found"; then uncached=$((uncached + 1)); echo "not cached: $asset"; fi
 done
 if [ "$total" -gt 0 ] && [ "$uncached" -eq 0 ]; then
   pass "all $total scripts and stylesheets are cached as immutable"
