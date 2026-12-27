@@ -273,6 +273,28 @@ test.describe('release table tree and timeline', () => {
     expect(reads).toHaveLength(1);
   });
 
+  for (const size of [10, 100]) {
+    test(`REQ-DSH-017: opening a train of ${size} members takes at most 15 requests`, async ({
+      page,
+    }) => {
+      const requests: string[] = [];
+      page.on('request', (r) => {
+        const url = new URL(r.url());
+        if (url.pathname.startsWith('/api/')) requests.push(url.pathname + url.search);
+      });
+      const members = Array.from({ length: size }, (_, i) =>
+        versionOf(`00000000-0000-4000-8000-0000000090${String(i).padStart(2, '0')}`, `s${i}`, '1', []),
+      );
+      await open(page, user, dashboard(TRAIN), { members: { ...MEMBERS, [TRAIN]: members } });
+
+      await expect(page.locator('[data-testid="dashboard-row"]')).toHaveCount(size);
+      await page.waitForLoadState('networkidle');
+      expect(requests.length).toBeLessThanOrEqual(15);
+      expect(requests.filter((url) => url.includes('/projects?'))).toHaveLength(1);
+      expect(requests.filter((url) => url.includes('/timeline?'))).toHaveLength(1);
+    });
+  }
+
   test('REQ-DSH-017: a failed read of the dependencies of a row is shown', async ({ page }) => {
     await open(page, user, dashboard(TRAIN), {
       failingDependencies: { versionId: V_ORDERS, status: 503, traceId: 'row-trace' },
