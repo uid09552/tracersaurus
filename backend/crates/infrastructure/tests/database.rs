@@ -205,3 +205,38 @@ fn every_migration_has_a_down_script() -> TestResult {
     assert!(count > 0, "no migrations found in {root:?}");
     Ok(())
 }
+
+#[derive(QueryableByName)]
+struct Plan {
+    #[diesel(sql_type = diesel::sql_types::Text, column_name = "QUERY PLAN")]
+    line: String,
+}
+
+/// Finding the service of a package (#263) must use an index, also under the
+/// row-level security of the role the service connects as.
+#[tokio::test]
+async fn a_service_is_found_by_its_purl_with_an_index() -> TestResult {
+    let database = TestDb::create().await?;
+    db::migrate(&database.url).await?;
+    let mut conn = database.owner().await?;
+    for setting in [
+        "SET enable_seqscan = off",
+        "SET ROLE tracersaurus_app",
+        "SET app.tenant_id = '00000000-0000-0000-0000-000000000001'",
+    ] {
+        sql_query(setting).execute(&mut conn).await?;
+    }
+
+    let plan: Vec<Plan> =
+        sql_query("EXPLAIN (COSTS OFF) SELECT id FROM services WHERE purl = 'pkg:npm/a'")
+            .load(&mut conn)
+            .await?;
+
+    let plan: Vec<String> = plan.into_iter().map(|row| row.line).collect();
+    assert!(
+        plan.iter().any(|line| line.contains("services_purl_idx")),
+        "{plan:?}"
+    );
+    drop(conn);
+    database.drop().await
+}
