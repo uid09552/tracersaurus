@@ -1,5 +1,6 @@
 import {
   KeyboardEvent as ReactKeyboardEvent,
+  SyntheticEvent,
   ReactNode,
   createElement as h,
   useEffect,
@@ -150,7 +151,16 @@ export function CommandPalette(p: PaletteProps): ReactNode {
       ref: dialog,
       className: 'command-palette',
       'aria-label': 'Search',
-      onClose: p.onClose,
+      // Escape would close the dialog before `open` says so, and a Ctrl+K in
+      // between would then close it again instead of opening it.
+      onCancel: (e: SyntheticEvent) => {
+        e.preventDefault();
+        p.onClose();
+      },
+      // `close` arrives late: ignore one that the search was reopened after.
+      onClose: () => {
+        if (!dialog.current?.open) p.onClose();
+      },
       // The dialog has no padding, so a click on the element itself is on the backdrop.
       onClick: (e) => {
         if (e.target === dialog.current) p.onClose();
