@@ -310,20 +310,21 @@ where
     let actor = acting::current();
     connection
         .transaction(async |connection| {
-            diesel::select(set_config("app.tenant_id", tenant.as_str(), true))
-                .execute(connection)
-                .await?;
-            if let Some(actor) = &actor {
-                for (name, value) in [
-                    ("app.actor_kind", actor.kind.as_str()),
-                    ("app.actor_id", actor.id.as_str()),
-                    ("app.actor_name", actor.display_name.as_str()),
-                ] {
-                    diesel::select(set_config(name, value, true))
-                        .execute(connection)
-                        .await?;
+            // One statement for all settings, to save round trips (#269).
+            let tenant = set_config("app.tenant_id", tenant.as_str(), true);
+            match &actor {
+                Some(actor) => {
+                    diesel::select((
+                        tenant,
+                        set_config("app.actor_kind", actor.kind.as_str(), true),
+                        set_config("app.actor_id", actor.id.as_str(), true),
+                        set_config("app.actor_name", actor.display_name.as_str(), true),
+                    ))
+                    .execute(connection)
+                    .await?
                 }
-            }
+                None => diesel::select(tenant).execute(connection).await?,
+            };
             work(connection).await
         })
         .await
