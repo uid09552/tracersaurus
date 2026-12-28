@@ -410,10 +410,11 @@ async fn package_sbom_and_dependency_tools_never_reach_another_tenants_data() ->
         }
         if by_id {
             assert_eq!(answer["result"]["isError"], true, "{name}: {text}");
-            assert!(
-                text.contains("404") || text.to_lowercase().contains("not found"),
-                "{name}: {text}"
-            );
+            // The status itself: an internal error also mentions "not found".
+            let status = answer["result"]["structuredContent"]["status"]
+                .as_i64()
+                .or_else(|| answer["error"]["data"]["status"].as_i64());
+            assert_eq!(status, Some(404), "{name}: {text}");
         }
     }
     let role = format!("app_{}", r.db.url.rsplit('/').next().unwrap_or_default());

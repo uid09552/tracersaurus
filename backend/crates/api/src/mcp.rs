@@ -1014,10 +1014,12 @@ async fn call(
         Some(Value::Object(map)) => map,
         Some(_) => return invalid("arguments must be an object"),
     };
-    let request = match request_for(tool, arguments, context) {
+    let mut request = match request_for(tool, arguments, context) {
         Ok(request) => request,
         Err(message) => return invalid(&message),
     };
+    // Handlers name the trace in their answers, as they do for REST.
+    request.extensions_mut().insert(trace.clone());
     match rest.clone().oneshot(request).await {
         Ok(response) => {
             let result = tool_result(rendered(response, &trace.0)).await;
