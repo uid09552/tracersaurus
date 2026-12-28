@@ -228,7 +228,7 @@ test.describe('Releases tab (REQ-REL-006)', () => {
     await expect(row).toContainText('2 of 4 stages');
     await expect(row.getByRole('listitem').filter({ hasText: 'staging' })).toContainText('planned');
     await expect(row).toContainText('3 upstream1 downstream');
-    await expect(row).toContainText('auth 2.8.0 at risk');
+    await expect(row).toContainText('auth 2.8.0: prod planned 11-01-2027, too late');
     await expect(row.getByTestId('release-status')).toContainText('At risk');
     await expect(rowOf(page, 'analytics').getByTestId('release-status')).toContainText('Overdue');
     await expect(rowOf(page, 'analytics')).toContainText('qa · 2 days overdue');
@@ -365,7 +365,7 @@ test.describe('side panel (REQ-REL-008)', () => {
     await expect(page).toHaveURL(new RegExp(`release=${CHECKOUT}`));
     const auth = panel(page).getByTestId('link-row').filter({ hasText: 'auth 2.8.0' });
     await expect(auth).toContainText('At risk');
-    await expect(auth).toContainText('prod planned 11-01-2027');
+    await expect(auth).toContainText('prod planned 11-01-2027, too late');
     await expect(
       panel(page).getByTestId('link-row').filter({ hasText: 'web 4.2.0' }),
     ).toContainText('waits for checkout 3.4.0: prod planned 08-01-2027');
@@ -443,20 +443,20 @@ test.describe('dependency graph (REQ-REL-009)', () => {
   test('cards, lines, banner and table say state, stage, date and origin', async ({ page }) => {
     await open(page, `/releases?tab=graph&release=${CHECKOUT}`);
     await expect(card(page, 'auth')).toContainText('At risk');
-    await expect(card(page, 'auth')).toContainText('prod planned 11-01-2027');
+    await expect(card(page, 'auth')).toContainText('prod planned 11-01-2027, too late');
     await expect(card(page, 'web')).toContainText(
       'waits for checkout 3.4.0: prod planned 08-01-2027',
     );
     await expect(byId(page, 'edge-label')).toHaveText(['Manual', 'SBOM', 'Manual + SBOM', 'SBOM']);
     await expect(byId(page, 'risk-banner')).toContainText(
-      'auth 2.8.0 puts this release at risk: prod planned 11-01-2027.',
+      'auth 2.8.0 puts this release at risk: prod planned 11-01-2027, too late.',
     );
     const table = byId(page, 'graph-links-table').locator('tbody tr');
     await expect(table).toHaveCount(4);
     await expect(table.first()).toContainText('Upstream');
     await expect(table.first()).toContainText('platform');
     await expect(table.first()).toContainText('Manual');
-    await expect(table.first()).toContainText('prod planned 11-01-2027');
+    await expect(table.first()).toContainText('prod planned 11-01-2027, too late');
     await expect(table.last()).toContainText('waits for checkout 3.4.0: prod planned 08-01-2027');
   });
 

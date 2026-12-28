@@ -123,7 +123,9 @@ export function linkDetail(
     return `${dependedOn ? `${dependedOn} is ` : ''}${ready} for ${stageName}`;
   }
   const past = plannedDate < today;
-  const what = `${stageName} ${past ? 'was planned' : 'planned'} ${formatDate(plannedDate)}`;
+  // At risk with a date that has not passed: by the domain rule, later than needed.
+  const late = state === 'atRisk' && !past ? ', too late' : '';
+  const what = `${stageName} ${past ? 'was planned' : 'planned'} ${formatDate(plannedDate)}${late}`;
   return dependedOn ? `waits for ${dependedOn}: ${what}` : what;
 }
 

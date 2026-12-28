@@ -101,9 +101,9 @@ describe('links', () => {
     ).toBe('prod planned 07-01-2027');
     expect(
       linkDetail({ state: 'atRisk', stageName: 'prod', plannedDate: '2027-01-11' }, TODAY),
-    ).toBe('prod planned 11-01-2027');
+    ).toBe('prod planned 11-01-2027, too late');
     expect(linkDetail({ state: 'atRisk', stageName: 'prod', plannedDate: TODAY }, TODAY)).toMatch(
-      /^prod planned .*$/,
+      /^prod planned .*, too late$/,
     );
     expect(
       linkDetail({ state: 'atRisk', stageName: 'prod', plannedDate: '2027-01-03' }, TODAY),
@@ -123,7 +123,7 @@ describe('downstream links', () => {
       'waits for checkout 3.4.0: prod planned 08-01-2027',
     );
     expect(say({ state: 'atRisk', stageName: 'prod', plannedDate: '2027-01-08' })).toBe(
-      'waits for checkout 3.4.0: prod planned 08-01-2027',
+      'waits for checkout 3.4.0: prod planned 08-01-2027, too late',
     );
     expect(say({ state: 'atRisk', stageName: 'prod', plannedDate: '2027-01-03' })).toBe(
       'waits for checkout 3.4.0: prod was planned 03-01-2027',
@@ -156,10 +156,10 @@ describe('riskSentence', () => {
 
   it('names each release at risk with its stage and date', () => {
     expect(riskSentence([link('a', 'atRisk'), link('b', 'ready')], TODAY)).toBe(
-      'a 1 puts this release at risk: prod planned 11-01-2027.',
+      'a 1 puts this release at risk: prod planned 11-01-2027, too late.',
     );
     expect(riskSentence([link('a', 'atRisk'), link('c', 'atRisk')], TODAY)).toBe(
-      'These put this release at risk: a 1 (prod planned 11-01-2027); c 1 (prod planned 11-01-2027).',
+      'These put this release at risk: a 1 (prod planned 11-01-2027, too late); c 1 (prod planned 11-01-2027, too late).',
     );
     expect(riskSentence([link('b', 'ready')], TODAY)).toBe('');
   });

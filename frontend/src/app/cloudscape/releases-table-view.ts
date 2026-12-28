@@ -89,7 +89,7 @@ function dependencies(p: ReleasesTableProps, row: ReleaseRow) {
         'Show dependencies',
       ),
     ),
-    row.risk ? h('div', { className: 'weak risk' }, symbol('⚠ '), `${row.risk} at risk`) : null,
+    row.risk ? h('div', { className: 'weak risk' }, symbol('⚠ '), row.risk) : null,
   );
 }
 

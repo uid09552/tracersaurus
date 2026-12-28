@@ -1,9 +1,10 @@
-import type { ReleaseSummary } from '../../api/generated/types.gen';
+import type { ReleaseLink, ReleaseSummary } from '../../api/generated/types.gen';
 import { formatDate } from '../../shared/dates';
 import { type TagView, tagViews } from '../../shared/tags';
 import {
   type Shown,
   type Step,
+  linkDetail,
   nextDate,
   progressText,
   stageSteps,
@@ -25,10 +26,16 @@ export interface ReleaseRow {
   progress: string;
   upstream: string;
   downstream: string;
-  /** The first upstream release at risk. */
+  /** The first upstream release at risk, and why. */
   risk: string;
   status: Shown;
   tags: TagView[];
+}
+
+function riskText(link: ReleaseLink, today: string): string {
+  const { serviceName, version } = link.serviceVersion;
+  const why = linkDetail(link, today);
+  return why ? `${serviceName} ${version}: ${why}` : `${serviceName} ${version}`;
 }
 
 /** A count of a side; the server stops at 100 and says so. */
@@ -38,7 +45,7 @@ export function sideCount(count: number, truncated: boolean): string {
 
 export function rowOf(r: ReleaseSummary, today: string): ReleaseRow {
   const next = nextDate(r, today);
-  const risk = r.firstRisk?.serviceVersion;
+  const risk = r.firstRisk && riskText(r.firstRisk, today);
   return {
     id: r.serviceVersionId,
     projectId: r.projectId,
@@ -52,7 +59,7 @@ export function rowOf(r: ReleaseSummary, today: string): ReleaseRow {
     progress: progressText(r.stages),
     upstream: `${sideCount(r.upstreamCount, r.linksTruncated)} upstream`,
     downstream: `${sideCount(r.downstreamCount, r.linksTruncated)} downstream`,
-    risk: risk ? `${risk.serviceName} ${risk.version}` : '',
+    risk: risk ?? '',
     status: statusOf(r),
     tags: tagViews(r.tags),
   };
