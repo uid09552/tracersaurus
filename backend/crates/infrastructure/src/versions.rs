@@ -21,7 +21,7 @@ use tracersaurus_application::{
     services::TagFilter,
     versions::{
         Lookup, VersionChange, VersionError, VersionItem, VersionQuery, VersionRecord,
-        VersionRepository, VersionSort, rule_problem,
+        VersionRepository, VersionSort, change_time, rule_problem,
     },
 };
 use tracersaurus_domain::{FieldProblem, TenantId};
@@ -553,6 +553,58 @@ impl VersionRepository for PgVersionRepository {
             .map_err(error)?;
             rows.map(|rows| rows.into_iter().map(item_from).collect())
                 .ok_or(VersionError::NotFound)
+        })
+    }
+
+    fn overwrite<'a>(
+        &'a self,
+        tenant: &'a TenantId,
+        id: &'a str,
+        mut change: VersionChange,
+    ) -> Fut<'a, Result<(VersionItem, bool), VersionError>> {
+        Box::pin(async move {
+            let id = id.to_owned();
+            let outcome = db::with_tenant(&self.pool, tenant, move |conn| {
+                async move {
+                    // Writers of this version queue here, one after the other.
+                    let row: Option<Row> = service_versions::table
+                        .filter(
+                            sql::<Bool>("service_versions.id = as_uuid(")
+                                .bind::<Text, _>(&id)
+                                .sql(")"),
+                        )
+                        .select(columns!())
+                        .for_no_key_update()
+                        .first(conn)
+                        .await
+                        .optional()?;
+                    let Some(current) = row.map(item_from) else {
+                        return Ok(Outcome::NoService);
+                    };
+                    if current.archived {
+                        return Ok(Outcome::Done(Err(())));
+                    }
+                    if !change.patch.changes(&current) {
+                        return Ok(Outcome::Done(Ok((current, false))));
+                    }
+                    change.at = change_time(change.at, &current);
+                    let last = current.updated_at.unwrap_or(current.created_at);
+                    Ok(match self::change(conn, &id, last, &change).await? {
+                        Some(item) => Outcome::Done(Ok((item, true))),
+                        None => Outcome::Stale,
+                    })
+                }
+                .boxed()
+            })
+            .await
+            .map_err(error)?;
+            match outcome {
+                Outcome::Done(Ok(written)) => Ok(written),
+                Outcome::Done(Err(())) => Err(VersionError::Archived),
+                Outcome::Stale => Err(VersionError::Conflict),
+                Outcome::NoService => Err(VersionError::NotFound),
+                Outcome::Refused(problem) => Err(VersionError::Invalid(vec![problem])),
+            }
         })
     }
 
