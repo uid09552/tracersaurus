@@ -53,6 +53,24 @@ describe('liveEvent', () => {
   });
 });
 
+describe('two events in the same second (#262)', () => {
+  // The API leaves out trailing zeros, so the text does not sort by time.
+  const events = [
+    ev({ id: 'first', recordedAt: '2027-01-01T00:00:12.7Z' }),
+    ev({ id: 'second', recordedAt: '2027-01-01T00:00:12.71Z' }),
+    ev({ id: 'third', recordedAt: '2027-01-01T00:00:12.710001Z' }),
+  ];
+
+  it('are ordered by time', () => {
+    expect(liveEvent(events, 's1')?.id).toBe('third');
+    expect(historyOf(events, ['s1'])[0].events.map((e) => e.id)).toEqual([
+      'third',
+      'second',
+      'first',
+    ]);
+  });
+});
+
 describe('checkEvent', () => {
   it('needs a date for planned, a reason for skipped and for an amendment', () => {
     expect(checkEvent({ kind: 'planned', plannedDate: '' }, false)).toEqual({

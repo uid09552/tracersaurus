@@ -21,6 +21,13 @@ export interface StageHistory {
   events: (EventInfo & { superseded: boolean })[];
 }
 
+/** The API leaves out trailing zeros, so the fraction is padded to compare. */
+const sortable = (time: string) =>
+  time.replace(/(?:\.(\d+))?Z$/, (_, fraction = '') => `.${fraction.padEnd(6, '0')}Z`);
+
+const newestFirst = (a: EventInfo, b: EventInfo) =>
+  sortable(b.recordedAt).localeCompare(sortable(a.recordedAt));
+
 /** Events per stage in stage order, newest first, each marked when a later event replaced it. */
 export function historyOf(
   events: readonly EventInfo[],
@@ -30,16 +37,14 @@ export function historyOf(
     stageId,
     events: events
       .filter((e) => e.stageId === stageId)
-      .sort((a, b) => b.recordedAt.localeCompare(a.recordedAt))
+      .sort(newestFirst)
       .map((e) => ({ ...e, superseded: !!e.supersededBy })),
   }));
 }
 
 /** The event that counts for a stage: the newest one that nothing replaced. */
 export function liveEvent(events: readonly EventInfo[], stageId: string): EventInfo | undefined {
-  return events
-    .filter((e) => e.stageId === stageId && !e.supersededBy)
-    .sort((a, b) => b.recordedAt.localeCompare(a.recordedAt))[0];
+  return events.filter((e) => e.stageId === stageId && !e.supersededBy).sort(newestFirst)[0];
 }
 
 /**
