@@ -240,3 +240,62 @@ async fn a_service_is_found_by_its_purl_with_an_index() -> TestResult {
     drop(conn);
     database.drop().await
 }
+
+#[derive(QueryableByName, Debug)]
+struct ForeignKey {
+    #[diesel(sql_type = diesel::sql_types::Text)]
+    name: String,
+}
+
+/// Deleting a referenced row searches the referencing table once per row, so a
+/// foreign key needs an index (#270). Enough: one that starts with a column of
+/// the key that narrows the search, after `tenant_id` if it starts with that.
+#[tokio::test]
+async fn every_foreign_key_has_a_matching_index() -> TestResult {
+    // Keys without one, each with its reason. A new key needs an index or an
+    // entry here.
+    const DELIBERATE: [&str; 7] = [
+        // Tenants are never deleted.
+        "api_key_index_tenant_id_fkey",
+        "stage_status_tenant_id_fkey",
+        // The rows referenced below are never deleted, or only with a whole
+        // project after the referencing rows. None showed in a measurement;
+        // an index costs on every SBOM import or stage event.
+        "dependencies_sbom_fk",
+        "package_edges_tenant_id_parent_package_id_fkey",
+        "sboms_tenant_id_file_sha256_fkey",
+        "stage_event_keys_tenant_id_event_id_fkey",
+        "stage_publications_tenant_id_stage_id_fkey",
+    ];
+    let database = TestDb::create().await?;
+    db::migrate(&database.url).await?;
+    let mut conn = database.owner().await?;
+
+    let unindexed: Vec<ForeignKey> = sql_query(
+        "SELECT c.conname::text AS name FROM pg_constraint c
+          WHERE c.contype = 'f' AND c.connamespace = 'public'::regnamespace
+            AND NOT EXISTS (
+              SELECT 1 FROM pg_index i
+               WHERE i.indrelid = c.conrelid AND i.indisvalid
+                 AND (i.indpred IS NULL
+                      OR pg_get_expr(i.indpred, i.indrelid) ~ '^\\(\\w+ IS NOT NULL\\)$')
+                 AND i.indkey[0] = ANY(c.conkey)
+                 AND (cardinality(c.conkey) = 1
+                      OR i.indkey[1] = ANY(c.conkey)
+                      OR NOT EXISTS (SELECT 1 FROM pg_attribute a
+                                      WHERE a.attrelid = i.indrelid AND a.attnum = i.indkey[0]
+                                        AND a.attname = 'tenant_id')))
+          ORDER BY 1",
+    )
+    .load(&mut conn)
+    .await?;
+
+    let unindexed: Vec<String> = unindexed
+        .into_iter()
+        .map(|key| key.name)
+        .filter(|name| !DELIBERATE.contains(&name.as_str()))
+        .collect();
+    assert!(unindexed.is_empty(), "{unindexed:#?}");
+    drop(conn);
+    database.drop().await
+}

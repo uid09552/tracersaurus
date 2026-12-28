@@ -233,3 +233,18 @@ async fn req_whk_006_a_job_claimed_too_often_is_given_up() -> TestResult {
     );
     Ok(())
 }
+
+/// Claims that ended without a result (the worker died) use none of the ten
+/// attempts (#262).
+#[tokio::test]
+async fn req_whk_006_a_crashed_worker_uses_up_no_attempt() -> TestResult {
+    let (handled, _, sent) = run(pending(8), OK, 12).await?;
+    assert_eq!((handled, sent), (Handled::Succeeded, 1));
+    // More claims without a result than there are attempts: give up.
+    let (handled, _, sent) = run(pending(8), OK, 19).await?;
+    assert_eq!(
+        (handled, sent),
+        (Handled::Failed(DeliveryFailure::ConnectionFailed), 0)
+    );
+    Ok(())
+}

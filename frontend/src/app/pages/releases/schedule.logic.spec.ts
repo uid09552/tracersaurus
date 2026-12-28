@@ -55,6 +55,12 @@ describe('readQuery', () => {
   });
 });
 
+describe('a range date that does not exist (#262)', () => {
+  it('is refused before it reaches the API', () => {
+    expect(checkRange('2027-02-30', '2027-03-02')).toBe('Pick both dates.');
+  });
+});
+
 describe('queryFor', () => {
   it('leaves out what is the default, so the URL stays short', () => {
     const defaults = readQuery(params(''), NOW);

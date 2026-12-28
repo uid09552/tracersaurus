@@ -288,3 +288,49 @@ async fn archived_projects_are_listed_on_request() -> TestResult {
     }
     f.db.drop().await
 }
+
+/// PostgreSQL checks the deliveries' key for every deleted stage event, so it
+/// needs an index (#270). Without one this takes minutes.
+#[tokio::test]
+async fn deleting_many_events_is_quick_while_many_deliveries_exist() -> TestResult {
+    let f = fixture().await?;
+    // 1000 versions with 10 events each.
+    let many = format!(
+        "INSERT INTO service_versions (tenant_id, project_id, service_id, version,
+             sort_parseable, sort_key, {actor})
+           SELECT current_tenant_id(), '{SHOP}', '00000000-0000-4000-8000-000000002001',
+             '2.0.' || n, true, n::text, {WHO}
+           FROM generate_series(1, 1000) n;
+         INSERT INTO stage_events (tenant_id, project_id, service_version_id, stage_id, kind,
+             planned_date, source, recorded_at, recorded_by_kind, recorded_by_id, recorded_by_name)
+           SELECT current_tenant_id(), '{SHOP}', v.id,
+             '00000000-0000-4000-8000-000000001001', 'planned', '2027-02-01', 'manual', now(), {WHO}
+           FROM service_versions v CROSS JOIN generate_series(1, 10)
+           WHERE v.project_id = '{SHOP}' AND v.version LIKE '2.0.%';
+         INSERT INTO webhooks (id, tenant_id, project_id, name, url, host, url_changed_at, events,
+             {actor})
+           VALUES ('00000000-0000-4000-8000-000000009002', current_tenant_id(), '{OTHER}', 'ci',
+             'https://ci.example.com/hook', 'ci.example.com', now(), ARRAY['release.recorded'],
+             {WHO});
+         INSERT INTO webhook_deliveries (tenant_id, webhook_id, stage_event_id, type, created_at)
+           SELECT current_tenant_id(), '00000000-0000-4000-8000-000000009002',
+             '00000000-0000-4000-8000-000000004002', 'release.recorded', now()
+           FROM generate_series(1, 100000);",
+        actor = "created_by_kind, created_by_id, created_by_name"
+    );
+    run(&f, &f.acme, many).await?;
+    // As autovacuum would: without statistics the plans of a fresh bulk load
+    // say nothing about a real database.
+    sql_query("ANALYZE")
+        .execute(&mut f.db.owner().await?)
+        .await?;
+
+    tokio::time::timeout(
+        Duration::from_secs(30),
+        f.projects.delete(&f.acme, SHOP, ETAG),
+    )
+    .await
+    .map_err(|_| "the deletion took more than 30 s")?
+    .map_err(|e| format!("{e:?}"))?;
+    f.db.drop().await
+}

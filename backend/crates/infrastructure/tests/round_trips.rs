@@ -17,6 +17,8 @@ use diesel::{
 };
 use diesel_async::RunQueryDsl;
 use tracersaurus_application::{
+    acting::acting,
+    projects::{Actor, ActorKind, ProjectRepository},
     stage_events::StageEventRepository,
     tenants::{NewTenant, TenantRepository},
     trains::{TimelineQuery, TrainRepository},
@@ -24,7 +26,8 @@ use tracersaurus_application::{
 };
 use tracersaurus_domain::TenantName;
 use tracersaurus_infrastructure::{
-    PgStageEventRepository, PgTenantRepository, PgTrainRepository, PgVersionRepository,
+    PgProjectRepository, PgStageEventRepository, PgTenantRepository, PgTrainRepository,
+    PgVersionRepository,
     db::{self, DbSettings},
 };
 
@@ -154,6 +157,29 @@ async fn reads_of_many_items_do_not_run_a_statement_per_item() -> TestResult {
     assert_eq!((one.len(), all.len()), (1, 3));
     assert!(all.iter().all(|row| row.member_ids.len() == 10));
     assert_eq!(of_all, of_one, "the timeline of 3 trains and of 1");
+
+    // #269: the settings of a transaction are one statement, so reading a
+    // project is: the pool's check, BEGIN, the settings, the query, COMMIT.
+    let projects = PgProjectRepository::new(pool.clone());
+    let project: Vec<Id> = sql_query("SELECT id::text AS id FROM projects")
+        .load(&mut owner)
+        .await?;
+    let id = &project.first().ok_or("no project")?.id;
+    let reader = Actor {
+        kind: ActorKind::User,
+        id: "u".to_owned(),
+        display_name: "U".to_owned(),
+    };
+    for (who, read) in [
+        (
+            "an actor",
+            acting(reader, statements(projects.get(&tenant, id))).await?,
+        ),
+        ("no actor", statements(projects.get(&tenant, id)).await?),
+    ] {
+        assert!(read.0.is_some(), "{who}");
+        assert_eq!(read.1, 5, "{who}");
+    }
 
     drop(owner);
     db.drop().await

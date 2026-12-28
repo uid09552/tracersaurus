@@ -31,5 +31,4 @@ While it runs:
   Tokens and API keys are ignored. `GET /api/v1/me` returns `devMode: true` and
   `authMethod: dev`.
 
-**Not built yet:** `--dev-role viewer` (needs its approval, open question 3) and
-the Helm chart test (no `--dev-mode` in any template), which waits for the chart (T1.11).
+**Not built yet:** the Helm chart test (no `--dev-mode` in any template), which waits for the chart (T1.11).

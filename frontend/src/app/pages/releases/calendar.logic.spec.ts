@@ -152,3 +152,9 @@ describe('calendar milestones', () => {
     expect(milestonesByDay(trains, range, { ...none, state: 'planned' }).size).toBe(0);
   });
 });
+
+describe('a date in the address that does not exist (#262)', () => {
+  it('falls back to today', () => {
+    expect(readParams(new URLSearchParams('date=2027-02-30'), NOW).date).toBe('2027-01-20');
+  });
+});

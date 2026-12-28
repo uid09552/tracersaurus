@@ -75,6 +75,20 @@ where
     Ok(worst)
 }
 
+/// Every version released on `dev` and planned on `qa` and `prod`.
+fn events(t: &str) -> String {
+    format!(
+        "INSERT INTO stage_events (tenant_id, project_id, service_version_id, stage_id, kind, \
+           planned_date, actual_at, source, recorded_at, recorded_by_kind, recorded_by_id, recorded_by_name) \
+         SELECT '{t}', v.project_id, v.id, st.id, \
+           CASE WHEN st.position = 0 THEN 'released' ELSE 'planned' END, \
+           CASE WHEN st.position > 0 THEN (v.created_at + interval '30 days')::date END, \
+           CASE WHEN st.position = 0 THEN v.created_at + interval '1 day' END, \
+           'ci', v.created_at, 'user', 'u', 'U' \
+         FROM service_versions v JOIN stages st ON st.project_id = v.project_id"
+    )
+}
+
 /// One tenant, one project, 50 services with `n` versions each. Version `v` is
 /// named `1.v.0`, released on `dev` and planned on `qa` and `prod`.
 fn generate(t: &str, n: u32) -> Vec<String> {
@@ -102,16 +116,25 @@ fn generate(t: &str, n: u32) -> Vec<String> {
                timestamptz '2020-01-01' + v * interval '1 hour', {actor} \
              FROM services s, generate_series(1, {n}) v"
         ),
-        format!(
-            "INSERT INTO stage_events (tenant_id, project_id, service_version_id, stage_id, kind, \
-               planned_date, actual_at, source, recorded_at, recorded_by_kind, recorded_by_id, recorded_by_name) \
-             SELECT '{t}', v.project_id, v.id, st.id, \
-               CASE WHEN st.position = 0 THEN 'released' ELSE 'planned' END, \
-               CASE WHEN st.position > 0 THEN (v.created_at + interval '30 days')::date END, \
-               CASE WHEN st.position = 0 THEN v.created_at + interval '1 day' END, \
-               'ci', v.created_at, {actor} \
-             FROM service_versions v JOIN stages st ON st.project_id = v.project_id"
-        ),
+        // The status trigger works row by row and, under the superuser that
+        // loads here, without the tenant condition that lets it use an index.
+        // Its two tables are filled in one statement each instead.
+        "ALTER TABLE stage_events DISABLE TRIGGER stage_status_from_events".to_owned(),
+        events(t),
+        "ALTER TABLE stage_events ENABLE TRIGGER stage_status_from_events".to_owned(),
+        "INSERT INTO stage_status (tenant_id, service_id, service_version_id, stage_id, state, \
+           planned_date, actual_at, sort_parseable, sort_key, archived) \
+         SELECT v.tenant_id, v.service_id, v.id, e.stage_id, e.kind, e.planned_date, e.actual_at, \
+           v.sort_parseable, v.sort_key, v.archived \
+         FROM stage_events e JOIN service_versions v ON v.id = e.service_version_id"
+            .to_owned(),
+        "INSERT INTO stage_publications (tenant_id, service_id, service_version_id, stage_id, \
+           released_at, event_id, sort_parseable, sort_key, archived) \
+         SELECT v.tenant_id, v.service_id, v.id, e.stage_id, e.actual_at, e.id, \
+           v.sort_parseable, v.sort_key, v.archived \
+         FROM stage_events e JOIN service_versions v ON v.id = e.service_version_id \
+         WHERE e.kind = 'released'"
+            .to_owned(),
         // A binary tree of services: service n depends on the same version of
         // service n / 2. Every version depends on package 1 and on two others.
         format!(
@@ -187,7 +210,10 @@ async fn reads_stay_fast_with_very_many_versions() -> TestResult {
         .batch_execute(&format!("SELECT set_config('app.tenant_id', '{t}', false)"))
         .await?;
     for statement in generate(&t, n) {
+        let what: String = statement.chars().take(48).collect();
+        let start = Instant::now();
         sql_query(statement).execute(&mut owner).await?;
+        println!("  {:?} {what}", start.elapsed());
     }
     println!("generated 50 x {n} versions in {:?}", started.elapsed());
     // What the history costs on disk (issue #244).

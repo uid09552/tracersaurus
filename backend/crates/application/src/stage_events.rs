@@ -284,7 +284,7 @@ fn check_shape(input: &NewStageEvent) -> Vec<FieldProblem> {
     if let Some(at) = &input.actual_at
         && parse_rfc3339(at).is_none()
     {
-        problems.push(problem("/actualAt", "must be an RFC 3339 time"));
+        problems.push(problem("/actualAt", tracersaurus_domain::NOT_A_TIME));
     }
     if let Some(reason) = &input.reason
         && (reason.trim().is_empty() || reason.chars().count() > REASON_MAX)
@@ -483,7 +483,10 @@ fn decide(
     let actual_at = match input.kind {
         EventKind::Released | EventKind::RolledBack => Some(match &input.actual_at {
             Some(text) => parse_rfc3339(text).ok_or_else(|| {
-                StageEventError::Invalid(vec![problem("/actualAt", "must be an RFC 3339 time")])
+                StageEventError::Invalid(vec![problem(
+                    "/actualAt",
+                    tracersaurus_domain::NOT_A_TIME,
+                )])
             })?,
             None => recorded_at,
         }),
