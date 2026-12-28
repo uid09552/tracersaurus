@@ -87,6 +87,15 @@ describe('searchItems (REQ-NAV-002)', () => {
   });
 });
 
+describe('commands that open a tab', () => {
+  it('names the Stage dates tab for the late releases (REQ-REL-005)', () => {
+    const late = searchItems(DATA, [], { canWrite: false, project: undefined }).find(
+      (i) => i.label === 'Show late releases',
+    );
+    expect(late?.href).toBe('/releases?tab=dates&late=true');
+  });
+});
+
 describe('matches (REQ-NAV-002)', () => {
   it('starts with the menu and the commands', () => {
     const found = matches(items(), '', 'all');

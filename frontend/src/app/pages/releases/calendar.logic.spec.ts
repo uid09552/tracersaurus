@@ -87,7 +87,7 @@ describe('calendar URL', () => {
   it('hands the range and the filters to the table view', () => {
     const filters = new URLSearchParams('view=week&date=2027-01-16&late=true&q=pay');
     expect(tableQuery({ from: '2027-01-11', to: '2027-01-17' }, filters)).toBe(
-      'from=2027-01-11&to=2027-01-17&q=pay&late=true',
+      'tab=dates&from=2027-01-11&to=2027-01-17&q=pay&late=true',
     );
   });
 });

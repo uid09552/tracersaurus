@@ -131,7 +131,7 @@ export function groupByDay<T extends Dated>(entries: T[]): Map<string, T[]> {
 
 /** The query of the table alternative: the same range and filters, so both views show the same entries. */
 export function tableQuery(range: { from: string; to: string }, filters: URLSearchParams): string {
-  const query = new URLSearchParams({ from: range.from, to: range.to });
+  const query = new URLSearchParams({ tab: 'dates', from: range.from, to: range.to });
   for (const key of ['q', 'state', 'late', 'includeArchived']) {
     const value = filters.get(key);
     if (value) query.set(key, value);

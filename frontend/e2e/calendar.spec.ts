@@ -224,7 +224,7 @@ test.describe('release calendar (REQ-SCH-005)', () => {
   test('the table view is one click away and keeps the range and the filters', async ({ page }) => {
     await open(page, '/calendar?date=2027-01-16&late=true');
     const href = await byId(page, 'calendar-table-link').getAttribute('href');
-    expect(href).toBe('/releases?from=2026-12-28&to=2027-01-31&late=true');
+    expect(href).toBe('/releases?tab=dates&from=2026-12-28&to=2027-01-31&late=true');
   });
 
   test('an empty month still shows the grid, a failed load shows the trace ID', async ({
