@@ -1,3 +1,4 @@
+import { isDate } from '../versions/board.logic';
 export type SortKey =
   | 'date'
   | '-date'
@@ -24,7 +25,6 @@ export interface Filters {
 }
 
 const DAY = 86_400_000;
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const SORTS: SortKey[] = [
   'date',
   '-date',
@@ -40,8 +40,6 @@ const SORTS: SortKey[] = [
 const STATES: StateFilter[] = ['notPlanned', 'planned', 'released', 'skipped'];
 
 const utcDay = (time: number) => new Date(time).toISOString().slice(0, 10);
-const isDate = (text: string | null): text is string =>
-  text !== null && DATE.test(text) && !Number.isNaN(Date.parse(`${text}T00:00:00Z`));
 
 /** The range shown when nothing is chosen: 30 days back to 60 days ahead (UTC days). */
 export function defaultRange(now: Date): { from: string; to: string } {

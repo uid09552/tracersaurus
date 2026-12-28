@@ -1,4 +1,5 @@
 /** Pure rules of the release calendar (T5.2, REQ-SCH-005): ranges, cells and grouping. */
+import { isDate } from '../versions/board.logic';
 
 export type View = 'week' | 'month';
 
@@ -17,12 +18,9 @@ export interface Cell {
 }
 
 const DAY = 86_400_000;
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 const parse = (iso: string) => Date.parse(`${iso}T00:00:00Z`);
 const format = (time: number) => new Date(time).toISOString().slice(0, 10);
-const valid = (text: string | null): text is string =>
-  text !== null && DATE.test(text) && !Number.isNaN(parse(text));
 
 export const todayOf = (now: Date): string => format(now.getTime());
 
@@ -39,7 +37,7 @@ export function readParams(params: Params, now: Date): CalendarParams {
   const date = params.get('date');
   return {
     view: params.get('view') === 'week' ? 'week' : 'month',
-    date: valid(date) ? date : todayOf(now),
+    date: isDate(date) ? date : todayOf(now),
   };
 }
 
