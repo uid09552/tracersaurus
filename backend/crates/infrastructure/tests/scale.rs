@@ -187,7 +187,10 @@ async fn reads_stay_fast_with_very_many_versions() -> TestResult {
         .batch_execute(&format!("SELECT set_config('app.tenant_id', '{t}', false)"))
         .await?;
     for statement in generate(&t, n) {
+        let what: String = statement.chars().take(48).collect();
+        let start = Instant::now();
         sql_query(statement).execute(&mut owner).await?;
+        println!("  {:?} {what}", start.elapsed());
     }
     println!("generated 50 x {n} versions in {:?}", started.elapsed());
     // What the history costs on disk (issue #244).
