@@ -127,6 +127,9 @@ fn problem(error: SprintError) -> ApiError {
         SprintError::Conflict => {
             ApiError::conflict("the project is archived or the action conflicts with the schedule")
         }
+        SprintError::ProjectArchived => {
+            ApiError::conflict(tracersaurus_application::read_only::ARCHIVED_PROJECT)
+        }
         SprintError::PreconditionRequired => ApiError::precondition_required(),
         SprintError::BadIfMatch => {
             ApiError::bad_request("If-Match must be one strong, quoted ETag")

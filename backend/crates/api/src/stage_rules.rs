@@ -120,6 +120,9 @@ fn problem(error: StageRuleError) -> ApiError {
                 .collect(),
         ),
         StageRuleError::NotFound => ApiError::not_found(),
+        StageRuleError::ProjectArchived => {
+            ApiError::conflict(tracersaurus_application::read_only::ARCHIVED_PROJECT)
+        }
         StageRuleError::PreconditionRequired => ApiError::precondition_required(),
         StageRuleError::BadIfMatch => ApiError::bad_request(
             "If-Match must be one strong, quoted ETag; * and W/ are not accepted",
@@ -163,6 +166,7 @@ async fn get_stage_rules(
         (status = 401, description = "Unauthorized"),
         (status = 403, description = "Forbidden"),
         (status = 404, description = "Not found"),
+        (status = 409, description = "Conflict"),
         (status = 412, description = "Precondition failed"),
         (status = 422, description = "Unprocessable"),
         (status = 428, description = "Precondition required"),

@@ -5,6 +5,7 @@ use std::{
     sync::{Arc, Mutex},
     time::{Duration, SystemTime},
 };
+use tracersaurus_application::read_only::{ArchivedProjects, Owner, Unreachable};
 
 use axum::{
     Router,
@@ -50,6 +51,16 @@ impl AuditLog for Quiet {
 
 #[derive(Default)]
 struct Rows(Mutex<Vec<DependencyItem>>);
+
+impl ArchivedProjects for Rows {
+    fn in_archived_project<'a>(
+        &'a self,
+        _: &'a TenantId,
+        _: Owner<'a>,
+    ) -> Fut<'a, Result<bool, Unreachable>> {
+        Box::pin(async { Ok(false) })
+    }
+}
 
 impl DependencyRepository for Rows {
     fn version_exists<'a>(

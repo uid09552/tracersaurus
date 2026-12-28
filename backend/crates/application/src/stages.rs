@@ -9,6 +9,7 @@ use std::{future::Future, pin::Pin, sync::Arc, time::SystemTime};
 
 use tracersaurus_domain::{FieldProblem, TenantId, check_name, truncate_to_micros};
 
+use crate::read_only::{ARCHIVED_PROJECT, ArchivedProjects, Owner};
 use crate::{
     auth::AuthContext,
     ports::{AuditAction, AuditEvent, AuditLog, Clock},
@@ -53,7 +54,7 @@ pub struct StageChange {
     pub release_of_record: Option<bool>,
 }
 
-pub trait StageRepository: Send + Sync {
+pub trait StageRepository: ArchivedProjects {
     /// The stages in order. `NotFound` if the project is unknown.
     fn list<'a>(
         &'a self,
@@ -259,6 +260,14 @@ impl Stages {
         if let Some(found) = check_name("/name", name) {
             return Err(StageError::Invalid(vec![found]));
         }
+        if self
+            .repository
+            .in_archived_project(&context.tenant_id, Owner::Project(project_id))
+            .await
+            .map_err(|_| StageError::Unavailable)?
+        {
+            return Err(StageError::Conflict(ARCHIVED_PROJECT));
+        }
         let actor = Actor::of(context);
         let stage = self
             .repository
@@ -294,6 +303,14 @@ impl Stages {
         if !problems.is_empty() {
             return Err(StageError::Invalid(problems));
         }
+        if self
+            .repository
+            .in_archived_project(&context.tenant_id, Owner::Project(project_id))
+            .await
+            .map_err(|_| StageError::Unavailable)?
+        {
+            return Err(StageError::Conflict(ARCHIVED_PROJECT));
+        }
         let stage = self
             .repository
             .update(&context.tenant_id, project_id, stage_id, change, self.now())
@@ -322,6 +339,14 @@ impl Stages {
         }
         if !problems.is_empty() {
             return Err(StageError::Invalid(problems));
+        }
+        if self
+            .repository
+            .in_archived_project(&context.tenant_id, Owner::Project(project_id))
+            .await
+            .map_err(|_| StageError::Unavailable)?
+        {
+            return Err(StageError::Conflict(ARCHIVED_PROJECT));
         }
         let stages = self
             .repository

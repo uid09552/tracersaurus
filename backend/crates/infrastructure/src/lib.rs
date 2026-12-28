@@ -16,6 +16,7 @@ mod package_search;
 mod packages;
 mod projects;
 mod quotas;
+mod read_only;
 mod releases;
 mod retention;
 mod sbom_cyclonedx;

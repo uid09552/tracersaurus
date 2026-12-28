@@ -1,5 +1,6 @@
 //! Use-case tests for SBOM upload (task T7.1), against an in-memory store.
 
+use crate::read_only::{ArchivedProjects, Owner, Unreachable};
 use std::{
     sync::{Arc, Mutex},
     time::UNIX_EPOCH,
@@ -54,6 +55,16 @@ fn item(sbom: &NewSbom, actor: Actor) -> SbomItem {
         current: false,
         uploaded_at: UNIX_EPOCH,
         uploaded_by: actor,
+    }
+}
+
+impl ArchivedProjects for Store {
+    fn in_archived_project<'a>(
+        &'a self,
+        _: &'a TenantId,
+        _: Owner<'a>,
+    ) -> Fut<'a, Result<bool, Unreachable>> {
+        Box::pin(async { Ok(false) })
     }
 }
 

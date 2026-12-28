@@ -307,7 +307,7 @@ fn stage_infos(rows: Vec<StageRow>) -> Vec<StageInfo> {
 /// Stage events, kept in Postgres.
 #[derive(Clone)]
 pub struct PgStageEventRepository {
-    pool: Pool,
+    pub(crate) pool: Pool,
 }
 
 impl PgStageEventRepository {

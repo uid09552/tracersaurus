@@ -5,6 +5,7 @@ use std::{
     sync::{Arc, Mutex},
     time::UNIX_EPOCH,
 };
+use tracersaurus_application::read_only::{ArchivedProjects, Owner, Unreachable};
 
 use axum::{
     Router,
@@ -54,6 +55,16 @@ impl AuditLog for Quiet {
 /// one revision.
 #[derive(Default)]
 struct Store(Mutex<Vec<(Vec<u8>, SbomItem)>>);
+
+impl ArchivedProjects for Store {
+    fn in_archived_project<'a>(
+        &'a self,
+        _: &'a TenantId,
+        _: Owner<'a>,
+    ) -> Fut<'a, Result<bool, Unreachable>> {
+        Box::pin(async { Ok(false) })
+    }
+}
 
 impl SbomRepository for Store {
     fn version_state<'a>(

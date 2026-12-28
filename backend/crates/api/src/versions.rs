@@ -258,6 +258,9 @@ fn problem(error: VersionError) -> ApiError {
         ),
         VersionError::NotFound => ApiError::not_found(),
         VersionError::Archived => ApiError::version_archived(),
+        VersionError::ProjectArchived => {
+            ApiError::conflict(tracersaurus_application::read_only::ARCHIVED_PROJECT)
+        }
         VersionError::Conflict => ApiError::conflict("the version was changed at the same time"),
         VersionError::PreconditionRequired => ApiError::precondition_required(),
         VersionError::BadIfMatch => ApiError::bad_request(
@@ -393,6 +396,7 @@ async fn get_version(
         (status = 401, description = "Unauthorized"),
         (status = 403, description = "Forbidden"),
         (status = 404, description = "Not found"),
+        (status = 409, description = "Conflict"),
         (status = 412, description = "Precondition failed"),
         (status = 422, description = "Unprocessable"),
         (status = 428, description = "Precondition required"),

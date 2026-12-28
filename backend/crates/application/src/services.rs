@@ -17,6 +17,7 @@ use tracersaurus_domain::{
     truncate_to_micros, unix_micros,
 };
 
+use crate::read_only::{ArchivedProjects, Owner};
 use crate::{
     auth::AuthContext,
     ports::{AuditAction, AuditEvent, AuditLog, Clock},
@@ -111,6 +112,8 @@ pub enum ServiceError {
     NotFound,
     /// The name is taken in this project (409).
     Conflict,
+    /// The project is archived and takes no writes (409).
+    ProjectArchived,
     PreconditionRequired,
     BadIfMatch,
     PreconditionFailed,
@@ -207,7 +210,7 @@ pub struct ServiceChange {
 
 /// Where services are kept. Every call is for one tenant; a row of another
 /// tenant is never visible, even by ID.
-pub trait ServiceRepository: Send + Sync {
+pub trait ServiceRepository: ArchivedProjects {
     /// `NotFound` if the project is not in the tenant; `Conflict` if the name is taken.
     fn create<'a>(
         &'a self,
@@ -340,6 +343,14 @@ impl Services {
         if !problems.is_empty() {
             return Err(ServiceError::Invalid(problems));
         }
+        if self
+            .repository
+            .in_archived_project(&context.tenant_id, Owner::Project(project_id))
+            .await
+            .map_err(|_| ServiceError::Unavailable)?
+        {
+            return Err(ServiceError::ProjectArchived);
+        }
         if let Some(quotas) = &self.quotas {
             quotas
                 .check(context, Resource::Services, 1)
@@ -386,6 +397,14 @@ impl Services {
         }
         if expected != current.etag() {
             return Err(ServiceError::PreconditionFailed);
+        }
+        if self
+            .repository
+            .in_archived_project(&context.tenant_id, Owner::Service(id))
+            .await
+            .map_err(|_| ServiceError::Unavailable)?
+        {
+            return Err(ServiceError::ProjectArchived);
         }
         let mut problems = check_patch(&patch);
         let version_rule = match patch.version_rule.as_ref().map(VersionRuleInput::checked) {

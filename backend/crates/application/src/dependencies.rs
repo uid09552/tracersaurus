@@ -10,6 +10,7 @@ use std::{future::Future, pin::Pin, sync::Arc, time::SystemTime};
 
 use tracersaurus_domain::{FieldProblem, Purl, TenantId};
 
+use crate::read_only::{ArchivedProjects, Owner};
 use crate::{
     auth::AuthContext,
     packages::{PackageError, Packages},
@@ -118,6 +119,8 @@ pub enum DependencyError {
     NotFound,
     /// An SBOM link cannot be removed one by one (409).
     SbomLink,
+    /// The project is archived and takes no writes (409).
+    ProjectArchived,
     /// The cursor is not one this service made (400).
     BadCursor,
     /// The store could not be reached. The cause is in the log (503).
@@ -130,7 +133,7 @@ impl From<PackageError> for DependencyError {
     }
 }
 
-pub trait DependencyRepository: Send + Sync {
+pub trait DependencyRepository: ArchivedProjects {
     /// Whether the tenant has this service version.
     fn version_exists<'a>(
         &'a self,
@@ -247,6 +250,14 @@ impl Dependencies {
         {
             return Err(DependencyError::NotFound);
         }
+        if self
+            .repository
+            .in_archived_project(&context.tenant_id, Owner::Version(service_version_id))
+            .await
+            .map_err(|_| DependencyError::Unavailable)?
+        {
+            return Err(DependencyError::ProjectArchived);
+        }
         let target = match target {
             TargetInput::ServiceVersion { id } => {
                 if !is_id(&id) {
@@ -306,6 +317,14 @@ impl Dependencies {
     ) -> Result<(), DependencyError> {
         if !is_id(service_version_id) || !is_id(dependency_id) {
             return Err(DependencyError::NotFound);
+        }
+        if self
+            .repository
+            .in_archived_project(&context.tenant_id, Owner::Version(service_version_id))
+            .await
+            .map_err(|_| DependencyError::Unavailable)?
+        {
+            return Err(DependencyError::ProjectArchived);
         }
         self.repository
             .remove(&context.tenant_id, service_version_id, dependency_id)

@@ -11,6 +11,7 @@ use std::{collections::HashSet, future::Future, pin::Pin, sync::Arc};
 
 use tracersaurus_domain::{FieldProblem, TenantId};
 
+use crate::read_only::{ArchivedProjects, Owner};
 use crate::{
     auth::AuthContext,
     ports::{AuditAction, AuditEvent, AuditLog},
@@ -103,12 +104,14 @@ pub enum StageRuleError {
     PreconditionRequired,
     BadIfMatch,
     PreconditionFailed,
+    /// The project is archived and takes no writes (409).
+    ProjectArchived,
     /// The store could not be reached. The cause is in the log (503).
     Unavailable,
 }
 
 /// Where stage rules are kept. Every call is for one tenant.
-pub trait StageRuleRepository: Send + Sync {
+pub trait StageRuleRepository: ArchivedProjects {
     /// `None` if the service is not in the tenant.
     fn load<'a>(
         &'a self,
@@ -180,6 +183,14 @@ impl StageRules {
         // A well-formed ETag that is not a counter can never be current.
         if rev_of(expected) != Some(state.rev) {
             return Err(StageRuleError::PreconditionFailed);
+        }
+        if self
+            .repository
+            .in_archived_project(&context.tenant_id, Owner::Service(service_id))
+            .await
+            .map_err(|_| StageRuleError::Unavailable)?
+        {
+            return Err(StageRuleError::ProjectArchived);
         }
         let problems = check(&items, &state.stages);
         if !problems.is_empty() {

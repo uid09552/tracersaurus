@@ -221,6 +221,9 @@ fn problem(error: ServiceError) -> ApiError {
                 .collect(),
         ),
         ServiceError::NotFound => ApiError::not_found(),
+        ServiceError::ProjectArchived => {
+            ApiError::conflict(tracersaurus_application::read_only::ARCHIVED_PROJECT)
+        }
         ServiceError::Conflict => {
             ApiError::conflict("a service with this name already exists in the project")
         }

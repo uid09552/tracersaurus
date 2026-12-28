@@ -47,6 +47,8 @@ pub enum SprintChange {
 pub enum SprintError {
     NotFound,
     Conflict,
+    /// The project is archived and takes no writes (409).
+    ProjectArchived,
     PreconditionRequired,
     BadIfMatch,
     PreconditionFailed,
@@ -206,7 +208,7 @@ impl Sprints {
             return Err(SprintError::PreconditionFailed);
         }
         if state.archived {
-            return Err(SprintError::Conflict);
+            return Err(SprintError::ProjectArchived);
         }
         Ok(state)
     }

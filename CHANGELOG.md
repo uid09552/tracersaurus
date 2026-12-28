@@ -4,6 +4,10 @@ All notable changes. Format: [Keep a Changelog](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+### Changed
+
+* An archived project is read-only: every write below it (REST and MCP, removals included) gets 409 until the project is restored ([#258](https://github.com/uid09552/tracersaurus/issues/258)). Pipelines that still write into an archived project now fail.
+
 ### Added
 
 * Multi-tenant REST API (`/api/v1`) with OIDC login, roles `user` and `viewer`, and API keys for pipelines. Tenant isolation by row-level security.

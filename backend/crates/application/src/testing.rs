@@ -19,6 +19,7 @@ use crate::projects::{
     CreatedProject, LabelUsage, Project, ProjectChange, ProjectError, ProjectQuery, ProjectRecord,
     ProjectRepository, SortField, Stage,
 };
+use crate::read_only::{ArchivedProjects, Owner, Unreachable};
 use crate::releases::{
     Place, ReleaseError, ReleaseRecord, ReleaseRepository, Stored, archived, event_key,
 };
@@ -445,6 +446,48 @@ impl InMemoryProjects {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         rows.iter()
             .any(|(t, p)| t == tenant.as_str() && p.id == project_id)
+    }
+}
+
+impl ArchivedProjects for InMemoryProjects {
+    fn in_archived_project<'a>(
+        &'a self,
+        tenant: &'a TenantId,
+        owner: Owner<'a>,
+    ) -> Fut<'a, Result<bool, Unreachable>> {
+        Box::pin(async move { Ok(self.is_in_archived_project(tenant.as_str(), owner)) })
+    }
+}
+
+impl InMemoryProjects {
+    fn is_in_archived_project(&self, tenant: &str, owner: Owner<'_>) -> bool {
+        let of_version = |id: &str| {
+            lock(&self.versions)
+                .iter()
+                .find(|(t, v)| t == tenant && v.id == id)
+                .map(|(_, v)| v.project_id.clone())
+        };
+        let project = match owner {
+            Owner::Project(id) => Some(id.to_owned()),
+            Owner::Service(id) => lock(&self.services)
+                .iter()
+                .find(|(t, s)| t == tenant && s.id == id)
+                .map(|(_, s)| s.project_id.clone()),
+            Owner::Version(id) => of_version(id),
+            Owner::Train(id) => lock(&self.trains)
+                .iter()
+                .find(|(t, x)| t == tenant && x.id == id)
+                .map(|(_, x)| x.project_id.clone()),
+            Owner::Webhook(id) => lock(&self.webhooks)
+                .iter()
+                .find(|(t, w, _)| t == tenant && w.id == id)
+                .map(|(_, w, _)| w.project_id.clone()),
+        };
+        project.is_some_and(|id| {
+            lock(&self.rows)
+                .iter()
+                .any(|(t, p)| t == tenant && p.id == id && p.archived)
+        })
     }
 }
 

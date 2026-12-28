@@ -163,7 +163,7 @@ struct Changes {
 /// Service versions, kept in Postgres.
 #[derive(Clone)]
 pub struct PgVersionRepository {
-    pool: Pool,
+    pub(crate) pool: Pool,
 }
 
 impl PgVersionRepository {

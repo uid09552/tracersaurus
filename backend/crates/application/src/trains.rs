@@ -16,6 +16,7 @@ use tracersaurus_domain::{
     parse_rfc3339, rfc3339, truncate_to_micros, unix_micros,
 };
 
+use crate::read_only::{ARCHIVED_PROJECT, ArchivedProjects, Owner};
 use crate::{
     auth::AuthContext,
     ports::{AuditAction, AuditEvent, AuditLog, Clock},
@@ -207,7 +208,7 @@ pub struct TimelineRow {
 
 /// Where trains are kept. Every call is for one tenant; a row of another
 /// tenant is never visible, even by ID.
-pub trait TrainRepository: Send + Sync {
+pub trait TrainRepository: ArchivedProjects {
     fn find<'a>(
         &'a self,
         tenant: &'a TenantId,
@@ -465,6 +466,14 @@ impl Trains {
                     if if_match.is_some() {
                         return Err(TrainError::PreconditionFailed);
                     }
+                    if self
+                        .repository
+                        .in_archived_project(&context.tenant_id, Owner::Project(project_id))
+                        .await
+                        .map_err(|_| TrainError::Unavailable)?
+                    {
+                        return Err(TrainError::Conflict(ARCHIVED_PROJECT.to_owned()));
+                    }
                     let record = TrainRecord {
                         project_id: project_id.to_owned(),
                         name: name.to_owned(),
@@ -485,6 +494,14 @@ impl Trains {
                     let current = *current;
                     if if_match.is_some_and(|e| e != current.etag()) {
                         return Err(TrainError::PreconditionFailed);
+                    }
+                    if self
+                        .repository
+                        .in_archived_project(&context.tenant_id, Owner::Project(project_id))
+                        .await
+                        .map_err(|_| TrainError::Unavailable)?
+                    {
+                        return Err(TrainError::Conflict(ARCHIVED_PROJECT.to_owned()));
                     }
                     if current.archived {
                         return Err(TrainError::Archived);
@@ -552,6 +569,14 @@ impl Trains {
         }
         if expected != current.etag() {
             return Err(TrainError::PreconditionFailed);
+        }
+        if self
+            .repository
+            .in_archived_project(&context.tenant_id, Owner::Train(id))
+            .await
+            .map_err(|_| TrainError::Unavailable)?
+        {
+            return Err(TrainError::Conflict(ARCHIVED_PROJECT.to_owned()));
         }
         let mut problems = Vec::new();
         if patch == TrainPatch::default() {
@@ -634,6 +659,14 @@ impl Trains {
         if !is_id(train_id) || !is_id(service_version_id) {
             return Err(TrainError::NotFound);
         }
+        if self
+            .repository
+            .in_archived_project(&context.tenant_id, Owner::Train(train_id))
+            .await
+            .map_err(|_| TrainError::Unavailable)?
+        {
+            return Err(TrainError::Conflict(ARCHIVED_PROJECT.to_owned()));
+        }
         let outcome = self
             .repository
             .add_member(
@@ -658,6 +691,14 @@ impl Trains {
     ) -> Result<(), TrainError> {
         if !is_id(train_id) || !is_id(service_version_id) {
             return Err(TrainError::NotFound);
+        }
+        if self
+            .repository
+            .in_archived_project(&context.tenant_id, Owner::Train(train_id))
+            .await
+            .map_err(|_| TrainError::Unavailable)?
+        {
+            return Err(TrainError::Conflict(ARCHIVED_PROJECT.to_owned()));
         }
         self.repository
             .remove_member(&context.tenant_id, train_id, service_version_id)
@@ -730,6 +771,14 @@ impl Trains {
         if !problems.is_empty() {
             return Err(TrainError::Invalid(problems));
         }
+        if self
+            .repository
+            .in_archived_project(&context.tenant_id, Owner::Train(train_id))
+            .await
+            .map_err(|_| TrainError::Unavailable)?
+        {
+            return Err(TrainError::Conflict(ARCHIVED_PROJECT.to_owned()));
+        }
         let (item, created) = self
             .repository
             .put_milestone(
@@ -756,6 +805,14 @@ impl Trains {
     ) -> Result<(), TrainError> {
         if !is_id(train_id) {
             return Err(TrainError::NotFound);
+        }
+        if self
+            .repository
+            .in_archived_project(&context.tenant_id, Owner::Train(train_id))
+            .await
+            .map_err(|_| TrainError::Unavailable)?
+        {
+            return Err(TrainError::Conflict(ARCHIVED_PROJECT.to_owned()));
         }
         self.repository
             .delete_milestone(&context.tenant_id, train_id, name)
@@ -792,6 +849,14 @@ impl Trains {
         }
         if !problems.is_empty() {
             return Err(TrainError::Invalid(problems));
+        }
+        if self
+            .repository
+            .in_archived_project(&context.tenant_id, Owner::Train(train_id))
+            .await
+            .map_err(|_| TrainError::Unavailable)?
+        {
+            return Err(TrainError::Conflict(ARCHIVED_PROJECT.to_owned()));
         }
         let at = self.now();
         let new = given.unwrap_or(at);

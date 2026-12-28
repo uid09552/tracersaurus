@@ -75,6 +75,15 @@ Feature: Projects, labels and search
     And getting the project "legacy" by its ID shows it as archived
     And the service version "old-api 1.0.0" can still be read
 
+  @REQ-PROJ-011
+  Scenario: An archived project is read-only
+    Given the archived project "legacy" with a service, a version, a stage and a release train
+    When I try any change below "legacy"
+    Then each response status is 409
+    And nothing in "legacy" has changed
+    When I restore "legacy"
+    Then the same changes are accepted again
+
   @REQ-PROJ-005
   Scenario: A viewer cannot change a project
     Given the project "shop" exists

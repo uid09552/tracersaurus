@@ -21,6 +21,7 @@ use tracersaurus_domain::{
     truncate_to_micros, unix_micros,
 };
 
+use crate::read_only::{ArchivedProjects, Owner};
 use crate::{
     auth::AuthContext,
     ports::{AuditAction, AuditEvent, AuditLog, Clock},
@@ -108,6 +109,8 @@ pub enum VersionError {
     NotFound,
     /// The version is archived and `put` does not restore it (409, `version-archived`).
     Archived,
+    /// The project is archived and takes no writes (409).
+    ProjectArchived,
     /// Two writers created the same version at once. The use case retries as an update.
     Conflict,
     PreconditionRequired,
@@ -171,7 +174,7 @@ pub enum Lookup {
 
 /// Where versions are kept. Every call is for one tenant; a row of another
 /// tenant is never visible, even by ID.
-pub trait VersionRepository: Send + Sync {
+pub trait VersionRepository: ArchivedProjects {
     fn find<'a>(
         &'a self,
         tenant: &'a TenantId,
@@ -332,6 +335,14 @@ impl Versions {
                     if if_match.is_some() {
                         return Err(VersionError::PreconditionFailed);
                     }
+                    if self
+                        .repository
+                        .in_archived_project(&context.tenant_id, Owner::Service(service_id))
+                        .await
+                        .map_err(|_| VersionError::Unavailable)?
+                    {
+                        return Err(VersionError::ProjectArchived);
+                    }
                     let record = VersionRecord {
                         service_id: service_id.to_owned(),
                         version: version.to_owned(),
@@ -354,6 +365,14 @@ impl Versions {
                     let current = *current;
                     if if_match.is_some_and(|e| e != current.etag()) {
                         return Err(VersionError::PreconditionFailed);
+                    }
+                    if self
+                        .repository
+                        .in_archived_project(&context.tenant_id, Owner::Service(service_id))
+                        .await
+                        .map_err(|_| VersionError::Unavailable)?
+                    {
+                        return Err(VersionError::ProjectArchived);
                     }
                     if current.archived {
                         return Err(VersionError::Archived);
@@ -441,6 +460,14 @@ impl Versions {
         }
         if expected != current.etag() {
             return Err(VersionError::PreconditionFailed);
+        }
+        if self
+            .repository
+            .in_archived_project(&context.tenant_id, Owner::Version(id))
+            .await
+            .map_err(|_| VersionError::Unavailable)?
+        {
+            return Err(VersionError::ProjectArchived);
         }
         let mut problems = check_body(patch.release_notes.as_deref(), patch.tags.as_ref());
         if patch == VersionPatch::default() {

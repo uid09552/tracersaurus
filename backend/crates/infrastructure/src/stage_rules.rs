@@ -52,7 +52,7 @@ type Fut<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 /// Stage rules, kept in Postgres.
 #[derive(Clone)]
 pub struct PgStageRuleRepository {
-    pool: Pool,
+    pub(crate) pool: Pool,
 }
 
 impl PgStageRuleRepository {

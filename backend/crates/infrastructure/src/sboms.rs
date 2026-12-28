@@ -41,7 +41,7 @@ type Fut<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 /// SBOMs, kept in Postgres.
 #[derive(Clone)]
 pub struct PgSbomRepository {
-    pool: Pool,
+    pub(crate) pool: Pool,
 }
 
 impl PgSbomRepository {
