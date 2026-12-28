@@ -635,6 +635,11 @@ async fn the_timeline_needs_a_range_within_the_limit() -> TestResult {
     assert_eq!(missing.status, StatusCode::BAD_REQUEST);
     let wide = user(&w, "GET", "/timeline?from=2027-01-01&to=2029-01-01", None).await?;
     assert_eq!(wide.status, StatusCode::UNPROCESSABLE_ENTITY);
+    // #262: the message names the limit that applies.
+    assert_eq!(
+        wide.body["errors"][0]["message"],
+        "must not be before from, and the range is at most 400 days"
+    );
     Ok(())
 }
 

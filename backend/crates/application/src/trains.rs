@@ -870,7 +870,7 @@ impl Trains {
             _ => {
                 return Err(TrainError::Invalid(vec![problem(
                     "#/query/to",
-                    "must not be before from, and at most 400 days after it",
+                    "must not be before from, and the range is at most 400 days",
                 )]));
             }
         }
