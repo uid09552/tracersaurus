@@ -8,6 +8,7 @@ mod project;
 mod purl;
 #[cfg(test)]
 mod purl_tests;
+mod release;
 mod role;
 mod schedule;
 mod service;
@@ -33,6 +34,10 @@ pub use api_key::{
 };
 pub use project::{FieldProblem, check_description, check_labels, check_name, stage_names};
 pub use purl::{PackageIdentity, Purl, PurlError, fallback_key, package_identity};
+pub use release::{
+    Comparison, LinkState, ReleaseStage, ReleaseStatus, is_due_soon, link_state, next_stage,
+    release_status,
+};
 pub use role::Role;
 pub use schedule::{is_late, planned_date, utc_date};
 pub use service::{check_purl, check_tags};
