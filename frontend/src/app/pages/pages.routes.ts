@@ -58,7 +58,7 @@ export const routes: Routes = [
   },
   {
     path: 'releases',
-    loadComponent: () => import('./releases/schedule-table').then((m) => m.ScheduleTable),
+    loadComponent: () => import('./releases/releases-page').then((m) => m.ReleasesPage),
     title: 'Releases',
   },
   {
