@@ -139,7 +139,7 @@ async fn lock_and_load(
 
 #[derive(Clone)]
 pub struct PgStageRepository {
-    pool: Pool,
+    pub(crate) pool: Pool,
 }
 
 impl PgStageRepository {

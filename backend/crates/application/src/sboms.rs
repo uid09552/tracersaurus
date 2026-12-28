@@ -11,6 +11,7 @@ use std::{future::Future, pin::Pin, sync::Arc, time::SystemTime};
 
 use tracersaurus_domain::{FieldProblem, TenantId};
 
+use crate::read_only::{ArchivedProjects, Owner};
 use crate::{
     auth::AuthContext,
     ports::{AuditAction, AuditEvent, AuditLog},
@@ -154,6 +155,8 @@ pub enum SbomError {
     NotFound,
     /// The version is archived (409).
     Archived,
+    /// The project is archived and takes no writes (409).
+    ProjectArchived,
     /// Not one of the two SBOM media types (415).
     UnsupportedMediaType,
     /// The document does not match its media type or version range (422).
@@ -176,7 +179,7 @@ impl From<QuotaError> for SbomError {
 /// Position in the list: the upload time in microseconds and the ID.
 pub type SbomAfter = (i64, String);
 
-pub trait SbomRepository: Send + Sync {
+pub trait SbomRepository: ArchivedProjects {
     /// `Some(archived)` for a version of the tenant, `None` otherwise.
     fn version_state<'a>(
         &'a self,
@@ -299,6 +302,14 @@ impl Sboms {
                 "unsupported spec version {}; supported: CycloneDX 1.4 to 1.6, SPDX 2.2 and 2.3",
                 header.spec_version
             )));
+        }
+        if self
+            .repository
+            .in_archived_project(&context.tenant_id, Owner::Version(service_version_id))
+            .await
+            .map_err(|_| SbomError::Unavailable)?
+        {
+            return Err(SbomError::ProjectArchived);
         }
         if archived {
             return Err(SbomError::Archived);

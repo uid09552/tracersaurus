@@ -196,6 +196,9 @@ fn problem(error: SbomError) -> ApiError {
         SbomError::Archived => {
             ApiError::conflict("the service version is archived and takes no SBOM uploads")
         }
+        SbomError::ProjectArchived => {
+            ApiError::conflict(tracersaurus_application::read_only::ARCHIVED_PROJECT)
+        }
         SbomError::UnsupportedMediaType => ApiError::unsupported_media_type().with_allowed(vec![
             tracersaurus_application::sboms::CYCLONEDX.to_owned(),
             tracersaurus_application::sboms::SPDX.to_owned(),

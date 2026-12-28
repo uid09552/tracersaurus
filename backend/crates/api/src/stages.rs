@@ -291,6 +291,7 @@ async fn update_stage(
         (status = 401, description = "Unauthorized"),
         (status = 403, description = "Forbidden"),
         (status = 404, description = "Not found"),
+        (status = 409, description = "Conflict"),
         (status = 422, description = "Unprocessable"),
         (status = 429, description = "Too many requests"),
     )

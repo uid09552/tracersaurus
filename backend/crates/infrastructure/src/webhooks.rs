@@ -271,7 +271,7 @@ pub(crate) async fn store_deliveries(
 /// Webhooks, kept in Postgres.
 #[derive(Clone)]
 pub struct PgWebhookRepository {
-    pool: Pool,
+    pub(crate) pool: Pool,
 }
 
 impl PgWebhookRepository {

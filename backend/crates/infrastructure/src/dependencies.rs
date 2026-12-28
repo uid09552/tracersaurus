@@ -36,7 +36,7 @@ type Done<T> = Result<Result<T, DependencyError>, diesel::result::Error>;
 /// Dependencies, kept in Postgres.
 #[derive(Clone)]
 pub struct PgDependencyRepository {
-    pool: Pool,
+    pub(crate) pool: Pool,
 }
 
 impl PgDependencyRepository {

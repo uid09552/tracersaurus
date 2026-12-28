@@ -967,6 +967,110 @@ async fn nothing_removed(world: &mut Scenario) {
     }
 }
 
+/// Writes below the project `name`, from what `project_with_releases` made. The
+/// real binary runs every write operation in `apps/service/tests/archived_project.rs`.
+async fn changes_below(world: &mut Scenario, name: &str) -> Vec<u16> {
+    let project = world.project(name);
+    let stage = world.stages_of(name).await[0]["id"].clone();
+    let service_name = format!("orders-of-{name}");
+    let service = world.service(&service_name);
+    let version = world.records.iter().find_map(|(owner, path)| {
+        (owner == name && path.starts_with("/service-versions/") && !path.ends_with("events"))
+            .then(|| path.clone())
+    });
+    let version = version.unwrap_or_else(|| unreachable!("no version of {name}"));
+    let writes = [
+        (
+            "POST",
+            format!("/projects/{project}/stages"),
+            json!({ "name": "uat" }),
+        ),
+        (
+            "POST",
+            format!("/projects/{project}/services"),
+            json!({ "name": "batch" }),
+        ),
+        (
+            "PUT",
+            format!("/services/{service}/versions/2.0.0"),
+            json!({}),
+        ),
+        (
+            "POST",
+            format!("{version}/stage-events"),
+            json!({ "stageId": stage, "kind": "planned", "plannedDate": "2027-03-01" }),
+        ),
+        (
+            "PUT",
+            format!("/projects/{project}/trains/r2"),
+            json!({ "startDate": "2027-03-01", "endDate": "2027-03-31" }),
+        ),
+    ];
+    let mut statuses = Vec::new();
+    for (method, path, body) in writes {
+        world.call(method, &path, None, Some(body)).await;
+        statuses.push(world.status);
+    }
+    statuses
+}
+
+async fn lists_of(world: &mut Scenario, name: &str) -> Vec<Value> {
+    let project = world.project(name);
+    let service = world.service(&format!("orders-of-{name}"));
+    let mut bodies = Vec::new();
+    for path in [
+        format!("/projects/{project}/stages"),
+        format!("/projects/{project}/services"),
+        format!("/projects/{project}/trains"),
+        format!("/services/{service}/versions"),
+    ] {
+        world.call("GET", &path, None, None).await;
+        assert_eq!(world.status, 200, "{path}");
+        bodies.push(world.body.clone());
+    }
+    bodies
+}
+
+#[given(
+    regex = r#"^the archived project "([^"]+)" with a service, a version, a stage and a release train$"#
+)]
+async fn archived_with_content(world: &mut Scenario, name: String) {
+    world.project_with_releases(&name).await;
+    archive_project(world, name).await;
+    assert_eq!(world.status, 200, "{:?}", world.body);
+}
+
+#[when(regex = r#"^I try any change below "([^"]+)"$"#)]
+async fn try_changes(world: &mut Scenario, name: String) {
+    world.history_before = lists_of(world, &name).await;
+    world.statuses = changes_below(world, &name).await;
+    world.last_project = name;
+}
+
+#[then(regex = r#"^nothing in "([^"]+)" has changed$"#)]
+async fn nothing_changed(world: &mut Scenario, name: String) {
+    let now = lists_of(world, &name).await;
+    assert_eq!(now, world.history_before);
+}
+
+#[when(regex = r#"^I restore "([^"]+)"$"#)]
+async fn restore(world: &mut Scenario, name: String) {
+    let path = format!("/projects/{}", world.project(&name));
+    let etag = world.call("GET", &path, None, None).await;
+    let restored = json!({ "archived": false });
+    world
+        .call("PATCH", &path, etag.as_deref(), Some(restored))
+        .await;
+    assert_eq!(world.status, 200, "{:?}", world.body);
+}
+
+#[then(regex = r"^the same changes are accepted again$")]
+async fn accepted_again(world: &mut Scenario) {
+    let name = world.last_project.clone();
+    let statuses = changes_below(world, &name).await;
+    assert!(statuses.iter().all(|s| *s < 300), "{statuses:?}");
+}
+
 #[tokio::main]
 async fn main() {
     for feature in FEATURES {

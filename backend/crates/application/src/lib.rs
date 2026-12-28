@@ -17,6 +17,7 @@ pub mod packages;
 pub mod ports;
 pub mod projects;
 pub mod quotas;
+pub mod read_only;
 pub mod releases;
 pub mod sboms;
 pub mod schedule;

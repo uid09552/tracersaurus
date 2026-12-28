@@ -175,7 +175,7 @@ struct Changes {
 /// Services, kept in Postgres.
 #[derive(Clone)]
 pub struct PgServiceRepository {
-    pool: Pool,
+    pub(crate) pool: Pool,
 }
 
 impl PgServiceRepository {

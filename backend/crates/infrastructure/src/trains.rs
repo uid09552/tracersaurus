@@ -288,7 +288,7 @@ async fn member_ids_of_all(
 /// Release trains, kept in Postgres.
 #[derive(Clone)]
 pub struct PgTrainRepository {
-    pool: Pool,
+    pub(crate) pool: Pool,
 }
 
 impl PgTrainRepository {

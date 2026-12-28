@@ -22,6 +22,7 @@ use tracersaurus_domain::{
     check_name, truncate_to_micros, unix_micros,
 };
 
+use crate::read_only::{ArchivedProjects, Owner};
 use crate::{
     auth::{AuthContext, AuthMethod},
     ports::{AuditAction, AuditEvent, AuditLog, Clock},
@@ -166,7 +167,7 @@ pub enum WebhookError {
     NameTaken,
     /// The project has all the webhooks it may have (409).
     TooMany,
-    /// An archived project accepts no new webhooks (409).
+    /// The project is archived and takes no writes (409).
     ProjectArchived,
     /// The operator allows no host (409 `webhooks-disabled`).
     Disabled,
@@ -181,7 +182,7 @@ pub enum WebhookError {
 
 /// Where webhooks and their deliveries are kept. Every call is for one tenant;
 /// a row of another tenant is never visible, even by ID.
-pub trait WebhookRepository: Send + Sync {
+pub trait WebhookRepository: ArchivedProjects {
     /// Whether the project is archived; `None` if it is not in the tenant.
     fn project_archived<'a>(
         &'a self,
@@ -465,6 +466,14 @@ impl Webhooks {
         if !problems.is_empty() {
             return Err(WebhookError::Invalid(problems));
         }
+        if self
+            .repository
+            .in_archived_project(&context.tenant_id, Owner::Webhook(id))
+            .await
+            .map_err(|_| WebhookError::Unavailable)?
+        {
+            return Err(WebhookError::ProjectArchived);
+        }
         // The ETag is the update time, so it must move on every update.
         let last = current.updated_at.unwrap_or(current.created_at);
         let at = truncate_to_micros(self.clock.now()).max(last + Duration::from_micros(1));
@@ -492,6 +501,14 @@ impl Webhooks {
         Self::session_only(context)?;
         if !is_id(id) {
             return Err(WebhookError::NotFound);
+        }
+        if self
+            .repository
+            .in_archived_project(&context.tenant_id, Owner::Webhook(id))
+            .await
+            .map_err(|_| WebhookError::Unavailable)?
+        {
+            return Err(WebhookError::ProjectArchived);
         }
         self.repository.delete(&context.tenant_id, id).await?;
         self.audited(context, id);

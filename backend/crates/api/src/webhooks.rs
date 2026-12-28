@@ -269,7 +269,9 @@ fn problem(error: WebhookError) -> ApiError {
             ApiError::conflict("a webhook with this name already exists in the project")
         }
         WebhookError::TooMany => ApiError::conflict("the project has as many webhooks as it may"),
-        WebhookError::ProjectArchived => ApiError::conflict("the project is archived"),
+        WebhookError::ProjectArchived => {
+            ApiError::conflict(tracersaurus_application::read_only::ARCHIVED_PROJECT)
+        }
         WebhookError::Disabled => ApiError::webhooks_disabled(),
         WebhookError::PreconditionRequired => ApiError::precondition_required(),
         WebhookError::BadIfMatch => ApiError::bad_request(
@@ -472,6 +474,7 @@ pub(crate) async fn update_webhook(
         (status = 401, description = "Unauthorized"),
         (status = 403, description = "Forbidden"),
         (status = 404, description = "Not found"),
+        (status = 409, description = "Conflict"),
         (status = 429, description = "Too many requests"),
     )
 )]

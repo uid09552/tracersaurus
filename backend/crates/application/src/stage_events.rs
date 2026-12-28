@@ -19,6 +19,7 @@ use tracersaurus_domain::{
     parse_rfc3339, publications, truncate_to_micros, unix_micros,
 };
 
+use crate::read_only::{ARCHIVED_PROJECT, ArchivedProjects, Owner};
 use crate::{
     auth::{AuthContext, AuthMethod},
     ports::{AuditAction, AuditEvent, AuditLog, Clock},
@@ -178,7 +179,7 @@ pub struct Overview {
 
 /// Where events are kept. Every call is for one tenant; a row of another
 /// tenant is never visible, even by ID. Nothing is ever updated or deleted.
-pub trait StageEventRepository: Send + Sync {
+pub trait StageEventRepository: ArchivedProjects {
     /// Locks the version, reads the snapshot for `stage_id` and `key`, calls
     /// `decide` once and applies its decision, all in one step. `NotFound` if
     /// the version is not in the tenant.
@@ -572,6 +573,14 @@ impl StageEvents {
         let problems = check_shape(&input);
         if !problems.is_empty() {
             return Err(StageEventError::Invalid(problems));
+        }
+        if self
+            .repository
+            .in_archived_project(&context.tenant_id, Owner::Version(service_version_id))
+            .await
+            .map_err(|_| StageEventError::Unavailable)?
+        {
+            return Err(StageEventError::Conflict(ARCHIVED_PROJECT.to_owned()));
         }
         let request = normalized(&input);
         let actor = Actor::of(context);

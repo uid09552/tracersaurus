@@ -209,6 +209,9 @@ fn problem(error: DependencyError) -> ApiError {
                 .collect(),
         ),
         DependencyError::NotFound => ApiError::not_found(),
+        DependencyError::ProjectArchived => {
+            ApiError::conflict(tracersaurus_application::read_only::ARCHIVED_PROJECT)
+        }
         DependencyError::SbomLink => ApiError::conflict(
             "a dependency that came from an SBOM cannot be removed; upload a new SBOM revision instead",
         ),
