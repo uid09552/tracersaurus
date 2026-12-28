@@ -16,7 +16,7 @@ use axum::{
     extract::{ConnectInfo, Request, State},
     handler::Handler,
     http::{StatusCode, header},
-    middleware::{Next, from_fn_with_state},
+    middleware::{Next, from_fn, from_fn_with_state},
     response::{IntoResponse, Response},
     routing::{MethodFilter, on},
 };
@@ -30,7 +30,7 @@ use tracersaurus_domain::{Role, parse_api_key};
 use tracing::Instrument;
 use utoipa::ToSchema;
 
-use crate::{ApiError, Identity, failed_keys::FailedKeys, stack::TraceId};
+use crate::{ApiError, Identity, failed_keys::FailedKeys, nul, stack::TraceId};
 
 /// Routes that need a caller. Add them with [`Secured::route`].
 #[derive(Default)]
@@ -115,7 +115,10 @@ impl Secured {
 
     /// `/me` and everything else the API always has.
     fn with_builtin(self) -> Self {
-        self.route(MethodFilter::GET, "/me", &[Role::Viewer, Role::User], me)
+        let mut all = self.route(MethodFilter::GET, "/me", &[Role::Viewer, Role::User], me);
+        // Here so that REST and the MCP tools, which call these routes, both check.
+        all.router = all.router.route_layer(from_fn(nul::refuse_in_uri));
+        all
     }
 }
 

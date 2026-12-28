@@ -1,6 +1,13 @@
 # Status: Approved. Approver: uid09552, 2026-12-18. Requirements: ../navigation.md
 Feature: App navigation
 
+  @REQ-NAV-007 @ui
+  Scenario: An unknown address says that the page was not found
+    Given I am signed in
+    When I open the address "/nope"
+    Then I see "Page not found" with a link to the dashboard
+    And the address is still "/nope"
+
   @REQ-NAV-001 @ui
   Scenario: Navigate to a workspace view from its category
     Given the app shell is open

@@ -38,9 +38,12 @@ pub fn rfc3339(at: SystemTime) -> String {
     out
 }
 
+/// 9999-12-31T23:59:59Z in seconds since 1970: RFC 3339 years have four digits.
+const LAST_SECOND: i64 = 253_402_300_799;
+
 /// Parses an RFC 3339 timestamp (`2027-01-16T09:30:00Z`, with an optional fraction
 /// of up to 6 digits and a `Z` or `+hh:mm` / `-hh:mm` offset). `None` if it is
-/// not one, or lies before 1970.
+/// not one, or its UTC value lies before 1970 or after the year 9999.
 pub fn parse_rfc3339(text: &str) -> Option<SystemTime> {
     let b = text.as_bytes();
     if b.len() < 20 || !text.is_ascii() || b[10] != b'T' && b[10] != b't' {
@@ -90,6 +93,9 @@ pub fn parse_rfc3339(text: &str) -> Option<SystemTime> {
     };
     let days = days_from_civil(year, month, day);
     let secs = days * 86_400 + hour * 3600 + minute * 60 + second.min(59) - offset;
+    if secs > LAST_SECOND {
+        return None;
+    }
     let total = secs.checked_mul(1_000_000)?.checked_add(micros)?;
     Some(UNIX_EPOCH + Duration::from_micros(u64::try_from(total).ok()?))
 }
@@ -200,6 +206,19 @@ mod tests {
         ] {
             assert_eq!(parse_rfc3339(bad), None, "{bad}");
         }
+    }
+
+    /// #259: the offset must not carry a time out of the years the contract can write.
+    #[test]
+    fn rejects_a_time_outside_the_years_0000_to_9999_in_utc() {
+        assert_eq!(parse_rfc3339("9999-12-31T23:59:59-10:00"), None);
+        assert_eq!(parse_rfc3339("9999-12-31T23:59:59-00:01"), None);
+        assert_eq!(parse_rfc3339("0000-01-01T00:00:00+10:00"), None);
+        let last = parse_rfc3339("9999-12-31T23:59:59.999999Z");
+        assert_eq!(
+            last.map(rfc3339).as_deref(),
+            Some("9999-12-31T23:59:59.999999Z")
+        );
     }
 
     #[test]

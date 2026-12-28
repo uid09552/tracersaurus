@@ -45,7 +45,7 @@ use crate::trains::{
 };
 use crate::versions::{
     Lookup, VersionChange, VersionError, VersionItem, VersionQuery, VersionRecord,
-    VersionRepository, VersionSort, rule_problem,
+    VersionRepository, VersionSort, change_time, rule_problem,
 };
 
 use tracersaurus_domain::{DeliveryFailure, EventKind, WebhookEventType};
@@ -950,6 +950,36 @@ impl VersionRepository for InMemoryProjects {
             }
             found.truncate(query.limit as usize + 1);
             Ok(found)
+        })
+    }
+
+    fn overwrite<'a>(
+        &'a self,
+        tenant: &'a TenantId,
+        id: &'a str,
+        change: VersionChange,
+    ) -> Fut<'a, Result<(VersionItem, bool), VersionError>> {
+        Box::pin(async move {
+            let mut rows = lock(&self.versions);
+            let (_, item) = rows
+                .iter_mut()
+                .find(|(t, v)| t == tenant.as_str() && v.id == id)
+                .ok_or(VersionError::NotFound)?;
+            if item.archived {
+                return Err(VersionError::Archived);
+            }
+            if !change.patch.changes(item) {
+                return Ok((item.clone(), false));
+            }
+            let at = change_time(change.at, item);
+            if let Some(notes) = change.patch.release_notes {
+                item.release_notes = Some(notes);
+            }
+            if let Some(tags) = change.patch.tags {
+                item.tags = tags;
+            }
+            item.updated_at = Some(at);
+            Ok((item.clone(), true))
         })
     }
 

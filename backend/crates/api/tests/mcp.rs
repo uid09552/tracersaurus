@@ -408,6 +408,15 @@ async fn rest_problems_come_back_as_tool_errors() -> TestResult {
     .await?;
     assert_eq!(answer["result"]["isError"], true);
     assert_eq!(answer["result"]["structuredContent"]["status"], 400);
+    // #255: the assistant needs to know what was wrong, as a REST client does.
+    let problem = &answer["result"]["structuredContent"]["problem"];
+    assert_eq!(problem["status"], 400, "{answer}");
+    for field in ["type", "title", "detail", "traceId"] {
+        assert!(
+            problem[field].as_str().is_some_and(|text| !text.is_empty()),
+            "{field}: {answer}"
+        );
+    }
     Ok(())
 }
 

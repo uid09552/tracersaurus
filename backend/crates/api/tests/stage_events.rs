@@ -271,6 +271,10 @@ async fn broken_rules_are_422_with_the_field() -> TestResult {
             json!({"stageId": stages[0], "kind": "released", "actualAt": "soon"}),
             "/actualAt",
         ),
+        (
+            json!({"stageId": stages[0], "kind": "released", "actualAt": "9999-12-31T23:59:59-10:00"}),
+            "/actualAt",
+        ),
         (json!({"stageId": stages[0], "kind": "later"}), "/kind"),
         (
             json!({"stageId": stages[0], "kind": "planned", "plannedDate": "2027-01-15", "x": 1}),

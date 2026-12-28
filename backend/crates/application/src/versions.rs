@@ -87,6 +87,19 @@ pub struct VersionPatch {
     pub archived: Option<bool>,
 }
 
+impl VersionPatch {
+    /// Whether applying it would leave `current` different.
+    pub fn changes(&self, current: &VersionItem) -> bool {
+        self.release_notes
+            .as_ref()
+            .is_some_and(|notes| current.release_notes.as_ref() != Some(notes))
+            || self.tags.as_ref().is_some_and(|tags| *tags != current.tags)
+            || self
+                .archived
+                .is_some_and(|archived| archived != current.archived)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum VersionError {
     /// A rule is broken; lists every field (422).
@@ -195,6 +208,17 @@ pub trait VersionRepository: Send + Sync {
         query: &'a VersionQuery,
     ) -> Fut<'a, Result<Vec<VersionItem>, VersionError>>;
 
+    /// The write of a caller who did not send `If-Match`: the last one wins.
+    /// Holding the version locked, it refuses an archived one, leaves an
+    /// unchanged one alone and otherwise applies `change`, at a time after the
+    /// version's last one. `true` if it changed something.
+    fn overwrite<'a>(
+        &'a self,
+        tenant: &'a TenantId,
+        id: &'a str,
+        change: VersionChange,
+    ) -> Fut<'a, Result<(VersionItem, bool), VersionError>>;
+
     /// Applies `change` if the ETag is still `expected_etag`, in one step.
     fn update<'a>(
         &'a self,
@@ -223,7 +247,7 @@ pub(crate) fn check_body(
 }
 
 /// The ETag is the update time, so it must move on every change.
-pub(crate) fn change_time(now: SystemTime, current: &VersionItem) -> SystemTime {
+pub fn change_time(now: SystemTime, current: &VersionItem) -> SystemTime {
     let last = current.updated_at.unwrap_or(current.created_at);
     now.max(last + Duration::from_micros(1))
 }
@@ -334,36 +358,36 @@ impl Versions {
                     if current.archived {
                         return Err(VersionError::Archived);
                     }
-                    let notes_differ = input
-                        .release_notes
-                        .as_ref()
-                        .is_some_and(|n| current.release_notes.as_ref() != Some(n));
-                    let tags_differ = input.tags.as_ref().is_some_and(|t| *t != current.tags);
-                    if !notes_differ && !tags_differ {
+                    let patch = VersionPatch {
+                        release_notes: input.release_notes.clone(),
+                        tags: input.tags.clone(),
+                        archived: None,
+                    };
+                    if !patch.changes(&current) {
                         return Ok((current, false));
                     }
                     let change = VersionChange {
-                        patch: VersionPatch {
-                            release_notes: input.release_notes.clone(),
-                            tags: input.tags.clone(),
-                            archived: None,
-                        },
+                        patch,
                         actor: Self::actor(context),
                         at: self.next_time(&current),
                     };
-                    let updated = self
-                        .repository
-                        .update(&context.tenant_id, &current.id, &current.etag(), change)
-                        .await;
-                    match updated {
-                        Ok(updated) => {
-                            self.audited(context, &updated.id);
-                            return Ok((updated, false));
-                        }
-                        // Someone changed it between the read and the write: read again.
-                        Err(VersionError::PreconditionFailed) if if_match.is_none() => continue,
-                        Err(other) => return Err(other),
+                    let (updated, changed) = if if_match.is_some() {
+                        let updated = self
+                            .repository
+                            .update(&context.tenant_id, &current.id, &current.etag(), change)
+                            .await?;
+                        (updated, true)
+                    } else {
+                        // Not tied to what was read above: parallel pipeline
+                        // jobs must not fail each other (#261).
+                        self.repository
+                            .overwrite(&context.tenant_id, &current.id, change)
+                            .await?
+                    };
+                    if changed {
+                        self.audited(context, &updated.id);
                     }
+                    return Ok((updated, false));
                 }
             }
         }

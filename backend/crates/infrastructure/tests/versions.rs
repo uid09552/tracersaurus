@@ -11,20 +11,26 @@ use std::{
     time::{Duration, UNIX_EPOCH},
 };
 
-use diesel::{QueryableByName, sql_query, sql_types::Text};
+use diesel::{
+    QueryableByName, sql_query,
+    sql_types::{BigInt, Text},
+};
 use diesel_async::RunQueryDsl;
 use tracersaurus_application::{
+    auth::{AuthContext, AuthMethod},
+    ports::FixedClock,
     projects::{Actor, ActorKind, ProjectRecord, ProjectRepository},
     services::{ServiceRecord, ServiceRepository},
     tenants::{NewTenant, TenantRepository},
     versions::{
-        Lookup, VersionChange, VersionError, VersionPatch, VersionQuery, VersionRecord,
-        VersionRepository, VersionSort,
+        Lookup, VersionChange, VersionError, VersionPatch, VersionPut, VersionQuery, VersionRecord,
+        VersionRepository, VersionSort, Versions,
     },
 };
-use tracersaurus_domain::{TenantId, TenantName, sort_key};
+use tracersaurus_domain::{Role, TenantId, TenantName, sort_key};
 use tracersaurus_infrastructure::{
     PgProjectRepository, PgServiceRepository, PgTenantRepository, PgVersionRepository,
+    TracingAuditLog,
     db::{self, DbSettings},
 };
 
@@ -237,6 +243,72 @@ async fn creating_the_same_version_at_once_lets_exactly_one_win() -> TestResult 
         found(&f, &query(VersionSort::Version, false)).await?,
         ["7.0.0"]
     );
+    Ok(())
+}
+
+#[derive(QueryableByName)]
+struct Count {
+    #[diesel(sql_type = BigInt)]
+    n: i64,
+}
+
+/// #261: pipeline jobs that write one version at the same time, without
+/// `If-Match`, all succeed; with it, exactly one does.
+#[tokio::test]
+async fn parallel_puts_of_one_version_all_succeed_without_if_match() -> TestResult {
+    let f = Arc::new(fixture().await?);
+    let versions = Arc::new(Versions::new(
+        Arc::new(f.versions.clone()),
+        Arc::new(FixedClock(UNIX_EPOCH + Duration::from_secs(1_800_000_000))),
+        Arc::new(TracingAuditLog),
+    ));
+    let context = AuthContext {
+        method: AuthMethod::Dev,
+        tenant_id: f.acme.clone(),
+        tenant: TenantName::new("acme")?,
+        user_id: "u".to_owned(),
+        subject: "s".to_owned(),
+        display_name: "U".to_owned(),
+        role: Role::User,
+        api_key_id: None,
+    };
+    let put = |job: usize, if_match: Option<String>| {
+        let (versions, context, service) = (versions.clone(), context.clone(), f.service.clone());
+        tokio::spawn(async move {
+            let input = VersionPut {
+                release_notes: None,
+                tags: Some(BTreeMap::from([("job".to_owned(), job.to_string())])),
+            };
+            versions
+                .put(&context, &service, "r0", if_match.as_deref(), input)
+                .await
+        })
+    };
+
+    let jobs: Vec<_> = (0..20).map(|job| put(job, None)).collect();
+    let mut created = 0;
+    for job in jobs {
+        let (_, made) = job.await?.map_err(|e| format!("{e:?}"))?;
+        created += usize::from(made);
+    }
+    assert_eq!(created, 1);
+    let mut owner = f.db.owner().await?;
+    let written: Count =
+        sql_query("SELECT count(*) AS n FROM change_log WHERE entity = 'serviceVersion'")
+            .get_result(&mut owner)
+            .await?;
+    assert_eq!(written.n, 20, "every write is in the history");
+
+    let (current, _) = put(100, None).await?.map_err(|e| format!("{e:?}"))?;
+    let jobs: Vec<_> = (0..8).map(|job| put(job, Some(current.etag()))).collect();
+    let mut won = 0;
+    for job in jobs {
+        match job.await? {
+            Ok(_) => won += 1,
+            Err(error) => assert_eq!(error, VersionError::PreconditionFailed),
+        }
+    }
+    assert_eq!(won, 1);
     Ok(())
 }
 

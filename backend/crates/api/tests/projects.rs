@@ -371,6 +371,32 @@ async fn pointers_of(reply: &Reply) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// #254: PostgreSQL cannot store U+0000, so it is refused at the edge.
+#[tokio::test]
+async fn a_nul_character_is_refused_in_a_body_a_query_and_a_path() -> TestResult {
+    let w = world();
+    let reply = create(&w, json!({"name": "shop", "labels": ["a\u{0}b"]})).await?;
+    assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(pointers_of(&reply).await, ["/labels/0"]);
+
+    for query in ["?q=%00", "?name=a%00b", "?q=ok&q=%00"] {
+        let reply = list(&w, query).await?;
+        assert_eq!(reply.status, StatusCode::BAD_REQUEST, "{query}");
+        assert_eq!(pointers_of(&reply).await.len(), 1, "{query}");
+    }
+
+    let reply = send(
+        app(&w, ACME, Role::User),
+        "GET",
+        "/api/v1/projects/a%00b",
+        &[],
+        None,
+    )
+    .await?;
+    assert_eq!(reply.status, StatusCode::NOT_FOUND);
+    Ok(())
+}
+
 #[tokio::test]
 async fn req_proj_004_each_invalid_input_names_its_field() -> TestResult {
     let w = world();
