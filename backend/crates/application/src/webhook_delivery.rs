@@ -238,8 +238,8 @@ impl Deliveries {
                 Handled::Failed(DeliveryFailure::SwitchedOff),
             ),
             // Its worker stopped without a result more often than there are
-            // attempts.
-            Loaded::Send(_) if job.claims > job.max_claims => {
+            // attempts. Claims that led to an attempt do not count.
+            Loaded::Send(delivery) if lost_claims(job, &delivery) > job.max_claims => {
                 given_up(None, DeliveryFailure::ConnectionFailed)
             }
             Loaded::Send(delivery) => self.attempt(job, &delivery).await,
@@ -280,6 +280,12 @@ impl Deliveries {
             }
         }
     }
+}
+
+/// The claims of `job` that no attempt came of, this one included.
+fn lost_claims(job: &DeliveryJob, delivery: &PendingDelivery) -> i32 {
+    job.claims
+        .saturating_sub(i32::try_from(delivery.attempts).unwrap_or(i32::MAX))
 }
 
 fn given_up(status: Option<u16>, failure: DeliveryFailure) -> (Finish, Handled) {
