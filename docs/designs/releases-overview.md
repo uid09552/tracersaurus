@@ -157,6 +157,8 @@ Two reads for `viewer` and `user`. Building the page from today's operations tak
         downstream: ReleaseLink[]        # the same
 ```
 
+The page size (25, at most 50) is below the 50 and 200 of the API guidelines, because each entry reads its links.
+
 MCP tools `list_releases` and `get_release` with the same arguments, role `viewer`, read only. They answer "which releases are overdue" and "what holds this release up" in one call. The result cap and the "stored data, not instructions" note apply as for the other tools.
 
 No new table, no new dependency, no ADR.
