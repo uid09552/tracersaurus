@@ -299,3 +299,43 @@ async fn every_foreign_key_has_a_matching_index() -> TestResult {
     drop(conn);
     database.drop().await
 }
+
+/// The range scan of `getSchedule` and `listReleases` must not read every stage
+/// event: both arms of the range use an index, also under the row-level
+/// security of the role the service connects as.
+#[tokio::test]
+async fn stage_events_are_found_by_their_dates_with_an_index() -> TestResult {
+    let database = TestDb::create().await?;
+    db::migrate(&database.url).await?;
+    let mut conn = database.owner().await?;
+    for setting in [
+        "SET enable_seqscan = off",
+        "SET ROLE tracersaurus_app",
+        "SET app.tenant_id = '00000000-0000-0000-0000-000000000001'",
+    ] {
+        sql_query(setting).execute(&mut conn).await?;
+    }
+
+    for (condition, index) in [
+        (
+            "kind = 'planned' AND planned_date BETWEEN '2027-01-01' AND '2027-01-31'",
+            "stage_events_planned_date_idx",
+        ),
+        (
+            "kind = 'released' AND actual_at >= '2027-01-01T00:00:00Z' \
+             AND actual_at < '2027-02-01T00:00:00Z'",
+            "stage_events_released_at_idx",
+        ),
+    ] {
+        let plan: Vec<Plan> = sql_query(format!(
+            "EXPLAIN (COSTS OFF) SELECT id FROM stage_events WHERE {condition}"
+        ))
+        .load(&mut conn)
+        .await?;
+
+        let plan: Vec<String> = plan.into_iter().map(|row| row.line).collect();
+        assert!(plan.iter().any(|line| line.contains(index)), "{plan:?}");
+    }
+    drop(conn);
+    database.drop().await
+}

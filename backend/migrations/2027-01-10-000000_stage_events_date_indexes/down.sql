@@ -1,0 +1,2 @@
+DROP INDEX stage_events_planned_date_idx;
+DROP INDEX stage_events_released_at_idx;
