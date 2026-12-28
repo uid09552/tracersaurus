@@ -193,3 +193,21 @@ test.describe('REQ-NAV-003: the side navigation', () => {
     await expect(link(page, 'Projects')).toBeHidden();
   });
 });
+
+test.describe('unknown address (REQ-NAV-007)', () => {
+  for (const path of ['/nope', '/projects/1/services/2/versions/3/more?x=1']) {
+    test(`REQ-NAV-007: ${path} says the page was not found and keeps the address`, async ({
+      page,
+    }) => {
+      await open(page, { roles: ['viewer'] }, path);
+
+      await expect(page.getByTestId('not-found')).toContainText('Page not found');
+      await expect(page).toHaveURL(new RegExp(`${path.replace('?', '\\?')}$`));
+      expect(await axe(page)).toEqual([]);
+
+      await page.getByTestId('not-found').getByRole('link', { name: 'dashboard' }).click();
+      await expect(page).toHaveURL(/\/(\?.*)?$/);
+      await expect(page.getByTestId('not-found')).toHaveCount(0);
+    });
+  }
+});

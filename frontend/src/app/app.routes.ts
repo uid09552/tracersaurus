@@ -21,4 +21,10 @@ export const routes: Routes = [
   // Served by the gateway without a session (ADR 0020); the app does not call the API here.
   { path: 'signed-out', component: Page, title: 'Signed out' },
   { path: '', loadChildren: () => import('./pages/pages.routes').then((m) => m.routes) },
+  // Last: what nothing above matches keeps its address (REQ-NAV-007).
+  {
+    path: '**',
+    loadComponent: () => import('./pages/not-found').then((m) => m.NotFound),
+    title: 'Page not found',
+  },
 ];
