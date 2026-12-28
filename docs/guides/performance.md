@@ -32,6 +32,31 @@ The schedule refuses a request that would examine more than 20,000 entries (`SCA
 
 Three neighbour tenants of a quarter of the size load the database while the main tenant is measured.
 
+## Very many versions
+
+`backend/crates/infrastructure/tests/scale.rs` (ADR 0024) measures the everyday reads with 50 services. `make verify` runs it with 200 versions per service. The full scale, 10,000 versions per service (500,000 versions, 1.5 million stage events, 4 million history entries), is run by hand (#243). Slowest of 8 calls, debug build, measured on 2026-12-28 on a developer container:
+
+| Read | Limit | 500,000 versions |
+| --- | --- | --- |
+| One version, a page of versions, services, stage events | 100 to 200 ms | 4 to 13 ms |
+| Staging board of 50 services | 500 ms | 16 ms |
+| Audit log and history, with and without search | 150 to 500 ms | 3 to 30 ms |
+| Schedule of a service, two months | 2 s | 350 ms |
+| Schedule of a project, one day | 2 s | 1.45 s |
+| Schedule of everything, one month | 2 s | 1.31 s |
+| Timeline of 200 release trains | 2 s | 882 ms |
+| Release trains of a version | 150 ms | 4 ms |
+| Dependents of a package everything uses, direct and transitive | 500 ms and 2 s | 245 and 240 ms |
+| Transitive dependents of a version | 3 s | 38 ms |
+| Dependency graph, depth 5 | 1 s | 23 ms |
+
+All limits are met. Loading the data takes about 17 minutes and 5 GB of disk:
+
+```sh
+cd backend && TRACERSAURUS_SCALE_VERSIONS=10000 scripts/with-postgres.sh \
+  cargo test -p tracersaurus-infrastructure --test scale -- --nocapture
+```
+
 ## Large lists in the UI
 
 The tables are built for 100 release trains, 1000 services per project and 1000 versions per service.
