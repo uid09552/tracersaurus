@@ -75,6 +75,16 @@ impl QuerySpec {
 
     /// Parses the query string of `uri`. Reports every problem at once.
     pub fn parse(&self, uri: &Uri) -> Result<ListQuery, ApiError> {
+        self.parse_with_page_size(uri, DEFAULT_LIMIT, MAX_LIMIT)
+    }
+
+    /// As [`Self::parse`], for an endpoint with smaller pages.
+    pub fn parse_with_page_size(
+        &self,
+        uri: &Uri,
+        default_limit: u32,
+        max_limit: u32,
+    ) -> Result<ListQuery, ApiError> {
         let Query(pairs) = Query::<Vec<(String, String)>>::try_from_uri(uri)
             .map_err(|_| ApiError::bad_request("the query string cannot be decoded"))?;
 
@@ -120,15 +130,15 @@ impl QuerySpec {
         }
 
         let limit = match limit {
-            None => DEFAULT_LIMIT,
+            None => default_limit,
             Some(text) => match text.parse::<u32>() {
-                Ok(n) if (1..=MAX_LIMIT).contains(&n) => n,
+                Ok(n) if (1..=max_limit).contains(&n) => n,
                 _ => {
                     errors.push(FieldError::new(
                         "#/query/limit",
-                        format!("must be a whole number from 1 to {MAX_LIMIT}"),
+                        format!("must be a whole number from 1 to {max_limit}"),
                     ));
-                    DEFAULT_LIMIT
+                    default_limit
                 }
             },
         };

@@ -333,6 +333,31 @@ async fn package_sbom_and_dependency_tools_never_reach_another_tenants_data() ->
     assert_eq!(status, 202, "{sbom}");
     let sbom = id(&sbom)?;
 
+    // A stage date, so that the releases overview lists the version.
+    let (_, stages) = r.rest(
+        "acme",
+        "GET",
+        &format!("/projects/{}/stages", id(&project)?),
+        json_type,
+        "",
+    )?;
+    let stage = id(stages["items"].get(0).ok_or("no stage")?)?;
+    let (status, planned) = request(
+        &r.server.address,
+        "POST",
+        &format!("/api/v1/service-versions/{version}/stage-events"),
+        &r.token("acme"),
+        json_type,
+        &json!({"stageId": stage, "kind": "planned", "plannedDate": "2030-01-10"}).to_string(),
+        &[("idempotency-key", "releases-probe-1")],
+    )?;
+    assert_eq!(status, 201, "{planned}");
+    let range = json!({"from": "2030-01-01", "to": "2030-01-31"});
+    let own = r.tool("acme", "list_releases", range.clone())?;
+    assert!(own.to_string().contains("secret-service"), "{own}");
+    let own = r.tool("acme", "get_release", json!({"serviceVersionId": version}))?;
+    assert!(own.to_string().contains("secret-service"), "{own}");
+
     // The worker parses the upload; wait until acme sees the package.
     let deadline = Instant::now() + Duration::from_secs(30);
     let package = loop {
@@ -401,6 +426,8 @@ async fn package_sbom_and_dependency_tools_never_reach_another_tenants_data() ->
         // Collections without an id: the rival sees an empty list.
         ("search_packages", json!({"q": "secret"}), false),
         ("list_tag_keys", json!({}), false),
+        ("get_release", json!({"serviceVersionId": version}), true),
+        ("list_releases", range, false),
     ];
     for (name, arguments, by_id) in probes {
         let answer = r.tool("rival", name, arguments)?;

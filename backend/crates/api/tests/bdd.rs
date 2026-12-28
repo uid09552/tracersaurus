@@ -15,15 +15,17 @@ use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use tower::ServiceExt;
 use tracersaurus_api::{
-    Authentication, Limits, Metrics, TrainApi, dependents_routes, project_routes, release_routes,
-    router_observed, schedule_routes, service_routes, stage_event_routes, stage_routes,
-    stage_rule_routes, staging_routes, train_routes, v1, version_routes, webhook_routes,
+    Authentication, Limits, Metrics, TrainApi, dependents_routes, project_routes,
+    release_overview_routes, release_routes, router_observed, schedule_routes, service_routes,
+    stage_event_routes, stage_routes, stage_rule_routes, staging_routes, train_routes, v1_with_mcp,
+    version_routes, webhook_routes,
 };
 use tracersaurus_application::{
     auth::{AuthContext, AuthMethod},
     dependents::Dependents,
     ports::{AuditEvent, AuditLog, Clock, Readiness},
     projects::Projects,
+    release_overview::ReleaseOverview,
     releases::Releases,
     schedule::Schedule,
     services::Services,
@@ -39,6 +41,8 @@ use tracersaurus_domain::{Role, TenantId, TenantName};
 
 #[path = "bdd/as_of.rs"]
 mod as_of;
+#[path = "bdd/release_overview.rs"]
+mod release_overview;
 #[path = "bdd/releases.rs"]
 mod releases;
 #[path = "bdd/rollback.rs"]
@@ -56,6 +60,7 @@ const FEATURES: &[&str] = &[
     "../../../docs/requirements/features/as-of-board.feature",
     // webhooks-delivery.feature is run by the named tests of the worker.
     "../../../docs/requirements/features/webhooks.feature",
+    "../../../docs/requirements/features/releases.feature",
 ];
 const ACME: &str = "0b6f6a3e-1f6e-4c8b-9a7e-0f4b8c1d2e3f";
 const GLOBEX: &str = "7c1d2e3f-4a5b-4c6d-8e7f-1a2b3c4d5e6f";
@@ -103,6 +108,13 @@ struct Scenario {
     schedule: Arc<Schedule>,
     board: Arc<StagingBoard>,
     dependents: Arc<Dependents>,
+    overview: Arc<ReleaseOverview>,
+    /// Service-version ID to project name.
+    version_projects: HashMap<String, String>,
+    /// The cursor, the names seen and the whole MCP answer of the releases steps.
+    cursor: String,
+    seen: Vec<String>,
+    raw: String,
     /// What `dependents` answers from.
     contents: Arc<rollback::Contents>,
     clock: Arc<ScenarioClock>,
@@ -174,6 +186,11 @@ impl Scenario {
             board: Arc::new(StagingBoard::new(store.clone(), store.clone())),
             dependents: Arc::new(Dependents::new(contents.clone(), events.clone())),
             contents,
+            overview: Arc::new(ReleaseOverview::new(store.clone(), clock.clone())),
+            version_projects: HashMap::new(),
+            cursor: String::new(),
+            seen: Vec::new(),
+            raw: String::new(),
             clock: clock.clone(),
             history_before: Vec::new(),
             events,
@@ -218,7 +235,7 @@ impl Scenario {
         router_observed(
             Limits::default(),
             Arc::new(Ready),
-            v1(
+            v1_with_mcp(
                 Authentication::Dev(Box::new(context)),
                 project_routes(self.projects.clone())
                     .merge(service_routes(self.services.clone()))
@@ -228,6 +245,7 @@ impl Scenario {
                     .merge(stage_event_routes(self.events.clone()))
                     .merge(release_routes(self.releases.clone(), self.events.clone()))
                     .merge(schedule_routes(self.schedule.clone()))
+                    .merge(release_overview_routes(self.overview.clone()))
                     .merge(staging_routes(self.board.clone()))
                     .merge(dependents_routes(self.dependents.clone()))
                     .merge(webhook_routes(webhooks::use_cases(self)))
@@ -239,6 +257,28 @@ impl Scenario {
             ),
             Arc::new(Metrics::new()),
         )
+    }
+
+    /// Sends one MCP message and returns the JSON-RPC answer.
+    async fn post_mcp(&mut self, message: Value) -> Value {
+        let request = Request::builder()
+            .method("POST")
+            .uri("/mcp")
+            .header("content-type", "application/json")
+            .body(Body::from(message.to_string()))
+            .unwrap_or_else(|e| unreachable!("{e}"));
+        let response = self
+            .app()
+            .oneshot(request)
+            .await
+            .unwrap_or_else(|e| unreachable!("{e}"));
+        let bytes = response
+            .into_body()
+            .collect()
+            .await
+            .unwrap_or_else(|e| unreachable!("{e}"))
+            .to_bytes();
+        serde_json::from_slice(&bytes).unwrap_or(Value::Null)
     }
 
     /// Sends a request; returns status, ETag and body, and remembers status and body.
@@ -645,7 +685,7 @@ async fn project_with_version(
     world.version_ids.insert(format!("{service} {version}"), id);
 }
 
-#[given(regex = r"^the projects (.+)$")]
+#[given(regex = r"^the projects (.+ with labels? .+)$")]
 async fn projects_with_labels(world: &mut Scenario, text: String) {
     let parts: Vec<&str> = text.split('"').collect();
     let mut projects: Vec<(String, Vec<String>)> = Vec::new();

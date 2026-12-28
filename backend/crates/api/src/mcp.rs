@@ -430,6 +430,28 @@ fn tools() -> Vec<Tool> {
             ],
         ),
         read(
+            "list_releases",
+            "Releases (service versions) with a stage date from `from` to `to`: status (open, overdue, released), whether a dependency puts them at risk, and counts.",
+            "/releases",
+            &[
+                "from",
+                "to",
+                "projectId",
+                "stageId",
+                "status",
+                "q",
+                "sort",
+                "limit",
+                "cursor",
+            ],
+        ),
+        read(
+            "get_release",
+            "One release with its status and the releases directly before and after it, with the state of each link: what holds it up.",
+            "/releases/{serviceVersionId}",
+            &[],
+        ),
+        read(
             "get_timeline",
             "Trains, milestones and stage windows in a date range.",
             "/timeline",

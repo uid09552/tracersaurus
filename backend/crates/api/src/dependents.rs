@@ -65,14 +65,14 @@ pub fn routes(dependents: Arc<Dependents>) -> Secured {
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct DependentVersionRef {
-    kind: &'static str,
-    service_version_id: String,
-    service_id: String,
-    service_name: String,
-    project_id: String,
-    version: String,
+    pub(crate) kind: &'static str,
+    pub(crate) service_version_id: String,
+    pub(crate) service_id: String,
+    pub(crate) service_name: String,
+    pub(crate) project_id: String,
+    pub(crate) version: String,
     #[schema(required = false)]
-    archived: bool,
+    pub(crate) archived: bool,
 }
 
 #[derive(Serialize, ToSchema)]
