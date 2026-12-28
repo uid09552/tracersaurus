@@ -62,8 +62,16 @@ pub async fn finalize(mut request: Request, next: Next) -> Response {
         .unwrap_or_else(new_trace_id);
     request.extensions_mut().insert(TraceId(trace_id.clone()));
 
-    let mut response = next.run(request).await;
+    let mut response = rendered(next.run(request).await, &trace_id);
+    if let Ok(value) = HeaderValue::from_str(&trace_id) {
+        response.headers_mut().insert("x-request-id", value);
+    }
+    response
+}
 
+/// `response` with its error written out as a problem, if it has one. Errors
+/// leave the handlers without a body until the trace id is known.
+pub(crate) fn rendered(response: Response, trace_id: &str) -> Response {
     let problem = match response.extensions().get::<ApiError>() {
         Some(error) => Some(error.clone()),
         None => {
@@ -76,20 +84,17 @@ pub async fn finalize(mut request: Request, next: Next) -> Response {
         }
         .then(|| ApiError::from_status(response.status())),
     };
-    if let Some(problem) = problem {
-        let mut rendered = problem.render(&trace_id);
-        // Keep headers set by inner layers (`Allow`, `Retry-After`, ...).
-        for (name, value) in response.headers() {
-            if name != header::CONTENT_TYPE && name != header::CONTENT_LENGTH {
-                rendered.headers_mut().append(name.clone(), value.clone());
-            }
+    let Some(problem) = problem else {
+        return response;
+    };
+    let mut rendered = problem.render(trace_id);
+    // Keep headers set by inner layers (`Allow`, `Retry-After`, ...).
+    for (name, value) in response.headers() {
+        if name != header::CONTENT_TYPE && name != header::CONTENT_LENGTH {
+            rendered.headers_mut().append(name.clone(), value.clone());
         }
-        response = rendered;
     }
-    if let Ok(value) = HeaderValue::from_str(&trace_id) {
-        response.headers_mut().insert("x-request-id", value);
-    }
-    response
+    rendered
 }
 
 /// Turns a panic in a handler into a generic 500; the message is dropped.

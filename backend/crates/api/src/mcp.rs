@@ -22,7 +22,10 @@ use serde_json::{Map, Value, json};
 use tower::ServiceExt;
 use tracersaurus_application::auth::AuthContext;
 
-use crate::metrics::McpCall;
+use crate::{
+    metrics::McpCall,
+    stack::{TraceId, rendered},
+};
 use tracersaurus_domain::Role;
 
 /// The MCP protocol versions this server speaks, newest first.
@@ -893,6 +896,7 @@ fn origin_allowed(headers: &HeaderMap) -> bool {
 async fn handle(
     State(rest): State<Router>,
     Extension(context): Extension<AuthContext>,
+    Extension(trace): Extension<TraceId>,
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
@@ -954,7 +958,7 @@ async fn handle(
             rpc_result(&id, json!({"tools": list}))
         }
         "tools/call" => {
-            let (answer, counted) = call(&rest, &context, &id, params).await;
+            let (answer, counted) = call(&rest, &context, &trace, &id, params).await;
             let mut response = json_response(StatusCode::OK, &answer);
             if let Some(counted) = counted {
                 response.extensions_mut().insert(counted);
@@ -969,6 +973,7 @@ async fn handle(
 async fn call(
     rest: &Router,
     context: &AuthContext,
+    trace: &TraceId,
     id: &Value,
     params: Option<&Map<String, Value>>,
 ) -> (Value, Option<McpCall>) {
@@ -1015,7 +1020,7 @@ async fn call(
     };
     match rest.clone().oneshot(request).await {
         Ok(response) => {
-            let result = tool_result(response).await;
+            let result = tool_result(rendered(response, &trace.0)).await;
             let outcome = if result.get("isError") == Some(&Value::Bool(true)) {
                 "tool_error"
             } else {

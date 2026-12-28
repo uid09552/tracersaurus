@@ -206,6 +206,27 @@ fn delete_milestone_call(train: &str, name: &str) -> Value {
     }})
 }
 
+/// #255: field errors reach the assistant.
+#[tokio::test]
+async fn mcp_tool_errors_list_the_field_errors() -> TestResult {
+    let w = world();
+    let (project, _) = train(&w).await?;
+    let answer = mcp(
+        &w,
+        Role::User,
+        json!({"jsonrpc":"2.0", "id":1, "method":"tools/call", "params": {
+            "name": "put_train",
+            "arguments": {"projectId": project, "name": "R2",
+                "body": {"startDate": "2027-02-02", "endDate": "2027-02-01"}}
+        }}),
+    )
+    .await?;
+    let problem = &answer["result"]["structuredContent"]["problem"];
+    assert_eq!(problem["status"], 422, "{answer}");
+    assert!(problem["errors"][0]["pointer"].is_string(), "{answer}");
+    Ok(())
+}
+
 #[tokio::test]
 async fn mcp_deletes_milestones_with_rest_roles_and_errors() -> TestResult {
     let w = world();
