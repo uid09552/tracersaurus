@@ -91,7 +91,7 @@ impl StepRow {
 /// (`theirs`). Both are materialized so that `packages` is read once per step:
 /// joined directly, `split_part` (not leakproof under row-level security) made
 /// the planner read it once per service (#263).
-const RESOLVES_TO: &str = "WITH mine AS MATERIALIZED ( \
+pub(crate) const RESOLVES_TO: &str = "WITH mine AS MATERIALIZED ( \
        SELECT v.id, v.version, s.purl FROM service_versions v \
        JOIN services s ON s.tenant_id = v.tenant_id AND s.id = v.service_id \
        WHERE v.tenant_id = current_tenant_id() AND v.id = ANY($1::text[]::uuid[]) AND s.purl IS NOT NULL \

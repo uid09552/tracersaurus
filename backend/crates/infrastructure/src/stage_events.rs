@@ -229,7 +229,7 @@ struct ServiceStageRow {
 }
 
 /// Three reads, whatever the number of versions and of services (#265).
-async fn overviews_of(
+pub(crate) async fn overviews_of(
     conn: &mut AsyncPgConnection,
     version_ids: &[String],
 ) -> Result<HashMap<String, Overview>, diesel::result::Error> {

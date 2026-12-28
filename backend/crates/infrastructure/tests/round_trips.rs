@@ -19,6 +19,7 @@ use diesel_async::RunQueryDsl;
 use tracersaurus_application::{
     acting::acting,
     projects::{Actor, ActorKind, ProjectRepository},
+    release_overview::ReleaseOverviewRepository,
     stage_events::StageEventRepository,
     tenants::{NewTenant, TenantRepository},
     trains::{TimelineQuery, TrainRepository},
@@ -26,8 +27,8 @@ use tracersaurus_application::{
 };
 use tracersaurus_domain::TenantName;
 use tracersaurus_infrastructure::{
-    PgProjectRepository, PgStageEventRepository, PgTenantRepository, PgTrainRepository,
-    PgVersionRepository,
+    PgProjectRepository, PgReleaseOverviewRepository, PgStageEventRepository, PgTenantRepository,
+    PgTrainRepository, PgVersionRepository,
     db::{self, DbSettings},
 };
 
@@ -134,6 +135,15 @@ async fn reads_of_many_items_do_not_run_a_statement_per_item() -> TestResult {
     assert_eq!((one.len(), all.len()), (1, 10));
     assert!(all.values().all(|overview| overview.stages.len() == 1));
     assert_eq!(of_all, of_one, "overviews of 10 versions and of 1");
+
+    let overview = PgReleaseOverviewRepository::new(pool.clone());
+    let (_, of_one) = statements(overview.heads(&tenant, &versions[..1])).await?;
+    let (all, of_all) = statements(overview.heads(&tenant, &versions)).await?;
+    assert_eq!(all.len(), 10);
+    assert_eq!(of_all, of_one, "release heads of 10 versions and of 1");
+    let (_, of_one) = statements(overview.links(&tenant, &versions[..1])).await?;
+    let (_, of_all) = statements(overview.links(&tenant, &versions)).await?;
+    assert_eq!(of_all, of_one, "release links of 10 versions and of 1");
 
     let repository = PgVersionRepository::new(pool.clone());
     let (one, of_one) = statements(repository.get_many(&tenant, &versions[..1])).await?;
