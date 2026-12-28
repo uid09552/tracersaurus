@@ -747,3 +747,86 @@ async fn the_graph_follows_the_package_edges_of_the_sbom() -> TestResult {
     f.db.drop().await?;
     Ok(())
 }
+
+/// A CycloneDX file with one library per name, in the order given.
+fn bom_of(names: &[String]) -> String {
+    let components: Vec<String> = names
+        .iter()
+        .map(|n| {
+            format!(
+                r#"{{"bom-ref":"{n}","type":"library","name":"{n}","version":"1","purl":"pkg:npm/{n}@1"}}"#
+            )
+        })
+        .collect();
+    format!(
+        r#"{{"bomFormat":"CycloneDX","specVersion":"1.5","components":[{}]}}"#,
+        components.join(",")
+    )
+}
+
+#[tokio::test]
+async fn a_second_import_does_not_write_the_packages_again() -> TestResult {
+    let f = fixture().await?;
+    let versions = "SELECT string_agg(xmin::text, ',' ORDER BY key) AS v FROM packages";
+    f.upload(&f.acme, &f.v1, BOM.as_bytes()).await?;
+    f.worker.run_once().await?;
+    let written = f.text(versions).await?;
+    f.upload(&f.acme, &f.v2, BOM.as_bytes()).await?;
+    f.worker.run_once().await?;
+    assert_eq!(f.text(versions).await?, written);
+    assert_eq!(
+        f.count("SELECT 1 FROM dependencies WHERE source = 'sbom'")
+            .await?,
+        4
+    );
+    f.db.drop().await?;
+    Ok(())
+}
+
+/// Two imports that add the same packages in opposite order (#267).
+#[tokio::test]
+async fn overlapping_imports_at_the_same_time_all_succeed() -> TestResult {
+    let f = fixture().await?;
+    for round in 0..10 {
+        let mut names: Vec<String> = (0..300).map(|i| format!("r{round}-p{i:03}")).collect();
+        f.upload(&f.acme, &f.v1, bom_of(&names).as_bytes()).await?;
+        names.reverse();
+        names.push(format!("r{round}-only-here"));
+        f.upload(&f.acme, &f.v2, bom_of(&names).as_bytes()).await?;
+        let (a, b) = tokio::join!(f.worker.run_once(), f.other_worker.run_once());
+        assert!(a? && b?);
+        assert_eq!(
+            f.count("SELECT 1 FROM jobs WHERE status <> 'done'").await?,
+            0,
+            "round {round}"
+        );
+    }
+    assert_eq!(f.count("SELECT 1 FROM packages").await?, 10 * 301);
+    assert_eq!(
+        f.count("SELECT 1 FROM dependencies WHERE source = 'sbom'")
+            .await?,
+        601
+    );
+    f.db.drop().await?;
+    Ok(())
+}
+
+/// Prints the import times for `docs/guides/performance.md`; run it with
+/// `--release -- --ignored --nocapture`.
+#[tokio::test]
+#[ignore = "a measurement, not a check"]
+async fn measure_the_import_time() -> TestResult {
+    let f = fixture().await?;
+    for size in [600, 10_000] {
+        let names: Vec<String> = (0..size).map(|i| format!("s{size}-p{i}")).collect();
+        for (what, version) in [("new packages", &f.v1), ("known packages", &f.v2)] {
+            f.upload(&f.acme, version, bom_of(&names).as_bytes())
+                .await?;
+            let started = std::time::Instant::now();
+            f.worker.run_once().await?;
+            eprintln!("{size} components, {what}: {:?}", started.elapsed());
+        }
+    }
+    f.db.drop().await?;
+    Ok(())
+}

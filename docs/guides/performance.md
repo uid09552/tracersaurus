@@ -39,3 +39,20 @@ The tables are built for 100 release trains, 1000 services per project and 1000 
 * Every paged table (projects, trains, versions, schedule, staging board, used by, API keys) loads one page at a time and fetches the next page when the "Show more" button comes near the viewport. The button stays for keyboards and for browsers without `IntersectionObserver`. A cursor is fetched automatically at most once.
 * The services table reads every project's services page by page (up to 2000 per project, 200 projects) and puts only 100 rows at a time into the page; the rest follows on scroll. Filter and sort work on all loaded rows.
 * Pickers (services and versions of a train, services of a project, the project list) follow the cursor up to 2000 entries instead of stopping at the first page of 200.
+
+## SBOM import
+
+Time of one worker run, release build, 4 cores, PostgreSQL on the same machine,
+measured on 2026-12-28 (#267):
+
+| Components | All packages new | All packages known | Before (one statement per package) |
+| --- | --- | --- | --- |
+| 600 | 62 ms | 37 ms | about 400 ms |
+| 10,000 | 1.0 s | 0.5 s | about 7.4 s |
+
+To measure again:
+
+```sh
+cd backend && scripts/with-postgres.sh cargo test --release -p tracersaurus-infrastructure \
+  --test sbom_worker measure -- --ignored --nocapture
+```

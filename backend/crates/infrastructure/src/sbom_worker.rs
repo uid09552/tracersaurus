@@ -12,7 +12,7 @@
 //! * Jobs are idempotent: a revision that is no longer `pending` is skipped.
 
 use std::{
-    collections::HashMap,
+    collections::{BTreeMap, HashMap},
     future::Future,
     sync::{
         Arc,
@@ -26,7 +26,7 @@ use diesel::{
     sql_types::{Array, BigInt, Binary, Bool, Integer, Nullable, Text},
 };
 use diesel_async::RunQueryDsl;
-use tracersaurus_domain::{TenantId, package_identity};
+use tracersaurus_domain::{PackageIdentity, TenantId, package_identity};
 
 use crate::{
     db::{self, DbError, Pool, TenantWork},
@@ -356,6 +356,66 @@ pub(crate) struct Uploader {
     pub name: String,
 }
 
+/// The IDs of the packages by key, inserting those that are new. Known packages
+/// are only read. New ones are inserted in key order, so that imports running at
+/// the same time wait for each other instead of deadlocking.
+async fn store_packages(
+    conn: &mut diesel_async::AsyncPgConnection,
+    identities: &[PackageIdentity],
+) -> Result<HashMap<String, String>, diesel::result::Error> {
+    let wanted: BTreeMap<&str, &PackageIdentity> =
+        identities.iter().map(|i| (i.key.as_str(), i)).collect();
+    let keys: Vec<String> = wanted.keys().map(|&k| k.to_owned()).collect();
+    let mut found = read_packages(conn, keys).await?;
+    let new: Vec<&PackageIdentity> = wanted
+        .values()
+        .filter(|i| !found.contains_key(&i.key))
+        .copied()
+        .collect();
+    if new.is_empty() {
+        return Ok(found);
+    }
+    sql_query(
+        "INSERT INTO packages \
+         (tenant_id, key, purl, purl_missing, type, namespace, name, version) \
+         SELECT current_tenant_id(), p.key, p.purl, p.purl_missing, p.type, p.namespace, \
+           p.name, p.version \
+         FROM unnest($1::text[], $2::text[], $3::boolean[], $4::text[], $5::text[], \
+           $6::text[], $7::text[]) WITH ORDINALITY \
+           AS p(key, purl, purl_missing, type, namespace, name, version, at) \
+         ORDER BY p.at \
+         ON CONFLICT (tenant_id, key_hash) DO NOTHING",
+    )
+    .bind::<Array<Text>, _>(new.iter().map(|i| i.key.clone()).collect::<Vec<_>>())
+    .bind::<Array<Nullable<Text>>, _>(new.iter().map(|i| i.purl.clone()).collect::<Vec<_>>())
+    .bind::<Array<Bool>, _>(new.iter().map(|i| i.purl_missing).collect::<Vec<_>>())
+    .bind::<Array<Text>, _>(new.iter().map(|i| i.kind.clone()).collect::<Vec<_>>())
+    .bind::<Array<Nullable<Text>>, _>(new.iter().map(|i| i.namespace.clone()).collect::<Vec<_>>())
+    .bind::<Array<Text>, _>(new.iter().map(|i| i.name.clone()).collect::<Vec<_>>())
+    .bind::<Array<Text>, _>(new.iter().map(|i| i.version.clone()).collect::<Vec<_>>())
+    .execute(conn)
+    .await?;
+    // Read again: a parallel import may have inserted some of them.
+    let missing: Vec<String> = new.iter().map(|i| i.key.clone()).collect();
+    found.extend(read_packages(conn, missing).await?);
+    Ok(found)
+}
+
+async fn read_packages(
+    conn: &mut diesel_async::AsyncPgConnection,
+    keys: Vec<String>,
+) -> Result<HashMap<String, String>, diesel::result::Error> {
+    let rows: Vec<Package> = sql_query(
+        "SELECT id::text AS id, key FROM packages \
+         WHERE tenant_id = current_tenant_id() \
+           AND key_hash = ANY(ARRAY(SELECT package_key_hash(k) FROM unnest($1::text[]) AS k))",
+    )
+    .bind::<Array<Text>, _>(keys)
+    .load(conn)
+    .await?;
+    Ok(rows.into_iter().map(|r| (r.key, r.id)).collect())
+}
+
 /// Writes packages, direct dependencies and package edges of a parsed SBOM and
 /// makes the revision current (within the caller's tenant transaction). The
 /// previous SBOM result of the version goes; the new one replaces it.
@@ -381,45 +441,17 @@ pub(crate) async fn write_parsed(
     licenses.dedup();
     licenses.truncate(200);
     // One package per distinct key; a component index maps to its package.
-    let mut package_of: HashMap<String, String> = HashMap::new();
-    let mut ids: Vec<String> = Vec::with_capacity(sbom.components.len());
-    for component in &sbom.components {
-        let identity = package_identity(
-            component.purl.as_deref(),
-            &component.kind,
-            &component.name,
-            &component.version,
-        );
-        let package = match package_of.get(&identity.key) {
-            Some(found) => found.clone(),
-            None => {
-                let rows: Vec<Stored> = sql_query(
-                    "INSERT INTO packages \
-                     (tenant_id, key, purl, purl_missing, type, namespace, name, version) \
-                     VALUES (current_tenant_id(), $1, $2, $3, $4, $5, $6, $7) \
-                     ON CONFLICT (tenant_id, key_hash) DO UPDATE SET key = packages.key \
-                     RETURNING id::text AS id",
-                )
-                .bind::<Text, _>(&identity.key)
-                .bind::<Nullable<Text>, _>(&identity.purl)
-                .bind::<Bool, _>(identity.purl_missing)
-                .bind::<Text, _>(&identity.kind)
-                .bind::<Nullable<Text>, _>(&identity.namespace)
-                .bind::<Text, _>(&identity.name)
-                .bind::<Text, _>(&identity.version)
-                .load(conn)
-                .await?;
-                let found = rows
-                    .into_iter()
-                    .next()
-                    .map(|r| r.id)
-                    .ok_or(diesel::result::Error::NotFound)?;
-                package_of.insert(identity.key.clone(), found.clone());
-                found
-            }
-        };
-        ids.push(package);
-    }
+    let identities: Vec<PackageIdentity> = sbom
+        .components
+        .iter()
+        .map(|c| package_identity(c.purl.as_deref(), &c.kind, &c.name, &c.version))
+        .collect();
+    let package_of = store_packages(conn, &identities).await?;
+    let ids = identities
+        .iter()
+        .map(|i| package_of.get(&i.key).cloned())
+        .collect::<Option<Vec<String>>>()
+        .ok_or(diesel::result::Error::NotFound)?;
 
     // The previous SBOM result of this version goes; the new one replaces it.
     sql_query("DELETE FROM package_edges WHERE service_version_id = $1::uuid")
@@ -488,9 +520,11 @@ pub(crate) async fn write_parsed(
 }
 
 #[derive(QueryableByName)]
-struct Stored {
+struct Package {
     #[diesel(sql_type = Text)]
     id: String,
+    #[diesel(sql_type = Text)]
+    key: String,
 }
 
 #[derive(QueryableByName)]
