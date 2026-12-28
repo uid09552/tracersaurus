@@ -5,6 +5,7 @@ import {
   nextDate,
   originLabel,
   progressText,
+  riskSentence,
   stageSteps,
   statusOf,
 } from './release.logic';
@@ -103,5 +104,34 @@ describe('links', () => {
     ).toBe('prod was planned 03-01-2027');
     expect(linkDetail({ state: 'atRisk', stageName: 'prod' }, TODAY)).toBe('not ready for prod');
     expect(linkDetail({}, TODAY)).toBe('');
+  });
+});
+
+/** REQ-REL-009: the banner of the graph names the risks. */
+describe('riskSentence', () => {
+  const link = (serviceName: string, state: 'atRisk' | 'ready') => ({
+    serviceVersion: {
+      kind: 'serviceVersion' as const,
+      serviceVersionId: serviceName,
+      serviceId: 's',
+      serviceName,
+      projectId: 'p',
+      version: '1',
+    },
+    projectName: 'shop',
+    sources: ['manual' as const],
+    state,
+    stageName: 'prod',
+    plannedDate: '2027-01-11',
+  });
+
+  it('names each release at risk with its stage and date', () => {
+    expect(riskSentence([link('a', 'atRisk'), link('b', 'ready')], TODAY)).toBe(
+      'a 1 puts this release at risk: prod planned 11-01-2027.',
+    );
+    expect(riskSentence([link('a', 'atRisk'), link('c', 'atRisk')], TODAY)).toBe(
+      'These put this release at risk: a 1 (prod planned 11-01-2027); c 1 (prod planned 11-01-2027).',
+    );
+    expect(riskSentence([link('b', 'ready')], TODAY)).toBe('');
   });
 });

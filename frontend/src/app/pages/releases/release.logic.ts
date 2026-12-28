@@ -1,4 +1,9 @@
-import type { LinkState, ReleaseStatus, StageStatus } from '../../api/generated/types.gen';
+import type {
+  LinkState,
+  ReleaseLink,
+  ReleaseStatus,
+  StageStatus,
+} from '../../api/generated/types.gen';
 import { formatDate } from '../../shared/dates';
 import { isDone, isPublished } from '../versions/versions.logic';
 
@@ -113,4 +118,17 @@ export function linkDetail(
   if (!plannedDate) return `not ready for ${stageName}`;
   const verb = plannedDate < today ? 'was planned' : 'planned';
   return `${stageName} ${verb} ${formatDate(plannedDate)}`;
+}
+
+/** The banner of the graph: who puts the release at risk, and why. Empty without a risk. */
+export function riskSentence(upstream: readonly ReleaseLink[], today: string): string {
+  const risks = upstream
+    .filter((l) => l.state === 'atRisk')
+    .map((l) => ({
+      name: `${l.serviceVersion.serviceName} ${l.serviceVersion.version}`,
+      why: linkDetail(l, today),
+    }));
+  if (risks.length === 0) return '';
+  if (risks.length === 1) return `${risks[0].name} puts this release at risk: ${risks[0].why}.`;
+  return `These put this release at risk: ${risks.map((r) => `${r.name} (${r.why})`).join('; ')}.`;
 }
