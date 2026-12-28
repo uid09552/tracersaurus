@@ -1,6 +1,6 @@
 # Design: releases overview and dependency graph
 
-Status: **awaiting approval.** It adds two read operations to the API and changes the Releases page (AGENTS.md rules 1 and 2). Nothing is built yet. Reviewed by three fresh-context reviewers: [releases-overview.md.review.md](releases-overview.md.review.md).
+Status: **approved** by the owner, including the two API operations and the requirements REQ-REL-001 to 010. Reviewed by three fresh-context reviewers: [releases-overview.md.review.md](releases-overview.md.review.md).
 
 ## Problem
 
