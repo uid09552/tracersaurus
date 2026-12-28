@@ -27,7 +27,7 @@ use tracersaurus_application::{
 use tracersaurus_domain::{Role, rfc3339};
 use utoipa::ToSchema;
 
-use crate::{ApiError, Cursor, FieldError, Page, QuerySpec, Secured};
+use crate::{ApiError, Cursor, FieldError, Page, QuerySpec, Secured, nul};
 
 const PROJECT_QUERY: QuerySpec = QuerySpec {
     sorts: &["name", "createdAt"],
@@ -267,6 +267,9 @@ pub(crate) fn parse<T: serde::de::DeserializeOwned>(
         return Err(
             ApiError::unsupported_media_type().with_allowed(vec!["application/json".to_owned()])
         );
+    }
+    if let Some(error) = nul::in_body(body) {
+        return Err(ApiError::unprocessable(vec![error]));
     }
     serde_json::from_slice(body).map_err(|error| {
         if error.is_data() {

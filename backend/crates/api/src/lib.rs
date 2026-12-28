@@ -18,6 +18,7 @@ mod history;
 mod json;
 mod mcp;
 mod metrics;
+mod nul;
 pub mod openapi;
 mod package_tags;
 mod packages;

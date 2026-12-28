@@ -10,7 +10,10 @@ use axum::{
 use garde::Validate;
 use serde::de::DeserializeOwned;
 
-use crate::problem::{ApiError, FieldError};
+use crate::{
+    nul,
+    problem::{ApiError, FieldError},
+};
 
 /// A validated request body.
 #[derive(Debug)]
@@ -62,6 +65,9 @@ where
             .await
             .map_err(|rejection| ApiError::from_status(rejection.status()))?;
 
+        if let Some(error) = nul::in_body(&bytes) {
+            return Err(ApiError::validation(vec![error]));
+        }
         let value: T = serde_json::from_slice(&bytes).map_err(|error| {
             if error.is_data() {
                 // Unknown field, wrong type or missing field: the message names the field.

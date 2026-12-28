@@ -22,6 +22,7 @@ use serde::Deserialize;
 
 use crate::sbom_cyclonedx::{
     MAX_COMPONENTS, MAX_DEPTH, ParseError, ParsedComponent, ParsedSbom, limited, nesting_depth,
+    refuse_nul,
 };
 
 #[derive(Deserialize)]
@@ -72,6 +73,7 @@ pub fn parse_spdx(bytes: &[u8]) -> Result<ParsedSbom, ParseError> {
             "nesting deeper than {MAX_DEPTH}"
         )));
     }
+    refuse_nul(bytes)?;
     let document: Document =
         serde_json::from_slice(bytes).map_err(|e| ParseError::Invalid(e.to_string()))?;
     let version = document
@@ -214,6 +216,16 @@ mod tests {
         { "spdxElementId": "SPDXRef-a", "relationshipType": "OTHER", "relatedSpdxElement": "SPDXRef-c" }
       ]
     }"#;
+
+    /// #254
+    #[test]
+    fn refuses_a_nul_character() {
+        let refused = parse_spdx(SPDX.replace("left-pad", r"left\u0000pad").as_bytes());
+        assert!(
+            matches!(&refused, Err(ParseError::Invalid(detail)) if detail.contains("NUL")),
+            "{refused:?}"
+        );
+    }
 
     #[test]
     fn maps_packages_relationships_and_licenses() -> TestResult {

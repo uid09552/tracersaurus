@@ -128,6 +128,28 @@ pub(crate) fn nesting_depth(bytes: &[u8]) -> usize {
     deepest
 }
 
+/// Refuses a document with U+0000 in any text: it cannot be stored (#254).
+/// Call it after the nesting check.
+pub(crate) fn refuse_nul(bytes: &[u8]) -> Result<(), ParseError> {
+    fn has(value: &serde_json::Value) -> bool {
+        match value {
+            serde_json::Value::String(text) => text.contains('\0'),
+            serde_json::Value::Array(items) => items.iter().any(has),
+            serde_json::Value::Object(map) => map.iter().any(|(k, v)| k.contains('\0') || has(v)),
+            _ => false,
+        }
+    }
+    // In valid JSON a NUL can only be written as this escape.
+    if bytes.windows(6).any(|window| window == br"\u0000")
+        && serde_json::from_slice(bytes).is_ok_and(|document| has(&document))
+    {
+        return Err(ParseError::Invalid(
+            "a text contains the NUL character (U+0000)".to_owned(),
+        ));
+    }
+    Ok(())
+}
+
 pub(crate) fn limited(value: &str, what: &str) -> Result<String, ParseError> {
     if value.chars().count() > MAX_STRING {
         return Err(ParseError::Limit(format!(
@@ -187,6 +209,7 @@ pub fn parse_cyclonedx(bytes: &[u8]) -> Result<ParsedSbom, ParseError> {
             "nesting deeper than {MAX_DEPTH}"
         )));
     }
+    refuse_nul(bytes)?;
     let document: Document =
         serde_json::from_slice(bytes).map_err(|e| ParseError::Invalid(e.to_string()))?;
     if document.bom_format.as_deref() != Some("CycloneDX") {
@@ -286,6 +309,23 @@ mod tests {
         assert_eq!(sbom.direct, vec![0, 2]);
         assert_eq!(sbom.edges, vec![(0, 1)]);
         Ok(())
+    }
+
+    /// #254: a NUL cannot be stored, so the file is refused when it is read.
+    #[test]
+    fn refuses_a_nul_character_but_not_the_text_of_its_escape() {
+        let document = |name: &str| {
+            format!(
+                r#"{{"bomFormat": "CycloneDX", "specVersion": "1.5",
+                   "components": [{{"type": "library", "name": "{name}"}}]}}"#
+            )
+        };
+        let refused = parse_cyclonedx(document(r"n\u0000ul").as_bytes());
+        assert!(
+            matches!(&refused, Err(ParseError::Invalid(detail)) if detail.contains("NUL")),
+            "{refused:?}"
+        );
+        assert!(parse_cyclonedx(document(r"n\\u0000ul").as_bytes()).is_ok());
     }
 
     #[test]

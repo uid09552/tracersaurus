@@ -227,6 +227,37 @@ async fn mcp_tool_errors_list_the_field_errors() -> TestResult {
     Ok(())
 }
 
+/// #254: the MCP tools refuse a NUL as REST does.
+#[tokio::test]
+async fn mcp_tools_refuse_a_nul_character() -> TestResult {
+    let w = world();
+    let (project, _) = train(&w).await?;
+    for (name, arguments, status) in [
+        ("list_projects", json!({"q": "a\u{0}b"}), 400),
+        (
+            "put_train",
+            json!({"projectId": project, "name": "a\u{0}b",
+                "body": {"startDate": "2027-02-01", "endDate": "2027-02-02"}}),
+            422,
+        ),
+        (
+            "put_train",
+            json!({"projectId": project, "name": "R2", "body": {"description": "a\u{0}b",
+                "startDate": "2027-02-01", "endDate": "2027-02-02"}}),
+            422,
+        ),
+    ] {
+        let call = json!({"jsonrpc":"2.0", "id":1, "method":"tools/call",
+            "params": {"name": name, "arguments": arguments}});
+        let answer = mcp(&w, Role::User, call).await?;
+        assert_eq!(
+            answer["result"]["structuredContent"]["status"], status,
+            "{name}: {answer}"
+        );
+    }
+    Ok(())
+}
+
 #[tokio::test]
 async fn mcp_deletes_milestones_with_rest_roles_and_errors() -> TestResult {
     let w = world();

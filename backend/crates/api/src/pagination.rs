@@ -35,7 +35,10 @@ impl Cursor {
             return None;
         }
         let bytes = base64url_decode(text)?;
-        serde_json::from_slice::<Vec<String>>(&bytes).ok().map(Self)
+        serde_json::from_slice::<Vec<String>>(&bytes)
+            .ok()
+            .filter(|values| !values.iter().any(|value| value.contains('\0')))
+            .map(Self)
     }
 }
 
