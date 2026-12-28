@@ -90,12 +90,11 @@ fn events(t: &str) -> String {
     )
 }
 
-/// Releases of the second project that have their dates in January 2030.
+/// Versions of each service of the project `month`.
 const MONTHLY: u32 = 90;
 
 /// One tenant, one project, 50 services with `n` versions each. Version `v` is
-/// named `1.v.0`, released on `dev` and planned on `qa` and `prod`. A second
-/// project holds what the releases overview reads: see [`overview_data`].
+/// named `1.v.0`, released on `dev` and planned on `qa` and `prod`.
 fn generate(t: &str, n: u32) -> Vec<String> {
     let actor = "'user', 'u', 'U'";
     vec![
@@ -186,19 +185,17 @@ fn generate(t: &str, n: u32) -> Vec<String> {
              SELECT '{t}', tr.id, 'm' || g, 'gate', tr.start_date + g, {actor} \
              FROM release_trains tr, generate_series(1, 3) g"
         ),
+        "ANALYZE".to_owned(),
     ]
-    .into_iter()
-    .chain(overview_data(t))
-    .chain(["ANALYZE".to_owned()])
-    .collect()
 }
 
-/// The project `month` for the releases overview: 50 services with [`MONTHLY`]
-/// versions each, planned in January 2030, so one month is a full answer under
-/// the most releases. Each depends on a version of `shop` by hand, on one
-/// through a package and on one of its own project. The version of `hub` is one
-/// that every version of `shop` depends on, by hand and, for one service,
-/// through a package too, and that itself depends on 150 releases.
+/// What the releases overview reads in addition: purls, and the project
+/// `month`, 50 services with [`MONTHLY`] versions each, planned in January 2030,
+/// so one month is a full answer under the most releases. Each depends on a
+/// version of `shop` by hand, on one through a package and on one of its own
+/// project. The version of `hub` is one that every version of `shop` depends on,
+/// by hand and, for one service, through a package too, and that itself depends
+/// on 150 releases.
 fn overview_data(t: &str) -> Vec<String> {
     let actor = "'user', 'u', 'U'";
     vec![
@@ -677,6 +674,10 @@ async fn reads_stay_fast_with_very_many_versions() -> TestResult {
     check("dependency graph, depth 5", taken, 1000);
 
     // The releases overview (REQ-REL-001 to 004): full answers, not a 422.
+    // Its data is added last, so that the reads above see the data they are for.
+    for statement in overview_data(&t).into_iter().chain(["ANALYZE".to_owned()]) {
+        sql_query(statement).execute(&mut owner).await?;
+    }
     let month_project: Id = sql_query("SELECT id::text AS id FROM projects WHERE name = 'month'")
         .get_result(&mut owner)
         .await?;
