@@ -88,7 +88,7 @@
             [style.left.px]="c.x"
             [style.top.px]="c.y"
             [style.width.px]="size.card.width"
-            [style.height.px]="size.card.height"
+            [style.height.px]="height()"
             [title]="c.name + ' ' + c.version"
             (click)="chosen.emit(c.id)"
           >

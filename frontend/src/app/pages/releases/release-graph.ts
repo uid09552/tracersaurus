@@ -56,7 +56,12 @@ import { TruncatedNote } from './truncated-note';
         <p data-testid="no-links">No linked releases</p>
       } @else {
         <h2>Links as table</h2>
-        <app-release-links layout="table" [links]="links()" [today]="today" />
+        <app-release-links
+          layout="table"
+          [links]="links()"
+          [today]="today"
+          [openRelease]="d.release.serviceName + ' ' + d.release.version"
+        />
       }
     } @else if (!listProblem()) {
       <p role="status">Loading</p>

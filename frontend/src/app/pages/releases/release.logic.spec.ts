@@ -100,10 +100,39 @@ describe('links', () => {
       linkDetail({ state: 'waiting', stageName: 'prod', plannedDate: '2027-01-07' }, TODAY),
     ).toBe('prod planned 07-01-2027');
     expect(
+      linkDetail({ state: 'atRisk', stageName: 'prod', plannedDate: '2027-01-11' }, TODAY),
+    ).toBe('prod planned 11-01-2027');
+    expect(linkDetail({ state: 'atRisk', stageName: 'prod', plannedDate: TODAY }, TODAY)).toMatch(
+      /^prod planned .*$/,
+    );
+    expect(
       linkDetail({ state: 'atRisk', stageName: 'prod', plannedDate: '2027-01-03' }, TODAY),
     ).toBe('prod was planned 03-01-2027');
     expect(linkDetail({ state: 'atRisk', stageName: 'prod' }, TODAY)).toBe('not ready for prod');
     expect(linkDetail({}, TODAY)).toBe('');
+  });
+});
+
+/** A downstream link carries the date of the release depended on, so it is named (REQ-REL-008). */
+describe('downstream links', () => {
+  const on = 'checkout 3.4.0';
+  const say = (link: Parameters<typeof linkDetail>[0]) => linkDetail(link, TODAY, on);
+
+  it('say whose stage and date it is', () => {
+    expect(say({ state: 'waiting', stageName: 'prod', plannedDate: '2027-01-08' })).toBe(
+      'waits for checkout 3.4.0: prod planned 08-01-2027',
+    );
+    expect(say({ state: 'atRisk', stageName: 'prod', plannedDate: '2027-01-08' })).toBe(
+      'waits for checkout 3.4.0: prod planned 08-01-2027',
+    );
+    expect(say({ state: 'atRisk', stageName: 'prod', plannedDate: '2027-01-03' })).toBe(
+      'waits for checkout 3.4.0: prod was planned 03-01-2027',
+    );
+    expect(say({ state: 'ready', stageName: 'prod' })).toBe('checkout 3.4.0 is ready for prod');
+    expect(say({ state: 'atRisk', stageName: 'prod' })).toBe(
+      'checkout 3.4.0 is not ready for prod',
+    );
+    expect(say({})).toBe('');
   });
 });
 

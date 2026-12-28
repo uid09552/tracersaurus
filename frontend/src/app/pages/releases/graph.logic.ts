@@ -49,9 +49,10 @@ const curve = (x1: number, y1: number, x2: number, y2: number) =>
 export function graphLayout(
   upstream: readonly ReleaseLink[],
   downstream: readonly ReleaseLink[],
+  tall = GRAPH.card.height,
 ): GraphLayout {
   const { card, middle, gap, rowGap, top, minHeight } = GRAPH;
-  const row = card.height + rowGap;
+  const row = tall + rowGap;
   const column = (n: number) => n * row - rowGap;
   const height = Math.max(minHeight, top + column(Math.max(upstream.length, downstream.length)));
   const center = { x: card.width + gap, y: (top + height) / 2 };
@@ -66,7 +67,7 @@ export function graphLayout(
       const y = first + i * row;
       cards.push({ side, link, x, y });
       const endY = center.y + (i - (links.length - 1) / 2) * step;
-      const cardY = y + card.height / 2;
+      const cardY = y + tall / 2;
       const [x1, y1, x2, y2] =
         side === 'upstream'
           ? [card.width, cardY, center.x, endY]
@@ -97,4 +98,27 @@ export function stepZoom(zoom: number, direction: 1 | -1): number {
 /** The zoom at which the graph fills the width; never larger than its own size. */
 export function fitZoom(available: number, width: number): number {
   return clamp(Math.min(100, Math.floor((available / width) * 100)));
+}
+
+/** A generous estimate: characters on a line of a card, and the height of that line. */
+const NAME_CHARS = 24;
+const TEXT_CHARS = 28;
+const LINE = 20;
+/** The state badge, the padding and the border. */
+const AROUND = 48;
+
+/** The height of all cards, so that the longest wrapped text fits (REQ-REL-009). */
+export function cardHeight(
+  texts: readonly { name: string; version: string; detail: string }[],
+): number {
+  const lines = (text: string, chars: number) => Math.ceil(text.length / chars);
+  return Math.max(
+    GRAPH.card.height,
+    ...texts.map(
+      (t) =>
+        AROUND +
+        LINE *
+          (lines(t.name, NAME_CHARS) + lines(t.version, TEXT_CHARS) + lines(t.detail, TEXT_CHARS)),
+    ),
+  );
 }

@@ -366,6 +366,9 @@ test.describe('side panel (REQ-REL-008)', () => {
     const auth = panel(page).getByTestId('link-row').filter({ hasText: 'auth 2.8.0' });
     await expect(auth).toContainText('At risk');
     await expect(auth).toContainText('prod planned 11-01-2027');
+    await expect(
+      panel(page).getByTestId('link-row').filter({ hasText: 'web 4.2.0' }),
+    ).toContainText('waits for checkout 3.4.0: prod planned 08-01-2027');
     await expect(panel(page).getByTestId('count-upstream')).toHaveText('3');
     await expect(panel(page).getByTestId('count-downstream')).toHaveText('1');
     await expect(panel(page).getByTestId('count-risk')).toHaveText('1');
@@ -441,14 +444,56 @@ test.describe('dependency graph (REQ-REL-009)', () => {
     await open(page, `/releases?tab=graph&release=${CHECKOUT}`);
     await expect(card(page, 'auth')).toContainText('At risk');
     await expect(card(page, 'auth')).toContainText('prod planned 11-01-2027');
+    await expect(card(page, 'web')).toContainText(
+      'waits for checkout 3.4.0: prod planned 08-01-2027',
+    );
     await expect(byId(page, 'edge-label')).toHaveText(['Manual', 'SBOM', 'Manual + SBOM', 'SBOM']);
-    await expect(byId(page, 'risk-banner')).toContainText('auth 2.8.0');
+    await expect(byId(page, 'risk-banner')).toContainText(
+      'auth 2.8.0 puts this release at risk: prod planned 11-01-2027.',
+    );
     const table = byId(page, 'graph-links-table').locator('tbody tr');
     await expect(table).toHaveCount(4);
     await expect(table.first()).toContainText('Upstream');
     await expect(table.first()).toContainText('platform');
     await expect(table.first()).toContainText('Manual');
+    await expect(table.first()).toContainText('prod planned 11-01-2027');
+    await expect(table.last()).toContainText('waits for checkout 3.4.0: prod planned 08-01-2027');
   });
+
+  for (const scheme of ['light', 'dark']) {
+    test(`long service names are not clipped in the cards, ${scheme}`, async ({ page }) => {
+      const long = 'customer-notification-preferences-service';
+      const releases = RELEASES.map((r) =>
+        r.serviceName === 'checkout' || r.serviceName === 'auth'
+          ? { ...r, serviceName: `${long}-${r.serviceName}` }
+          : r,
+      );
+      await open(page, `/releases?tab=graph&release=${CHECKOUT}`, { releases });
+      await page.evaluate(
+        (value) => document.documentElement.setAttribute('data-ix-color-schema', value),
+        scheme,
+      );
+      await expect(center(page)).toContainText(long);
+      const cards = byId(page, 'graph-card');
+      await expect(cards).toHaveCount(4);
+      const clipped = await cards.evaluateAll((all) =>
+        all.flatMap((c) => {
+          const box = c.getBoundingClientRect();
+          return [...c.children]
+            .filter((line) => {
+              const r = line.getBoundingClientRect();
+              return (
+                line.scrollWidth > line.clientWidth + 1 ||
+                r.top < box.top ||
+                r.bottom > box.bottom + 0.5
+              );
+            })
+            .map((line) => line.textContent);
+        }),
+      );
+      expect(clipped).toEqual([]);
+    });
+  }
 
   test('zoom from 50 to 200 %, fit and full screen are buttons', async ({ page }) => {
     await open(page, `/releases?tab=graph&release=${CHECKOUT}`);

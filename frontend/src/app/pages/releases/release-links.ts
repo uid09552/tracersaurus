@@ -115,6 +115,8 @@ export interface DirectedLink {
 export class ReleaseLinks {
   readonly links = input.required<readonly DirectedLink[]>();
   readonly today = input.required<string>();
+  /** The release these are around, by name: the one a downstream link waits for. */
+  readonly openRelease = input.required<string>();
   readonly layout = input<'list' | 'table'>('list');
 
   protected readonly rows = computed(() =>
@@ -125,7 +127,11 @@ export class ReleaseLinks {
       name: `${link.serviceVersion.serviceName} ${link.serviceVersion.version}`,
       project: link.projectName,
       state: linkState(link),
-      detail: linkDetail(link, this.today()),
+      detail: linkDetail(
+        link,
+        this.today(),
+        direction === 'Downstream' ? this.openRelease() : undefined,
+      ),
       origin: originLabel(link.sources),
     })),
   );

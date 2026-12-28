@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { GRAPH, fitZoom, graphLayout, stepZoom } from './graph.logic';
+import { GRAPH, cardHeight, fitZoom, graphLayout, stepZoom } from './graph.logic';
 
 const link = (id: string, state?: 'ready' | 'atRisk') => ({
   serviceVersion: {
@@ -71,5 +71,35 @@ describe('zoom', () => {
     expect(fitZoom(900, 1200)).toBe(75);
     expect(fitZoom(5000, 1200)).toBe(100);
     expect(fitZoom(100, 1200)).toBe(50);
+  });
+});
+
+/** The cards wrap their text, so the layout needs their height (REQ-REL-009). */
+describe('cardHeight', () => {
+  const short = { name: 'auth', version: '2.8.0 · platform', detail: 'ready for prod' };
+
+  it('keeps the usual height for short texts', () => {
+    expect(cardHeight([])).toBe(GRAPH.card.height);
+    expect(cardHeight([short])).toBe(GRAPH.card.height);
+  });
+
+  it('grows every card with the longest one', () => {
+    const long = {
+      name: 'customer-notification-preferences-service',
+      version: '12.14.3 · platform',
+      detail:
+        'waits for customer-notification-preferences-service 12.14.3: prod planned 08-01-2027',
+    };
+    const height = cardHeight([short, long]);
+    expect(height).toBeGreaterThanOrEqual(cardHeight([short]) + 3 * 18);
+  });
+
+  it('is what the layout places the cards with', () => {
+    const link = {
+      serviceVersion: { serviceVersionId: 'a' },
+      sources: ['manual'],
+    } as unknown as Parameters<typeof graphLayout>[0][number];
+    const layout = graphLayout([link, link], [], 200);
+    expect(layout.cards[1].y - layout.cards[0].y).toBe(200 + GRAPH.rowGap);
   });
 });

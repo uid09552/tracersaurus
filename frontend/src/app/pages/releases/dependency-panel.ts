@@ -71,9 +71,17 @@ import { TruncatedNote } from './truncated-note';
           (valueChange)="filter.set($event.detail)"
         />
         <h3>Upstream: this release needs</h3>
-        <app-release-links [links]="upstream()" [today]="today()" />
+        <app-release-links
+          [links]="upstream()"
+          [today]="today()"
+          [openRelease]="d.release.serviceName + ' ' + d.release.version"
+        />
         <h3>Downstream: these need it</h3>
-        <app-release-links [links]="downstream()" [today]="today()" />
+        <app-release-links
+          [links]="downstream()"
+          [today]="today()"
+          [openRelease]="d.release.serviceName + ' ' + d.release.version"
+        />
         <h3>Tags</h3>
         <app-tag-list [tags]="d.release.tags" />
         <a

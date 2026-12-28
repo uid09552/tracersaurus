@@ -107,17 +107,24 @@ export function linkState(link: { state?: LinkState; withdrawn?: boolean }): Sho
   return { kind: 'none', label: 'Nothing planned', symbol: '–' };
 }
 
-/** The stage that gave the state, with the date there of the release depended on. */
+/**
+ * The stage that gave the state, with the date there of the release depended on. In a downstream
+ * link that release is not the one linked to, so it is named: give it as `dependedOn`.
+ */
 export function linkDetail(
   link: { state?: LinkState; stageName?: string; plannedDate?: string },
   today: string,
+  dependedOn?: string,
 ): string {
   const { state, stageName, plannedDate } = link;
   if (!stageName) return '';
-  if (state === 'ready') return `ready for ${stageName}`;
-  if (!plannedDate) return `not ready for ${stageName}`;
-  const verb = plannedDate < today ? 'was planned' : 'planned';
-  return `${stageName} ${verb} ${formatDate(plannedDate)}`;
+  if (state === 'ready' || !plannedDate) {
+    const ready = state === 'ready' ? 'ready' : 'not ready';
+    return `${dependedOn ? `${dependedOn} is ` : ''}${ready} for ${stageName}`;
+  }
+  const past = plannedDate < today;
+  const what = `${stageName} ${past ? 'was planned' : 'planned'} ${formatDate(plannedDate)}`;
+  return dependedOn ? `waits for ${dependedOn}: ${what}` : what;
 }
 
 /** The banner of the graph: who puts the release at risk, and why. Empty without a risk. */
