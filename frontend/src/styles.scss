@@ -720,3 +720,40 @@ ix-pill {
   outline-offset: 3px;
   border-radius: 0.25rem;
 }
+
+// Tags of a release (shared/tag-list.ts and the releases table). A link has an accent border.
+.tag-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+
+  li {
+    min-width: 0;
+    max-width: 100%;
+  }
+}
+
+.tag-chip {
+  display: inline-block;
+  max-width: 100%;
+  padding: 0 7px;
+  border: 1px solid var(--si-sys-color-border-1);
+  border-radius: 6px;
+  background: var(--si-sys-color-background-2);
+  font-size: 12px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+
+a.tag-chip {
+  border-color: var(--si-sys-color-border-accent);
+  background: var(--si-sys-color-background-1);
+  text-decoration: none;
+
+  &:hover {
+    text-decoration: underline;
+  }
+}
