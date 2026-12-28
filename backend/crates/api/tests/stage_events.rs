@@ -425,3 +425,20 @@ async fn a_viewer_cannot_record_and_an_unknown_version_is_404() -> TestResult {
     );
     Ok(())
 }
+
+/// Nanoseconds are valid RFC 3339; the refusal names the limit (#262).
+#[tokio::test]
+async fn a_time_with_nanoseconds_is_refused_with_the_limit() -> TestResult {
+    let w = world();
+    let (version, stages) = version(&w).await?;
+    let body = json!({
+        "stageId": stages[0], "kind": "released", "actualAt": "2026-12-01T10:00:00.123456789Z"
+    });
+    let refused = record(&w, &version, Some("key-00000001"), &body).await?;
+    assert_eq!(refused.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(
+        refused.body["errors"][0]["message"],
+        "must be an RFC 3339 time with at most 6 fraction digits"
+    );
+    Ok(())
+}

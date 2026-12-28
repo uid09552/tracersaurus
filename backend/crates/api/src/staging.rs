@@ -196,7 +196,7 @@ async fn get_staging_board(
         Some(text) => Some(parse_rfc3339(text).map(truncate_to_micros).ok_or_else(|| {
             ApiError::validation(vec![FieldError::new(
                 "#/query/asOf".to_owned(),
-                "must be an RFC 3339 time",
+                tracersaurus_domain::NOT_A_TIME,
             )])
         })?),
     };

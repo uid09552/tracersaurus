@@ -3,6 +3,10 @@
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+/// Why [`parse_rfc3339`] refused a text. Longer fractions are valid RFC 3339,
+/// so the limit is named.
+pub const NOT_A_TIME: &str = "must be an RFC 3339 time with at most 6 fraction digits";
+
 /// `at` cut to whole microseconds, so a value read back from the database
 /// equals the value that was written.
 pub fn truncate_to_micros(at: SystemTime) -> SystemTime {

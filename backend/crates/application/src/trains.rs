@@ -782,7 +782,7 @@ impl Trains {
             Some(text) => {
                 let parsed = parse_rfc3339(text).map(truncate_to_micros);
                 if parsed.is_none() {
-                    problems.push(problem("/reachedAt", "must be an RFC 3339 time"));
+                    problems.push(problem("/reachedAt", tracersaurus_domain::NOT_A_TIME));
                 }
                 parsed
             }

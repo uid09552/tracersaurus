@@ -191,7 +191,7 @@ pub(crate) async fn list_changes(
     let time = |name: &str| {
         parsed
             .filter_value(name)
-            .map(|t| parse_rfc3339(t).ok_or_else(|| invalid(name, "must be an RFC 3339 time")))
+            .map(|t| parse_rfc3339(t).ok_or_else(|| invalid(name, tracersaurus_domain::NOT_A_TIME)))
             .transpose()
     };
     let before = match parsed.cursor.as_ref().map(Cursor::values) {

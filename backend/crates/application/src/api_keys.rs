@@ -225,7 +225,7 @@ impl ApiKeys {
         problems.extend(check_name("/name", &input.name));
         let expires_at = match parse_rfc3339(&input.expires_at) {
             None => {
-                problems.push(problem("/expiresAt", "must be an RFC 3339 time"));
+                problems.push(problem("/expiresAt", tracersaurus_domain::NOT_A_TIME));
                 None
             }
             Some(at) if at <= now => {
