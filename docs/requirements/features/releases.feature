@@ -183,6 +183,29 @@ Feature: Releases overview and dependency graph
     When I open the Releases page
     Then there is neither "New release" nor "Manage dependencies"
 
+  # REQ-REL-011: proposed, not yet approved
+  @REQ-REL-011 @ui
+  Scenario: A viewer's row menu only opens things
+    Given the release "checkout 3.4.0"
+    When I right click its row
+    Then the menu offers "Open version", "Show dependencies", "Copy link to version" and "Open service" only
+
+  @REQ-REL-011 @ui
+  Scenario: A user changes the tags of a version from its row
+    Given I am a "user" of tenant "acme"
+    And the release "checkout 3.4.0"
+    When I choose "Edit version tags" in the menu of its row and save the tag "commit" with the value "abc123"
+    Then the row shows the tag
+
+  @REQ-REL-011 @ui
+  Scenario: Withdrawing a version asks first
+    Given I am a "user" of tenant "acme"
+    And the release "checkout 3.4.0"
+    When I choose "Withdraw version" in the menu of its row and cancel
+    Then nothing is changed
+    When I choose it again and confirm
+    Then the version is archived and leaves the table
+
   @REQ-REL-007 @ui
   Scenario Outline: Tags
     Given "checkout 3.4.0" has the tag "docs" with the value "<value>"

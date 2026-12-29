@@ -3,6 +3,8 @@ import { Component, ElementRef, HostListener, inject, signal } from '@angular/co
 export interface MenuItem {
   id: string;
   label: string;
+  /** A heading shown above the first item of each group. */
+  group?: string;
 }
 
 /**
@@ -24,7 +26,10 @@ export interface MenuItem {
         [style.top.px]="y()"
         (keydown)="key($event)"
       >
-        @for (item of items(); track item.id) {
+        @for (item of items(); track item.id; let i = $index) {
+          @if (item.group && item.group !== items()[i - 1]?.group) {
+            <li role="presentation" class="group">{{ item.group }}</li>
+          }
           <li role="none">
             <button type="button" role="menuitem" [attr.data-item]="item.id" (click)="pick(item)">
               {{ item.label }}
@@ -39,6 +44,8 @@ export interface MenuItem {
       position: fixed;
       z-index: 1000;
       min-width: 14rem;
+      max-height: calc(100vh - 1rem);
+      overflow-y: auto;
       margin: 0;
       padding: 0.25rem 0;
       list-style: none;
@@ -46,6 +53,16 @@ export interface MenuItem {
       border: 1px solid var(--cs-border);
       border-radius: 0.5rem;
       box-shadow: 0 8px 24px rgb(15 30 60 / 18%);
+    }
+    .group {
+      padding: 0.4rem 1rem 0.2rem;
+      color: var(--cs-secondary);
+      font-size: 0.75rem;
+      font-weight: 700;
+      text-transform: uppercase;
+    }
+    .group:not(:first-child) {
+      border-top: 1px solid var(--cs-border);
     }
     button {
       all: unset;
@@ -77,9 +94,11 @@ export class ContextMenu {
   /** Shows the menu at the screen position; `onPick` gets the chosen item's ID. */
   open(x: number, y: number, items: MenuItem[], onPick: (id: string) => void): void {
     this.opener = document.activeElement as HTMLElement | undefined;
-    // Keep it on screen (about 2.5 rem per item).
+    // Keep it on screen (about 2.5 rem per item, 2 rem per group heading).
+    const groups = new Set(items.map((i) => i.group).filter(Boolean)).size;
+    const height = items.length * 40 + groups * 32 + 16;
     this.x.set(Math.max(0, Math.min(x, window.innerWidth - 240)));
-    this.y.set(Math.max(0, Math.min(y, window.innerHeight - items.length * 40 - 16)));
+    this.y.set(Math.max(0, Math.min(y, window.innerHeight - height)));
     this.picked = onPick;
     this.scrolledAt = { x: window.scrollX, y: window.scrollY };
     this.items.set(items);

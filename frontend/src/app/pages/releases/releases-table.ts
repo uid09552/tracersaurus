@@ -24,7 +24,12 @@ export const MOUNT_RELEASES_TABLE = new InjectionToken<
 
 @Component({
   selector: 'app-releases-table',
-  template: `<div #table class="releases-table" data-testid="releases-table"></div>`,
+  template: `<div
+    #table
+    class="releases-table"
+    data-testid="releases-table"
+    (contextmenu)="contextMenu($event)"
+  ></div>`,
   styles: `
     :host {
       display: block;
@@ -41,6 +46,7 @@ export class ReleasesTable implements OnDestroy {
   readonly service = output<ReleaseRow>();
   readonly version = output<ReleaseRow>();
   readonly dependencies = output<ReleaseRow>();
+  readonly menu = output<{ id: string; x: number; y: number }>();
 
   private readonly mount = inject(MOUNT_RELEASES_TABLE);
   private readonly host = viewChild.required<ElementRef<HTMLElement>>('table');
@@ -58,9 +64,22 @@ export class ReleasesTable implements OnDestroy {
         onService: (row) => this.service.emit(row),
         onVersion: (row) => this.version.emit(row),
         onDependencies: (row) => this.dependencies.emit(row),
+        onMenu: (row, x, y) => this.menu.emit({ id: row.id, x, y }),
       });
     });
     void this.start();
+  }
+
+  /** Right click on a row (REQ-REL-011). Links keep the browser's menu, to open in a new tab. */
+  protected contextMenu(event: MouseEvent): void {
+    const target = event.target as Element;
+    if (target.closest('a[href]')) return;
+    const id = target.closest('tr')?.querySelector<HTMLElement>('[data-release]')?.dataset[
+      'release'
+    ];
+    if (!id) return;
+    event.preventDefault();
+    this.menu.emit({ id, x: event.clientX, y: event.clientY });
   }
 
   private async start(): Promise<void> {
