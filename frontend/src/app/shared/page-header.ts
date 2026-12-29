@@ -1,12 +1,14 @@
 import { Component, input } from '@angular/core';
 import { Icon } from '../pages/dashboard/icon';
 
-/** The head of an edit page: a large icon, the h1, a subtitle and optional actions. */
+/** The head of an edit page: an optional large icon, the h1, a subtitle and optional actions. */
 @Component({
   selector: 'app-page-header',
   imports: [Icon],
   template: `
-    <app-icon class="icon" [name]="icon()" [size]="64" />
+    @if (icon(); as name) {
+      <app-icon class="icon" [name]="name" [size]="64" />
+    }
     <div class="text">
       <h1 [attr.data-testid]="titleTestId()">{{ heading() }}</h1>
       <p>{{ subtitle() }}</p>
@@ -48,6 +50,6 @@ import { Icon } from '../pages/dashboard/icon';
 export class PageHeader {
   readonly heading = input.required<string>();
   readonly subtitle = input.required<string>();
-  readonly icon = input.required<string>();
+  readonly icon = input('');
   readonly titleTestId = input.required<string>();
 }

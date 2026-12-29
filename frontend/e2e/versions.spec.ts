@@ -12,6 +12,8 @@ import {
   mockVersions,
   type Versions,
 } from './mock-versions';
+import { mockSettings } from './mock-settings';
+import { RELEASES, mockReleases } from './mock-releases';
 
 const byId = (page: Page, id: string) => page.locator(`[data-testid="${id}"]`);
 const input = (page: Page, id: string) => page.locator(`[data-testid="${id}"] input`);
@@ -76,8 +78,8 @@ test.describe('version list', () => {
     await open(page, user, list);
     await expect(byId(page, 'versions-title')).toHaveText('payments versions');
     await expect(byId(page, 'version-link')).toHaveText(['2.4.0', '2.3.0']);
-    await expect(byId(page, 'version-stages').first()).toContainText('dev: Released');
-    await expect(byId(page, 'version-stages').first()).toContainText('qa: Planned');
+    await expect(byId(page, 'version-stages').first()).toContainText('dev: published');
+    await expect(byId(page, 'version-stages').first()).toContainText('qa: planned');
     await byId(page, 'include-archived').click();
     await expect(byId(page, 'version-link')).toHaveText(['2.4.0', '2.3.0', '2.2.0']);
     await expect(byId(page, 'version-status').last()).toHaveText('Withdrawn');
@@ -94,13 +96,12 @@ test.describe('version list', () => {
       recordedAt: '2027-01-11T11:00:00Z',
     });
     await page.goto(list);
-    const badge = byId(page, 'version-stages').first().getByText('dev: Rolled back');
-    await expect(badge).toHaveAttribute('title', 'rolled back 11-01-2027');
-    await expect(badge).toHaveCSS('color', 'rgb(66, 70, 80)');
+    const step = byId(page, 'version-stages').first().locator('li.step-rolledBack');
+    await expect(step).toHaveAttribute('title', 'dev: rolled back 11-01-2027');
     await expect(byId(page, 'version-link')).toHaveText(['2.4.0', '2.3.0']);
   });
 
-  test('a version links to its page', async ({ page }) => {
+  test('REQ-NAV-009: a version links to its page', async ({ page }) => {
     await open(page, user, list);
     await byId(page, 'version-link').first().click();
     await expect(byId(page, 'version-title')).toHaveText('payments 2.4.0');
@@ -125,24 +126,54 @@ test.describe('version detail', () => {
     });
   }
 
-  test('back goes to the page the version was opened from', async ({ page }) => {
-    await open(page, user, list);
-    await byId(page, 'version-link').first().click();
-    await expect(byId(page, 'version-title')).toBeVisible();
-    await expect(byId(page, 'back')).toHaveText('Back to Versions');
-    await byId(page, 'back').click();
-    await expect(page).toHaveURL(new RegExp(`${list}$`));
-  });
+  const crumbs = (page: Page) =>
+    page.getByRole('navigation', { name: 'Breadcrumbs' }).locator('ol').first();
 
-  test('opened from a link, back goes to the service; the breadcrumb does too', async ({
+  test('REQ-NAV-008: opened from a link, the breadcrumb leads through Services', async ({
     page,
   }) => {
     await open(page, user, detail(V240));
     const service = `/projects/${PROJECT}/services/${SERVICE}`;
-    await expect(byId(page, 'back')).toHaveText('Back to service');
-    await expect(byId(page, 'back')).toHaveAttribute('href', service);
-    await expect(byId(page, 'crumb-service')).toHaveAttribute('href', service);
-    await expect(byId(page, 'crumb-dashboard')).toHaveAttribute('href', `/?project=${PROJECT}`);
+    await expect(crumbs(page).getByRole('link', { name: 'payments' })).toHaveAttribute(
+      'href',
+      service,
+    );
+    await expect(crumbs(page)).toContainText('Services');
+    await expect(page.locator('.back-link')).toHaveCount(0);
+  });
+
+  test('REQ-NAV-008: opened from Releases, the breadcrumb keeps the filters', async ({ page }) => {
+    await mockBackend(page, user);
+    await mockVersions(page);
+    const settings = await mockSettings(page);
+    settings.services.push({
+      id: SERVICE,
+      projectId: PROJECT,
+      name: 'payments',
+      tags: {},
+      archived: false,
+      version: 1,
+    });
+    await mockReleases(page, {
+      releases: [
+        {
+          ...RELEASES[0]!,
+          serviceVersionId: V240,
+          serviceId: SERVICE,
+          projectId: PROJECT,
+          serviceName: 'payments',
+          version: '2.4.0',
+        },
+      ],
+      edges: [],
+    });
+    await page.goto('/releases?status=open');
+    await page.getByTestId('releases-table').getByRole('link', { name: '2.4.0' }).click();
+    await crumbs(page).getByRole('link', { name: 'payments' }).click();
+    await expect(byId(page, 'service-title')).toHaveText('payments');
+    await expect(crumbs(page)).not.toContainText('Workspace');
+    await crumbs(page).getByRole('link', { name: 'Releases', exact: true }).click();
+    await expect(page).toHaveURL(/status=open/);
   });
 
   test('the buttons in the card headers can be seen', async ({ page }) => {
@@ -362,11 +393,11 @@ test.describe('rolled back releases', () => {
   }
   const prod = (page: Page) => card(page, 'prod');
   const stateOf = (page: Page) => prod(page).locator('[data-testid="stage-state"]');
-  const step = (page: Page) => page.locator('.stepper li').filter({ hasText: 'prod' });
+  const step = (page: Page) => page.locator('.head .stage-steps li').filter({ hasText: 'prod' });
 
   test('REQ-VER-014: a user rolls back and releases again', async ({ page }) => {
     const v = await openReleased(page, user);
-    await expect(step(page)).toHaveAttribute('data-phase', 'done');
+    await expect(step(page)).toHaveClass(/step-published/);
     await prod(page).locator('[data-testid="roll-back"]').click();
     await expect(page.getByRole('dialog')).toContainText('Roll back');
     await expect(byId(page, 'event-kind')).toHaveCount(0);
@@ -384,14 +415,14 @@ test.describe('rolled back releases', () => {
     await expect(stateOf(page)).toHaveText('Rolled back');
     await expect(prod(page).locator('.stage-date')).toHaveText('01-02-2027 08:00');
     await expect(prod(page).locator('[data-testid="roll-back"]')).toHaveCount(0);
-    await expect(step(page)).not.toHaveAttribute('data-phase', 'done');
+    await expect(step(page)).not.toHaveClass(/step-published/);
     await prod(page).locator('[data-testid="release-again"]').click();
     await expect(page.getByRole('dialog')).toContainText('Release again');
     await byId(page, 'save-event').click();
     await closed(page, 'event-dialog');
     expect(v.writes.at(-1)?.body).toEqual({ stageId: PROD, kind: 'released' });
     await expect(stateOf(page)).toHaveText('Released');
-    await expect(step(page)).toHaveAttribute('data-phase', 'done');
+    await expect(step(page)).toHaveClass(/step-published/);
   });
 
   test('REQ-VER-014: the rollback takes a time that is not in the future', async ({ page }) => {

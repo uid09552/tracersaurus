@@ -5,6 +5,7 @@ import Button from '@cloudscape-design/components/button';
 import Link from '@cloudscape-design/components/link';
 import Table, { TableProps } from '@cloudscape-design/components/table';
 import type { ReleaseRow } from '../pages/releases/release-row';
+import { stageStepsView } from './stage-steps-view';
 
 /** Tags of a row: links first, then this many at most; the rest is in the side panel. */
 const TAGS_SHOWN = 4;
@@ -16,6 +17,7 @@ export interface ReleasesTableProps {
   sortColumn: string;
   sortDescending: boolean;
   onSort: (columnId: string) => void;
+  onService: (row: ReleaseRow) => void;
   onVersion: (row: ReleaseRow) => void;
   onDependencies: (row: ReleaseRow) => void;
 }
@@ -28,45 +30,40 @@ export interface ReleasesTableHandle {
 const weak = (text: string, key?: string) => h('div', { key, className: 'weak' }, text);
 const symbol = (text: string) => h('span', { 'aria-hidden': 'true' }, text);
 
+function link(href: string, text: string, open: () => void) {
+  return h(
+    Link,
+    {
+      href,
+      onFollow: (e) => {
+        e.preventDefault();
+        open();
+      },
+    },
+    text,
+  );
+}
+
 function release(p: ReleasesTableProps, row: ReleaseRow) {
   return h(
     'div',
     { 'data-testid': 'release-version' },
     h(
-      Link,
-      {
-        href: row.href,
-        onFollow: (e) => {
-          e.preventDefault();
-          p.onVersion(row);
-        },
-      },
-      row.version,
+      'div',
+      null,
+      link(row.serviceHref, row.serviceName, () => p.onService(row)),
     ),
-    h('div', null, row.serviceName),
+    h(
+      'div',
+      null,
+      link(row.href, row.version, () => p.onVersion(row)),
+    ),
     weak(row.projectName),
   );
 }
 
 function stages(row: ReleaseRow) {
-  return h(
-    'div',
-    null,
-    h(
-      'ol',
-      { className: 'stage-steps', 'aria-label': `Stages of ${row.name}` },
-      ...row.steps.map((s) =>
-        h(
-          'li',
-          { key: s.id, className: `step-${s.kind}`, title: `${s.name}: ${s.text}` },
-          h('span', { className: 'dot', 'aria-hidden': 'true' }, s.symbol),
-          s.name,
-          h('span', { className: 'sr-only' }, `: ${s.text}`),
-        ),
-      ),
-    ),
-    weak(row.progress),
-  );
+  return h('div', null, stageStepsView(`Stages of ${row.name}`, row.steps), weak(row.progress));
 }
 
 function dependencies(p: ReleasesTableProps, row: ReleaseRow) {

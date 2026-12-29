@@ -173,6 +173,7 @@ const COUNTS = [
             [sortColumn]="sortColumn()"
             [sortDescending]="sortDescending()"
             (sorted)="sortBy($event)"
+            (service)="openService($event)"
             (version)="openVersion($event)"
             (dependencies)="openPanel($event.id)"
           />
@@ -389,6 +390,10 @@ export class ReleasesTab {
   protected sortBy(column: string): void {
     if (column !== 'date' && column !== 'serviceName') return;
     this.apply({ order: this.filters().order === column ? `-${column}` : column });
+  }
+
+  protected openService(row: ReleaseRow): void {
+    void this.router.navigateByUrl(row.serviceHref);
   }
 
   protected openVersion(row: ReleaseRow): void {

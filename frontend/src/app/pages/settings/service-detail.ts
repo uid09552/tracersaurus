@@ -3,7 +3,7 @@ import { VersionList } from '../versions/version-list';
 import { HistoryTable } from '../../shared/history-table';
 import { Icon } from '../dashboard/icon';
 import { CUSTOM_ELEMENTS_SCHEMA, Component, OnInit, computed, inject, signal } from '@angular/core';
-import { ActivatedRoute, Router } from '@angular/router';
+import { ActivatedRoute } from '@angular/router';
 import { provideSettingsApi } from '../../api/settings-api';
 import {
   ApiError,
@@ -18,6 +18,7 @@ import { SessionService } from '../../auth/session.service';
 import { ErrorState } from '../../states/error-state';
 import { BoardEntry, BoardPanel } from '../../shared/board';
 import { PageHeader } from '../../shared/page-header';
+import { PageTrail } from '../../shell/page-trail';
 import { fieldErrors } from '../projects/projects.logic';
 import { tagKeysOf } from './settings.logic';
 import { AttributeEditorPanel, AttributesEdit } from '../../shared/attribute-editor';
@@ -48,11 +49,7 @@ import { ServiceSnippets } from './service-snippets';
     ServiceSnippets,
   ],
   template: `
-    <a [href]="'/projects/' + projectId" class="back-link" (click)="back($event)"
-      ><app-icon name="back" />Back to the project</a
-    >
     <app-page-header
-      icon="cog"
       titleTestId="service-title"
       subtitle="Versions, details, tags and stage rules of this service"
       [heading]="service()?.name ?? 'Service'"
@@ -240,7 +237,7 @@ import { ServiceSnippets } from './service-snippets';
 export class ServiceDetail implements OnInit {
   private readonly api = inject(SETTINGS_API);
   private readonly route = inject(ActivatedRoute);
-  private readonly router = inject(Router);
+  private readonly trail = inject(PageTrail);
   protected readonly session = inject(SessionService);
 
   protected projectId = '';
@@ -279,12 +276,6 @@ export class ServiceDetail implements OnInit {
   protected rulePattern = '';
   protected readonly tagsValid = signal(true);
 
-  /** A plain link that routes inside the app (`RouterLink` would land in the first bundle). */
-  protected back(event: Event): void {
-    event.preventDefault();
-    void this.router.navigate(['/projects', this.projectId]);
-  }
-
   protected tagEntries(): [string, string][] {
     return Object.entries(this.tags()).sort(([a], [b]) => a.localeCompare(b));
   }
@@ -294,6 +285,10 @@ export class ServiceDetail implements OnInit {
     const now = this.tags();
     const keys = Object.keys(now);
     return keys.length !== Object.keys(saved).length || keys.some((k) => saved[k] !== now[k]);
+  }
+
+  constructor() {
+    this.trail.enter();
   }
 
   async ngOnInit(): Promise<void> {
@@ -308,6 +303,10 @@ export class ServiceDetail implements OnInit {
         this.api.services(this.projectId),
       ]);
       this.adopt(service, etag);
+      this.trail.show({
+        text: service.name,
+        href: `/projects/${this.projectId}/services/${this.serviceId}`,
+      });
       this.stages.set(stages);
       this.applyRules(rules);
       this.known.set(tagKeysOf(services));

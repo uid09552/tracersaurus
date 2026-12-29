@@ -5,7 +5,7 @@ import type {
   StageStatus,
 } from '../../api/generated/types.gen';
 import { formatDate } from '../../shared/dates';
-import { isDone, isPublished } from '../versions/versions.logic';
+import { isDone, isPublished, rolledBackNote } from '../versions/versions.logic';
 
 /** A state as shown: words and a symbol, never color alone. `kind` picks the color. */
 export interface Shown {
@@ -61,6 +61,14 @@ export function stageSteps(stages: readonly StageStatus[], today: string): Step[
     const [text, symbol] = STEPS[kind];
     return { id: s.stageId, name: s.stageName, kind, text, symbol };
   });
+}
+
+/** The stages of one version as circles; a rolled back one says when (REQ-NAV-009). */
+export function versionSteps(stages: readonly StageStatus[], today: string): Step[] {
+  return stageSteps(stages, today).map((step, i) => ({
+    ...step,
+    text: rolledBackNote(stages[i]!) ?? step.text,
+  }));
 }
 
 /** Done is published or skipped, the rule the app has everywhere. */

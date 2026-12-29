@@ -19,7 +19,7 @@ import { ActivatedRoute, Router } from '@angular/router';
 import { ApiError } from '../../api/api';
 import { VERSIONS_API, VersionInfo, provideVersionsApi } from '../../api/versions-api';
 import { ErrorState } from '../../states/error-state';
-import { stageBadge } from './versions.logic';
+import { versionSteps } from '../releases/release.logic';
 import { Icon } from '../dashboard/icon';
 
 /**
@@ -177,7 +177,10 @@ export class VersionList implements OnInit {
       header: 'Stages',
       testid: 'version-stages',
       value: () => '',
-      badges: (v) => v.stages.map(stageBadge),
+      steps: (v) => ({
+        label: `Stages of ${v.version}`,
+        items: versionSteps(v.stages, new Date().toISOString().slice(0, 10)),
+      }),
     },
     {
       id: 'released',

@@ -608,3 +608,18 @@ test.describe('accessibility and layout', () => {
     await fits();
   });
 });
+
+test.describe('links of a row (REQ-REL-006)', () => {
+  test('REQ-REL-006: the service name opens the service, the version its page', async ({
+    page,
+  }) => {
+    await open(page, '/releases');
+    const link = rowOf(page, 'checkout').getByRole('link', { name: 'checkout', exact: true });
+    await expect(link).toHaveAttribute('href', /\/projects\/[^/]+\/services\/[^/]+$/);
+    await link.click();
+    await expect(page).toHaveURL(/\/services\/[^/]+$/);
+    await page.goBack();
+    await rowOf(page, 'checkout').getByRole('link', { name: '3.4.0' }).click();
+    await expect(page).toHaveURL(/\/versions\/[^/]+$/);
+  });
+});

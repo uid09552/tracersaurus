@@ -50,3 +50,27 @@ export function breadcrumbsFor(url: string): Crumb[] {
   if (segments.length > 1) crumbs.push({ text: 'Details', href: path });
   return crumbs;
 }
+
+/** The service and version pages, which share one trail. */
+const DETAIL = /^\/projects\/[^/]+\/(services\/[^/]+(\/versions)?|versions\/[^/]+)$/;
+
+/**
+ * Where the trail through the service and version pages starts: the Releases address it was
+ * opened from, kept while going between those pages, else nothing.
+ */
+export function trailOrigin(kept: string | null, previous: string | null): string | null {
+  const path = previous?.split(/[?#]/)[0];
+  if (!previous || !path) return null;
+  if (path === '/releases') return previous;
+  return DETAIL.test(path) ? kept : null;
+}
+
+/** The breadcrumbs of a service page, or of a version page below it (REQ-NAV-008). */
+export function detailCrumbs(origin: string | null, service: Crumb, version?: Crumb): Crumb[] {
+  const start = origin
+    ? breadcrumbsFor('/releases').map((c) =>
+        c.href === '/releases' && c.text === 'Releases' ? { ...c, href: origin } : c,
+      )
+    : breadcrumbsFor('/services');
+  return [...start, service, ...(version ? [version] : [])];
+}

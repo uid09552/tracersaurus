@@ -1,6 +1,5 @@
 import { AppInput, AppSelect, AppTextarea } from '../../shared/fields';
 import { AppModal } from '../../shared/modal';
-import { Location } from '@angular/common';
 import { formatDate, formatDateTime } from '../../shared/dates';
 import { Icon } from '../dashboard/icon';
 import {
@@ -33,12 +32,10 @@ import { SbomPanel } from './sbom-panel';
 import { ComponentsPanel } from './components-panel';
 import {
   amendTarget,
-  backLabel,
   EventInfo,
   EventKind,
   checkEvent,
   historyOf,
-  isDone,
   isPublished,
   statusLabel,
   stateLabel,
@@ -47,6 +44,8 @@ import {
 } from './versions.logic';
 import { BoardEntry, BoardPanel } from '../../shared/board';
 import { linkOf } from '../../shared/tags';
+import { PageTrail } from '../../shell/page-trail';
+import { stageSteps } from '../releases/release.logic';
 
 interface Modal {
   showModal(): Promise<void>;
@@ -63,12 +62,6 @@ const DIALOGS = ['eventDialog', 'withdrawDialog', 'conflictDialog'] as const;
  * reason. Every change carries the ETag it was read with; a 412 opens the
  * conflict dialog instead of overwriting someone else's change.
  */
-function cameFrom(router: Router): { url: string; label: string } | null {
-  const url = router.getCurrentNavigation()?.previousNavigation?.finalUrl?.toString();
-  const label = url ? backLabel(url) : null;
-  return url && label ? { url, label } : null;
-}
-
 @Component({
   selector: 'app-version-detail',
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
@@ -89,40 +82,10 @@ function cameFrom(router: Router): { url: string; label: string } | null {
     SbomPanel,
   ],
   template: `
-    <div class="way">
-      <a class="back-link" data-testid="back" [href]="backHref()" (click)="goBack($event)"
-        ><app-icon name="back" />Back to
-        {{ came?.label ?? (version() ? 'service' : 'Dashboard') }}</a
-      >
-      @if (version(); as v) {
-        <nav aria-label="Breadcrumb">
-          <ol class="crumbs">
-            <li>
-              <a
-                data-testid="crumb-dashboard"
-                [href]="dashboardHref()"
-                (click)="follow($event, dashboardHref())"
-                >Dashboard</a
-              >
-            </li>
-            <li>
-              <a
-                data-testid="crumb-service"
-                [href]="serviceHref(v)"
-                (click)="follow($event, serviceHref(v))"
-                >{{ v.serviceName || 'Service' }}</a
-              >
-            </li>
-            <li aria-current="page">{{ v.version }}</li>
-          </ol>
-        </nav>
-      }
-    </div>
     @if (error(); as e) {
       <app-error-state [title]="e.title" [traceId]="e.traceId" />
     } @else if (version(); as v) {
       <div class="head">
-        <app-icon class="head-icon" name="cube" [size]="48" />
         <div class="head-text">
           <div class="title-row">
             <h1 class="ix-text-h1" data-testid="version-title">
@@ -134,16 +97,11 @@ function cameFrom(router: Router): { url: string; label: string } | null {
           </div>
           <p class="soft">Manage release notes, tags and stages</p>
         </div>
-        <ol class="stepper" aria-label="Release progress">
+        <ol class="stage-steps" aria-label="Release progress">
           @for (s of steps(); track s.id) {
-            <li [attr.data-phase]="s.phase" [attr.aria-current]="s.phase === 'current' || null">
-              <span class="dot" aria-hidden="true">
-                @if (s.phase === 'done') {
-                  <app-icon name="check" [size]="16" />
-                }
-              </span>
-              <strong>{{ s.name }}</strong>
-              <span class="soft">{{ s.date || '—' }}</span>
+            <li [class]="'step-' + s.kind" [title]="s.name + ': ' + s.text">
+              <span class="dot" aria-hidden="true">{{ s.symbol }}</span>
+              {{ s.name }}<span class="sr-only">: {{ s.text }}</span>
             </li>
           }
         </ol>
@@ -469,36 +427,12 @@ function cameFrom(router: Router): { url: string; label: string } | null {
     </app-modal>
   `,
   styles: `
-    .way {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: var(--theme-space-2, 0.5rem) var(--theme-space-6, 1.5rem);
-    }
-    .crumbs {
-      display: flex;
-      flex-wrap: wrap;
-      margin: 0;
-      padding: 0;
-      list-style: none;
-      color: var(--si-sys-color-text-weak);
-    }
-    .crumbs li:not(:last-child)::after {
-      content: '›';
-      margin-inline: var(--theme-space-2, 0.5rem);
-    }
-    .crumbs a {
-      color: var(--si-sys-color-text-accent);
-    }
     .head {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
       gap: var(--theme-space-4, 1rem);
       margin-block: var(--theme-space-2, 0.5rem);
-    }
-    .head-icon {
-      color: var(--si-sys-color-text-accent);
     }
     .head-text {
       flex: 1 1 16rem;
@@ -533,52 +467,6 @@ function cameFrom(router: Router): { url: string; label: string } | null {
     .status[data-state='Withdrawn'] {
       border-color: var(--si-sys-color-border-warning);
       background: var(--si-sys-color-background-warning-subtle);
-    }
-    .stepper {
-      display: flex;
-      flex: 2 1 22rem;
-      list-style: none;
-      margin: 0;
-      padding: 0;
-    }
-    .stepper li {
-      position: relative;
-      flex: 1;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: var(--theme-space-1, 0.25rem);
-      text-align: center;
-    }
-    .stepper li:not(:last-child)::after {
-      content: '';
-      position: absolute;
-      top: 0.7rem;
-      left: calc(50% + 0.75rem);
-      right: calc(-50% + 0.75rem);
-      border-top: 2px solid var(--si-sys-color-border-3);
-    }
-    .stepper li[data-phase='done']:not(:last-child)::after {
-      border-color: var(--si-sys-color-border-accent);
-    }
-    .dot {
-      box-sizing: border-box;
-      width: 1.5rem;
-      height: 1.5rem;
-      border-radius: 50%;
-      border: 2px solid var(--si-sys-color-border-3);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-    }
-    li[data-phase='done'] .dot {
-      border-color: var(--si-sys-color-border-accent);
-      background: var(--si-sys-color-background-accent);
-      color: var(--si-sys-color-text-on-accent);
-    }
-    li[data-phase='current'] .dot {
-      border-color: var(--si-sys-color-border-information);
-      background: var(--si-sys-color-background-information);
     }
     .head-actions {
       display: flex;
@@ -694,9 +582,7 @@ export class VersionDetail implements OnInit {
   private readonly api = inject(VERSIONS_API);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
-  private readonly location = inject(Location);
-  /** The page of the app this one was opened from; null after a reload or from a shared link. */
-  protected readonly came = cameFrom(this.router);
+  private readonly trail = inject(PageTrail);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   protected readonly session = inject(SessionService);
 
@@ -755,18 +641,9 @@ export class VersionDetail implements OnInit {
     return v?.stages.some((s) => s.state !== 'notPlanned') ? 'Planned' : 'Not planned';
   });
 
-  protected readonly steps = computed(() => {
-    const stages = this.version()?.stages ?? [];
-    const current = stages.find((s) => !isDone(s));
-    return stages.map((s) => ({
-      id: s.stageId,
-      name: s.stageName,
-      phase: isDone(s) ? 'done' : s === current ? 'current' : 'open',
-      date: s.rolledBackAt
-        ? `Rolled back ${formatDate(s.rolledBackAt)}`
-        : formatDate(s.actualAt ?? s.plannedDate),
-    }));
-  });
+  protected readonly steps = computed(() =>
+    stageSteps(this.version()?.stages ?? [], new Date().toISOString().slice(0, 10)),
+  );
 
   private statusOf(stageId: string) {
     return this.version()?.stages.find((s) => s.stageId === stageId);
@@ -789,31 +666,6 @@ export class VersionDetail implements OnInit {
     return at ? formatDateTime(at) : formatDate(status?.plannedDate);
   }
 
-  protected dashboardHref(): string {
-    return `/?project=${this.projectId}`;
-  }
-
-  protected serviceHref(v: VersionInfo): string {
-    return `/projects/${this.projectId}/services/${v.serviceId}`;
-  }
-
-  protected backHref(): string {
-    const v = this.version();
-    return this.came?.url ?? (v ? this.serviceHref(v) : this.dashboardHref());
-  }
-
-  protected follow(event: Event, url: string): void {
-    event.preventDefault();
-    void this.router.navigateByUrl(url);
-  }
-
-  /** Back in the history when the visitor came from a page of the app, so its filters and scroll stay. */
-  protected goBack(event: Event): void {
-    if (!this.came) return this.follow(event, this.backHref());
-    event.preventDefault();
-    this.location.back();
-  }
-
   protected openCalendar(): void {
     void this.router.navigate(['/calendar']);
   }
@@ -823,6 +675,10 @@ export class VersionDetail implements OnInit {
     return this.host.nativeElement.querySelectorAll(':scope > app-modal')[
       DIALOGS.indexOf(name)
     ] as unknown as Modal;
+  }
+
+  constructor() {
+    this.trail.enter();
   }
 
   async ngOnInit(): Promise<void> {
@@ -840,6 +696,14 @@ export class VersionDetail implements OnInit {
         this.api.events(this.versionId),
       ]);
       this.adopt(version, etag);
+      const project = `/projects/${this.projectId}`;
+      this.trail.show(
+        {
+          text: version.serviceName || 'Service',
+          href: `${project}/services/${version.serviceId}`,
+        },
+        { text: version.version, href: `${project}/versions/${this.versionId}` },
+      );
       this.stages.set(stages.map((s) => ({ id: s.id, name: s.name })));
       this.events.set(events);
       this.error.set(null);
