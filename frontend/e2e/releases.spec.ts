@@ -447,6 +447,9 @@ test.describe('dependency graph (REQ-REL-009)', () => {
     await expect(card(page, 'web')).toContainText(
       'waits for checkout 3.4.0: prod planned 08-01-2027',
     );
+    // A date in a card stays on one line.
+    const date = card(page, 'web').getByText('08-01-2027', { exact: true });
+    await expect(date).toHaveCSS('white-space', 'nowrap');
     await expect(byId(page, 'edge-label')).toHaveText(['Manual', 'SBOM', 'Manual + SBOM', 'SBOM']);
     await expect(byId(page, 'risk-banner')).toContainText(
       'auth 2.8.0 puts this release at risk: prod planned 11-01-2027, too late.',

@@ -100,7 +100,11 @@
                 >{{ c.state.label }}</span
               ></span
             >
-            <span class="line weak">{{ c.detail }}</span>
+            <span class="line weak">
+              @for (part of c.parts; track $index) {
+                <span [class.whole]="$odd">{{ part }}</span>
+              }
+            </span>
           </button>
         }
         @for (e of layout().edges; track $index) {

@@ -130,6 +130,9 @@ button.card:hover {
   max-width: 100%;
   overflow-wrap: anywhere;
 }
+.whole {
+  white-space: nowrap;
+}
 .name {
   font-weight: 700;
 }

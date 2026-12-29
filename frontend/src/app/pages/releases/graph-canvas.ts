@@ -63,6 +63,10 @@ export class GraphCanvas {
       ...this.texts().get(c.link)!,
       id: c.link.serviceVersion.serviceVersionId,
       state: linkState(c.link),
+      // Every second part is a date: it must not break at its hyphens.
+      parts: this.texts()
+        .get(c.link)!
+        .detail.split(/(\d{2}-\d{2}-\d{4})/),
     })),
   );
   protected readonly release = computed(() => {
