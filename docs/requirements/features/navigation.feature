@@ -8,6 +8,24 @@ Feature: App navigation
     Then I see "Page not found" with a link to the dashboard
     And the address is still "/nope"
 
+  @REQ-NAV-008 @ui
+  Scenario: The breadcrumb leads back to the filtered releases
+    Given the Releases page filtered by "status=open"
+    When I open the version "3.4.0" of "checkout" and then its service
+    Then the breadcrumb leads through "Releases" to "checkout"
+    And "Releases" opens the list with "status=open"
+
+  @REQ-NAV-008 @ui
+  Scenario: A page opened from a link
+    When I open the address of the version "2.4.0" of "payments"
+    Then the breadcrumb reads "Workspace", "Services", "payments", "2.4.0"
+    And there is no back link
+
+  @REQ-NAV-009 @ui
+  Scenario: The stages look as on the Releases tab
+    Given "payments 2.4.0" is released on "dev" and planned on "qa"
+    Then its page and the versions of "payments" show "dev" as released and "qa" as planned
+
   @REQ-NAV-001 @ui
   Scenario: Navigate to a workspace view from its category
     Given the app shell is open

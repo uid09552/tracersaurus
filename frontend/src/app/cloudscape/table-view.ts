@@ -6,6 +6,8 @@ import Button from '@cloudscape-design/components/button';
 import Link from '@cloudscape-design/components/link';
 import SpaceBetween from '@cloudscape-design/components/space-between';
 import Table, { TableProps } from '@cloudscape-design/components/table';
+import type { Step } from '../pages/releases/release.logic';
+import { stageStepsView } from './stage-steps-view';
 
 /** A text column; with `href` the text is a link. */
 export interface TableColumn<R> {
@@ -21,6 +23,8 @@ export interface TableColumn<R> {
   sub?: (row: R) => string;
   /** Chips shown after the text; one with `muted` is weak, with that note as its tooltip. */
   badges?: (row: R) => readonly (string | { text: string; muted: string })[];
+  /** Stages shown as circles on a line, instead of the text. */
+  steps?: (row: R) => { label: string; items: readonly Step[] };
   /** When it returns a note, the cell is shown weak with the note as its tooltip. */
   muted?: (row: R) => string | undefined;
   /** Id of the element the text is wrapped in, for tests of the text alone. */
@@ -73,6 +77,10 @@ function definitions<R extends { id: string }>(
     header: c.header,
     sortingField: c.sortable ? c.id : undefined,
     cell: (row) => {
+      const steps = c.steps?.(row);
+      if (steps) {
+        return h('div', { 'data-testid': c.testid }, stageStepsView(steps.label, steps.items));
+      }
       const text = c.value(row);
       const note = c.note?.(row);
       const sub = c.sub?.(row);

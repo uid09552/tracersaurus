@@ -168,6 +168,17 @@ Feature: Releases overview and dependency graph
     Then the table shows 2 rows and the URL has "status=overdue"
 
   @REQ-REL-006 @ui
+  Scenario Outline: A row links to its service and its version
+    Given the release "checkout 3.4.0"
+    When I choose "<link>" in its row
+    Then the <page> page opens
+
+    Examples:
+      | link     | page    |
+      | checkout | service |
+      | 3.4.0    | version |
+
+  @REQ-REL-006 @ui
   Scenario: A viewer cannot add a release
     When I open the Releases page
     Then there is neither "New release" nor "Manage dependencies"

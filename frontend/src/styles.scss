@@ -908,6 +908,11 @@ a.pill-link {
   }
 }
 
+// The service and version links sit on two lines: each needs its own 24px (WCAG 2.2 target size).
+.releases-table [data-testid='release-version'] > div:not(.weak) {
+  line-height: 24px;
+}
+
 .releases-table [data-testid='open-dependencies'] {
   white-space: nowrap;
 }

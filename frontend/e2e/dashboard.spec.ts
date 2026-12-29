@@ -283,7 +283,12 @@ test.describe('release table tree and timeline', () => {
         if (url.pathname.startsWith('/api/')) requests.push(url.pathname + url.search);
       });
       const members = Array.from({ length: size }, (_, i) =>
-        versionOf(`00000000-0000-4000-8000-0000000090${String(i).padStart(2, '0')}`, `s${i}`, '1', []),
+        versionOf(
+          `00000000-0000-4000-8000-0000000090${String(i).padStart(2, '0')}`,
+          `s${i}`,
+          '1',
+          [],
+        ),
       );
       await open(page, user, dashboard(TRAIN), { members: { ...MEMBERS, [TRAIN]: members } });
 
@@ -1104,8 +1109,9 @@ test.describe('rolled back release train member', () => {
     await expect(progress('prod')).not.toHaveAttribute('data-state', 'done');
 
     await page.goto(`/projects/${PROJECT_ID}/versions/${V_ORDERS}`);
-    const step = (stage: string) => page.locator('.stepper li').filter({ hasText: stage });
-    await expect(step('qa')).toHaveAttribute('data-phase', 'done');
-    await expect(step('prod')).not.toHaveAttribute('data-phase', 'done');
+    const step = (stage: string) =>
+      page.locator('.head .stage-steps li').filter({ hasText: stage });
+    await expect(step('qa')).toHaveClass(/step-published/);
+    await expect(step('prod')).not.toHaveClass(/step-published/);
   });
 });

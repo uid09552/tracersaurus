@@ -30,6 +30,14 @@ describe('rowOf', () => {
     expect(rowOf(summary, TODAY).risk).toBe('auth 2.8.0: prod planned 11-01-2027, too late');
   });
 
+  it('links to the service and the version (REQ-REL-006)', () => {
+    const row = rowOf({ ...summary, serviceId: 's' }, TODAY);
+    expect([row.serviceHref, row.href]).toEqual([
+      '/projects/p/services/s',
+      '/projects/p/versions/c',
+    ]);
+  });
+
   it('says nothing without a risk', () => {
     expect(rowOf({ ...summary, firstRisk: undefined }, TODAY).risk).toBe('');
   });

@@ -21,6 +21,7 @@ export interface ReleaseRow {
   /** Service and version, as the release is named. */
   name: string;
   href: string;
+  serviceHref: string;
   next: { date: string; detail: string } | null;
   steps: Step[];
   progress: string;
@@ -54,6 +55,7 @@ export function rowOf(r: ReleaseSummary, today: string): ReleaseRow {
     version: r.version,
     name: `${r.serviceName} ${r.version}`,
     href: `/projects/${r.projectId}/versions/${r.serviceVersionId}`,
+    serviceHref: `/projects/${r.projectId}/services/${r.serviceId}`,
     next: next && { date: formatDate(next.date), detail: next.detail },
     steps: stageSteps(r.stages, today),
     progress: progressText(r.stages),

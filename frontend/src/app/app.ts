@@ -23,7 +23,8 @@ import { Tour } from './shell/tour';
 import { TourState } from './shell/tour-state';
 import { ProjectSelection } from './shell/project-selection';
 import { ProjectsService } from './shell/projects.service';
-import { breadcrumbsFor, sideNavItems } from './shell/nav-model';
+import { sideNavItems } from './shell/nav-model';
+import { PageTrail } from './shell/page-trail';
 
 /** Loads and mounts the Cloudscape layout. A token so tests can replace the React tree. */
 export const MOUNT_SHELL = new InjectionToken<(host: HTMLElement) => Promise<ShellHandle>>(
@@ -55,6 +56,7 @@ export class App implements OnInit, OnDestroy {
   private readonly router = inject(Router);
   private readonly auth = inject(AuthService);
   private readonly selection = inject(ProjectSelection);
+  private readonly trail = inject(PageTrail);
   private readonly search = inject(CommandSearch);
   protected readonly tour = inject(TourState);
   /** The easter egg behind a long press on the name (REQ-NAV-006). */
@@ -103,7 +105,7 @@ export class App implements OnInit, OnDestroy {
         selectedProject: this.selection.selected(),
         nav: this.nav,
         activeHref: this.activeHref(url),
-        breadcrumbs: breadcrumbsFor(url),
+        breadcrumbs: this.trail.crumbsFor(url),
         devMode: this.session.devMode(),
         search:
           this.session.state() === 'ready'

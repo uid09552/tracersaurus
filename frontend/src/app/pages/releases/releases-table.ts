@@ -38,6 +38,7 @@ export class ReleasesTable implements OnDestroy {
   readonly sortColumn = input('date');
   readonly sortDescending = input(false);
   readonly sorted = output<string>();
+  readonly service = output<ReleaseRow>();
   readonly version = output<ReleaseRow>();
   readonly dependencies = output<ReleaseRow>();
 
@@ -54,6 +55,7 @@ export class ReleasesTable implements OnDestroy {
         sortColumn: this.sortColumn(),
         sortDescending: this.sortDescending(),
         onSort: (c) => this.sorted.emit(c),
+        onService: (row) => this.service.emit(row),
         onVersion: (row) => this.version.emit(row),
         onDependencies: (row) => this.dependencies.emit(row),
       });
