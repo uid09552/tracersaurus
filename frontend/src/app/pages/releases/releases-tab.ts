@@ -7,6 +7,7 @@ import {
   effect,
   inject,
   input,
+  output,
   signal,
   untracked,
 } from '@angular/core';
@@ -21,6 +22,7 @@ import { AppInput, AppSelect } from '../../shared/fields';
 import { ProjectsService } from '../../shell/projects.service';
 import { ErrorState } from '../../states/error-state';
 import { DependencyPanel } from './dependency-panel';
+import { ReleaseActions } from './release-actions';
 import { Latest } from './latest';
 import { asApiError } from './release-detail';
 import { type ReleaseRow, rowOf } from './release-row';
@@ -58,7 +60,7 @@ const COUNTS = [
 @Component({
   selector: 'app-releases-tab',
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
-  imports: [AppInput, AppSelect, DependencyPanel, ErrorState, ReleasesTable],
+  imports: [AppInput, AppSelect, DependencyPanel, ErrorState, ReleaseActions, ReleasesTable],
   template: `
     @if (counts(); as c) {
       <div class="counts">
@@ -176,6 +178,7 @@ const COUNTS = [
             (service)="openService($event)"
             (version)="openVersion($event)"
             (dependencies)="openPanel($event.id)"
+            (menu)="actions.open($event)"
           />
           @if (moreError(); as e) {
             <app-error-state [title]="e.title" [traceId]="e.traceId" />
@@ -192,17 +195,28 @@ const COUNTS = [
           [releaseId]="id"
           [today]="today"
           [canWrite]="session.canWrite()"
-          [version]="version()"
+          [version]="version() + saves()"
           (closed)="closePanel()"
         />
       }
     </div>
+    <app-release-actions
+      #actions
+      [releases]="items()"
+      (changed)="afterChange()"
+      (dependencies)="openPanel($event)"
+      (newRelease)="newRelease.emit($event)"
+    />
   `,
   styleUrl: './releases-tab.scss',
 })
 export class ReleasesTab {
   /** Raised by the page when something was saved. */
   readonly version = input(0);
+  /** A release of one service is to be added. */
+  readonly newRelease = output<{ projectId: string; serviceId: string }>();
+  /** Counts what was saved from a row menu, so an open panel reads again. */
+  protected readonly saves = signal(0);
 
   private readonly api = inject(RELEASES_API);
   private readonly versionsApi = inject(VERSIONS_API);
@@ -398,6 +412,11 @@ export class ReleasesTab {
 
   protected openVersion(row: ReleaseRow): void {
     void this.router.navigate(['/projects', row.projectId, 'versions', row.id]);
+  }
+
+  protected afterChange(): void {
+    this.saves.update((n) => n + 1);
+    void this.reload();
   }
 
   protected openPanel(release: string): void {

@@ -101,17 +101,17 @@ export class NewRelease {
   private readonly latest = new Latest();
   private key = '';
 
-  async open(): Promise<void> {
+  async open(preset?: { projectId: string; serviceId: string }): Promise<void> {
     await this.projects.ensure();
     const all = this.projects.projects();
     const projectId = this.selection.selected() ?? (all.length === 1 ? all[0].id : '');
-    this.draft.set({ ...EMPTY_RELEASE, projectId });
+    this.draft.set({ ...EMPTY_RELEASE, projectId, ...preset });
     this.errors.set({});
     this.done.set('');
     this.busy.set(false);
     this.key = crypto.randomUUID();
     void this.dialog().showModal();
-    await this.loadProject(projectId);
+    await this.loadProject(this.draft().projectId);
   }
 
   protected set(field: keyof ReleaseDraft, value: string): void {

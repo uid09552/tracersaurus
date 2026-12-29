@@ -20,6 +20,7 @@ export interface ReleasesTableProps {
   onService: (row: ReleaseRow) => void;
   onVersion: (row: ReleaseRow) => void;
   onDependencies: (row: ReleaseRow) => void;
+  onMenu: (row: ReleaseRow, x: number, y: number) => void;
 }
 
 export interface ReleasesTableHandle {
@@ -170,6 +171,28 @@ function columns(p: ReleasesTableProps): TableProps.ColumnDefinition<ReleaseRow>
         ),
     },
     { id: 'tags', header: 'Tags', minWidth: 200, cell: (row) => tags(p, row) },
+    {
+      id: 'actions',
+      header: 'Actions',
+      minWidth: 70,
+      cell: (row) =>
+        h(
+          'span',
+          { 'data-testid': 'row-actions', 'data-release': row.id },
+          h(Button, {
+            variant: 'inline-icon',
+            iconName: 'ellipsis',
+            ariaLabel: `Actions for ${row.name}`,
+            onClick: () => {
+              // At the button, so it also works from the keyboard and by touch.
+              const box = document
+                .querySelector(`[data-testid="row-actions"][data-release="${CSS.escape(row.id)}"]`)
+                ?.getBoundingClientRect();
+              p.onMenu(row, box?.left ?? 0, box?.bottom ?? 0);
+            },
+          }),
+        ),
+    },
   ];
 }
 
@@ -185,6 +208,8 @@ export function mountReleasesTable(host: HTMLElement): ReleasesTableHandle {
           trackBy: 'id',
           variant: 'container',
           wrapLines: true,
+          // The menu button stays in sight when the table scrolls sideways.
+          stickyColumns: { last: 1 },
           ariaLabels: { tableLabel: 'Releases' },
           sortingColumn: { sortingField: p.sortColumn },
           sortingDescending: p.sortDescending,

@@ -58,7 +58,7 @@ import { ScheduleTable } from './schedule-table';
     <div id="release-view" role="tabpanel" [attr.aria-labelledby]="'tab-' + tab()">
       @switch (tab()) {
         @case ('releases') {
-          <app-releases-tab [version]="version()" />
+          <app-releases-tab [version]="version()" (newRelease)="form()?.open($event)" />
         }
         @case ('graph') {
           <app-release-graph [version]="version()" />

@@ -623,3 +623,119 @@ test.describe('links of a row (REQ-REL-006)', () => {
     await expect(page).toHaveURL(/\/versions\/[^/]+$/);
   });
 });
+
+test.describe('the row menu (REQ-REL-011)', () => {
+  const menu = (page: Page) => byId(page, 'context-menu');
+  const items = (page: Page) => menu(page).getByRole('menuitem');
+  const actions = (page: Page, name: string) =>
+    page.getByRole('button', { name: `Actions for ${name}` });
+
+  /** Answers the reads and changes of one version, and remembers the changes. */
+  async function versionApi(page: Page) {
+    const changes: unknown[] = [];
+    await page.route(`**/api/v1/service-versions/${CHECKOUT}`, (route) => {
+      if (route.request().method() === 'PATCH') changes.push(route.request().postDataJSON());
+      return route.fulfill({
+        headers: { ETag: '"1"' },
+        json: { id: CHECKOUT, version: '3.4.0', tags: {}, stages: [] },
+      });
+    });
+    return changes;
+  }
+
+  test('REQ-REL-011: a viewer gets by right click only what opens or copies', async ({ page }) => {
+    await open(page, '/releases');
+    await rowOf(page, 'checkout').click({ button: 'right', position: { x: 5, y: 5 } });
+    await expect(items(page)).toHaveText([
+      'Open version',
+      'Show dependencies',
+      'Copy link to version',
+      'Open service',
+    ]);
+    expect(await axe(page)).toEqual([]);
+    await page.keyboard.press('Escape');
+    await expect(menu(page)).toHaveCount(0);
+  });
+
+  test('REQ-REL-011: a link keeps the menu of the browser', async ({ page }) => {
+    await open(page, '/releases');
+    await rowOf(page, 'checkout').getByRole('link', { name: '3.4.0' }).click({ button: 'right' });
+    await expect(menu(page)).toHaveCount(0);
+  });
+
+  test('REQ-REL-011: a user edits the tags of a version from the row', async ({ page }) => {
+    await open(page, '/releases', { roles: ['user'] });
+    const changes = await versionApi(page);
+    await actions(page, 'checkout 3.4.0').click();
+    await menu(page).getByRole('menuitem', { name: 'Edit version tags…' }).click();
+    const editor = byId(page, 'attribute-editor').filter({ visible: true });
+    await editor.getByRole('button', { name: /Add/ }).click();
+    await editor.locator('input').nth(0).fill('commit');
+    await editor.locator('input').nth(1).fill('abc123');
+    await byId(page, 'row-save').click();
+    await expect.poll(() => changes).toEqual([{ tags: { commit: 'abc123' } }]);
+    await expect(byId(page, 'action-done')).toHaveText('Tags saved');
+  });
+
+  test('REQ-REL-011: withdrawing asks first', async ({ page }) => {
+    await open(page, '/releases', { roles: ['user'] });
+    const changes = await versionApi(page);
+    const withdraw = async () => {
+      await actions(page, 'checkout 3.4.0').click();
+      await menu(page).getByRole('menuitem', { name: 'Withdraw version…' }).click();
+    };
+    await withdraw();
+    await byId(page, 'confirm-cancel').click();
+    expect(changes).toEqual([]);
+    await withdraw();
+    await byId(page, 'confirm-ok').click();
+    await expect.poll(() => changes).toEqual([{ archived: true }]);
+    await expect(byId(page, 'action-done')).toHaveText('checkout 3.4.0 withdrawn');
+  });
+
+  const pickItem = async (page: Page, item: string) => {
+    await actions(page, 'checkout 3.4.0').click();
+    await menu(page).getByRole('menuitem', { name: item }).click();
+  };
+
+  test('REQ-REL-011: a user releases a stage from the row', async ({ page }) => {
+    await open(page, '/releases', { roles: ['user'] });
+    const events: { kind: string; stageId: string }[] = [];
+    await page.route(`**/api/v1/service-versions/${CHECKOUT}/stage-events`, (route) => {
+      events.push(route.request().postDataJSON());
+      return route.fulfill({ status: 201, json: { id: 'e1' } });
+    });
+    await pickItem(page, 'Plan or release a stage…');
+    await byId(page, 'row-save').click();
+    await expect(byId(page, 'action-done')).toHaveText('Release changed');
+    expect(events).toEqual([expect.objectContaining({ kind: 'released' })]);
+  });
+
+  test('REQ-REL-011: a new release starts with the service of the row', async ({ page }) => {
+    await open(page, '/releases', { roles: ['user'] });
+    await pickItem(page, 'New release of this service…');
+    await expect(byId(page, 'new-release-dialog')).toBeVisible();
+  });
+
+  test('REQ-REL-011: a user describes and archives the service', async ({ page }) => {
+    await open(page, '/releases', { roles: ['user'] });
+    const changes: unknown[] = [];
+    await page.route(/\/api\/v1\/services\/[0-9a-f-]+$/, (route) => {
+      if (route.request().method() === 'PATCH') changes.push(route.request().postDataJSON());
+      return route.fulfill({
+        headers: { ETag: '"1"' },
+        json: { id: 's', name: 'checkout', tags: {}, description: 'old' },
+      });
+    });
+    await pickItem(page, 'Edit service description…');
+    await byId(page, 'row-description').locator('textarea').fill('new');
+    await byId(page, 'row-save').click();
+    await expect(byId(page, 'action-done')).toHaveText('checkout saved');
+    await pickItem(page, 'Archive service…');
+    await byId(page, 'confirm-ok').click();
+    await expect.poll(() => changes).toEqual([{ description: 'new' }, { archived: true }]);
+    await byId(page, 'action-undo').click();
+    await expect.poll(() => changes.at(-1)).toEqual({ archived: false });
+    await expect(byId(page, 'action-done')).toHaveText('checkout restored');
+  });
+});
