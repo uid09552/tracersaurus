@@ -36,7 +36,7 @@ async function axe(page: Page) {
 
 test.describe('schedule table', () => {
   test('asks for 30 days back and 60 days ahead when no range is chosen', async ({ page }) => {
-    const s = await open(page, '/releases', []);
+    const s = await open(page, '/releases?tab=dates', []);
     await expect(byId(page, 'empty-state')).toBeVisible();
     const q = s.requests[0];
     const days = (Date.parse(q.get('to') ?? '') - Date.parse(q.get('from') ?? '')) / 86_400_000;

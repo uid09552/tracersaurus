@@ -21,6 +21,7 @@ use tracersaurus_application::{
     history::{ChangeQuery, HistoryRepository},
     ports::FixedClock,
     projects::SortField,
+    release_overview::{ReleaseOverview, ReleaseOverviewError, ReleaseQuery},
     schedule::{Schedule, ScheduleError, ScheduleQuery},
     services::{ServiceQuery, ServiceRepository},
     stage_events::StageEventRepository,
@@ -32,9 +33,9 @@ use tracersaurus_application::{
 };
 use tracersaurus_domain::{Role, TenantName, sort_key};
 use tracersaurus_infrastructure::{
-    PgDependentRepository, PgGraphRepository, PgHistoryRepository, PgScheduleRepository,
-    PgServiceRepository, PgStageEventRepository, PgStagingBoardRepository, PgTenantRepository,
-    PgTrainRepository, PgVersionRepository, TracingAuditLog,
+    PgDependentRepository, PgGraphRepository, PgHistoryRepository, PgReleaseOverviewRepository,
+    PgScheduleRepository, PgServiceRepository, PgStageEventRepository, PgStagingBoardRepository,
+    PgTenantRepository, PgTrainRepository, PgVersionRepository, TracingAuditLog,
     db::{self, DbSettings},
 };
 
@@ -88,6 +89,9 @@ fn events(t: &str) -> String {
          FROM service_versions v JOIN stages st ON st.project_id = v.project_id"
     )
 }
+
+/// Versions of each service of the project `month`.
+const MONTHLY: u32 = 90;
 
 /// One tenant, one project, 50 services with `n` versions each. Version `v` is
 /// named `1.v.0`, released on `dev` and planned on `qa` and `prod`.
@@ -185,6 +189,114 @@ fn generate(t: &str, n: u32) -> Vec<String> {
     ]
 }
 
+/// What the releases overview reads in addition: purls, and the project
+/// `month`, 50 services with [`MONTHLY`] versions each, planned in January 2030,
+/// so one month is a full answer under the most releases. Each depends on a
+/// version of `shop` by hand, on one through a package and on one of its own
+/// project. The version of `hub` is one that every version of `shop` depends on,
+/// by hand and, for one service, through a package too, and that itself depends
+/// on 150 releases.
+fn overview_data(t: &str) -> Vec<String> {
+    let actor = "'user', 'u', 'U'";
+    vec![
+        "UPDATE services SET purl = 'pkg:generic/' || name".to_owned(),
+        format!(
+            "INSERT INTO projects (tenant_id, name, created_by_kind, created_by_id, created_by_name) \
+             VALUES ('{t}', 'month', {actor})"
+        ),
+        format!(
+            "INSERT INTO stages (tenant_id, project_id, name, position, release_of_record, \
+               created_by_kind, created_by_id, created_by_name) \
+             SELECT '{t}', p.id, s.name, s.position, s.name = 'prod', {actor} FROM projects p, \
+               (VALUES ('dev', 0), ('qa', 1), ('prod', 2)) AS s(name, position) WHERE p.name = 'month'"
+        ),
+        format!(
+            "INSERT INTO services (tenant_id, project_id, name, purl, created_by_kind, created_by_id, created_by_name) \
+             SELECT '{t}', p.id, n.name, 'pkg:generic/' || n.name, {actor} FROM projects p, \
+               (SELECT 'rel-' || lpad(g::text, 2, '0') AS name FROM generate_series(1, 50) g \
+                UNION ALL SELECT 'hub') n \
+             WHERE p.name = 'month'"
+        ),
+        format!(
+            "INSERT INTO service_versions (tenant_id, project_id, service_id, version, sort_parseable, sort_key, \
+               tags, created_by_kind, created_by_id, created_by_name) \
+             SELECT '{t}', s.project_id, s.id, '2.' || v || '.0', true, lpad(v::text, 8, '0'), \
+               '{{\"docs\":\"https://wiki.example/r\"}}', {actor} \
+             FROM services s, generate_series(1, {MONTHLY}) v \
+             WHERE s.name LIKE 'rel-%' OR (s.name = 'hub' AND v = 1)"
+        ),
+        "ALTER TABLE stage_events DISABLE TRIGGER stage_status_from_events".to_owned(),
+        format!(
+            "INSERT INTO stage_events (tenant_id, project_id, service_version_id, stage_id, kind, \
+               planned_date, actual_at, source, recorded_at, recorded_by_kind, recorded_by_id, recorded_by_name) \
+             SELECT '{t}', v.project_id, v.id, st.id, \
+               CASE WHEN st.position = 0 THEN 'released' ELSE 'planned' END, \
+               CASE WHEN st.position > 0 THEN date '2030-01-01' + (split_part(v.version, '.', 2)::int % 31) END, \
+               CASE WHEN st.position = 0 THEN timestamptz '2029-12-01' END, \
+               'ci', timestamptz '2029-11-01', 'user', 'u', 'U' \
+             FROM service_versions v JOIN services s ON s.id = v.service_id \
+             JOIN stages st ON st.project_id = v.project_id \
+             WHERE s.name LIKE 'rel-%' OR s.name = 'hub'"
+        ),
+        "ALTER TABLE stage_events ENABLE TRIGGER stage_status_from_events".to_owned(),
+        // By hand: on the same number of a `shop` service and of the next `rel` one.
+        format!(
+            "INSERT INTO dependencies (tenant_id, service_version_id, target_service_version_id, source, \
+               created_by_kind, created_by_id, created_by_name) \
+             SELECT '{t}', child.id, parent.id, 'manual', {actor} \
+             FROM service_versions child JOIN services cs ON cs.id = child.service_id AND cs.name LIKE 'rel-%' \
+             JOIN services ps ON ps.name = 'svc-' || right(cs.name, 2) \
+               OR ps.name = 'rel-' || lpad((right(cs.name, 2)::int % 50 + 1)::text, 2, '0') \
+             JOIN service_versions parent ON parent.service_id = ps.id \
+               AND split_part(parent.version, '.', 2) = split_part(child.version, '.', 2)"
+        ),
+        // Through a package that is a version of a `shop` service.
+        format!(
+            "INSERT INTO packages (tenant_id, key, purl, purl_missing, type, name, version) \
+             SELECT '{t}', s.purl || '@1.' || v || '.0', s.purl || '@1.' || v || '.0', false, 'generic', \
+               s.name, '1.' || v || '.0' \
+             FROM services s, generate_series(1, {MONTHLY}) v WHERE s.name IN ('svc-10', 'svc-20')"
+        ),
+        format!(
+            "INSERT INTO dependencies (tenant_id, service_version_id, target_package_id, source, \
+               created_by_kind, created_by_id, created_by_name) \
+             SELECT '{t}', child.id, p.id, 'manual', {actor} \
+             FROM service_versions child JOIN services cs ON cs.id = child.service_id AND cs.name LIKE 'rel-%' \
+             JOIN packages p ON p.name = CASE WHEN right(cs.name, 2)::int % 2 = 0 THEN 'svc-10' ELSE 'svc-20' END \
+               AND p.version = '1.' || split_part(child.version, '.', 2) || '.0'"
+        ),
+        // The hub.
+        format!(
+            "INSERT INTO dependencies (tenant_id, service_version_id, target_service_version_id, source, \
+               created_by_kind, created_by_id, created_by_name) \
+             SELECT '{t}', v.id, h.id, 'manual', {actor} \
+             FROM service_versions v JOIN services s ON s.id = v.service_id AND s.name LIKE 'svc-%' \
+             CROSS JOIN (SELECT x.id FROM service_versions x JOIN services s ON s.id = x.service_id \
+                         WHERE s.name = 'hub') h"
+        ),
+        format!(
+            "INSERT INTO packages (tenant_id, key, purl, purl_missing, type, name, version) \
+             VALUES ('{t}', 'pkg:generic/hub@2.1.0', 'pkg:generic/hub@2.1.0', false, 'generic', 'hub', '2.1.0')"
+        ),
+        format!(
+            "INSERT INTO dependencies (tenant_id, service_version_id, target_package_id, source, \
+               created_by_kind, created_by_id, created_by_name) \
+             SELECT '{t}', v.id, p.id, 'manual', {actor} \
+             FROM service_versions v JOIN services s ON s.id = v.service_id AND s.name = 'svc-30' \
+             CROSS JOIN packages p WHERE p.name = 'hub'"
+        ),
+        format!(
+            "INSERT INTO dependencies (tenant_id, service_version_id, target_service_version_id, source, \
+               created_by_kind, created_by_id, created_by_name) \
+             SELECT '{t}', h.id, v.id, 'manual', {actor} \
+             FROM (SELECT x.id FROM service_versions x JOIN services s ON s.id = x.service_id \
+                   WHERE s.name = 'hub') h, \
+                  (SELECT x.id FROM service_versions x JOIN services s ON s.id = x.service_id \
+                   WHERE s.name LIKE 'rel-%' ORDER BY x.id LIMIT 150) v"
+        ),
+    ]
+}
+
 #[tokio::test]
 async fn reads_stay_fast_with_very_many_versions() -> TestResult {
     let n = versions_per_service();
@@ -226,7 +338,7 @@ async fn reads_stay_fast_with_very_many_versions() -> TestResult {
     .await?;
     println!("change history: {}", history_size.id);
 
-    let project: Id = sql_query("SELECT id::text AS id FROM projects")
+    let project: Id = sql_query("SELECT id::text AS id FROM projects WHERE name = 'shop'")
         .get_result(&mut owner)
         .await?;
     let service: Id = sql_query("SELECT id::text AS id FROM services WHERE name = 'svc-25'")
@@ -560,6 +672,117 @@ async fn reads_stay_fast_with_very_many_versions() -> TestResult {
     })
     .await?;
     check("dependency graph, depth 5", taken, 1000);
+
+    // The releases overview (REQ-REL-001 to 004): full answers, not a 422.
+    // Its data is added last, so that the reads above see the data they are for.
+    for statement in overview_data(&t).into_iter().chain(["ANALYZE".to_owned()]) {
+        sql_query(statement).execute(&mut owner).await?;
+    }
+    let month_project: Id = sql_query("SELECT id::text AS id FROM projects WHERE name = 'month'")
+        .get_result(&mut owner)
+        .await?;
+    let hub: Id = sql_query(
+        "SELECT x.id::text AS id FROM service_versions x JOIN services s ON s.id = x.service_id \
+         WHERE s.name = 'hub'",
+    )
+    .get_result(&mut owner)
+    .await?;
+    let overview_at = |seconds| {
+        ReleaseOverview::new(
+            Arc::new(PgReleaseOverviewRepository::new(pool.clone())),
+            Arc::new(FixedClock(
+                std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(seconds),
+            )),
+        )
+    };
+    // 2030-01-15 and, inside the dates of `shop`, 2020-02-02.
+    let (in_2030, in_2020) = (overview_at(1_894_665_600), overview_at(1_580_601_600));
+    for (name, overview, query) in [
+        (
+            "releases of a project, one month",
+            &in_2030,
+            ReleaseQuery {
+                project_id: Some(month_project.id.clone()),
+                ..ReleaseQuery::range("2030-01-01", "2030-01-31")
+            },
+        ),
+        (
+            "releases of the large project, two days",
+            &in_2020,
+            ReleaseQuery {
+                project_id: Some(project.id.clone()),
+                ..ReleaseQuery::range("2020-02-02", "2020-02-03")
+            },
+        ),
+    ] {
+        let taken = slowest(async || {
+            let page = overview
+                .list(&context, query.clone())
+                .await
+                .map_err(|e| format!("{name}: {e:?}"))?;
+            assert_eq!(page.items.len(), 25, "{name}");
+            let counts = page.counts;
+            assert!(
+                counts.open + counts.overdue + counts.released > 2000,
+                "{name}: {counts:?}"
+            );
+            Ok(())
+        })
+        .await?;
+        check(name, taken, 2000);
+    }
+    // A page that holds the hub.
+    let query = ReleaseQuery {
+        project_id: Some(month_project.id.clone()),
+        q: Some("hub".to_owned()),
+        ..ReleaseQuery::range("2030-01-01", "2030-01-31")
+    };
+    let taken = slowest(async || {
+        let page = in_2030
+            .list(&context, query.clone())
+            .await
+            .map_err(|e| format!("{e:?}"))?;
+        assert_eq!(page.items.len(), 1);
+        assert_eq!(page.items[0].downstream_count, 100);
+        Ok(())
+    })
+    .await?;
+    check("releases with a hub on the page", taken, 2000);
+    let taken = slowest(async || {
+        let detail = in_2030
+            .get(&context, &hub.id)
+            .await
+            .map_err(|e| format!("{e:?}"))?;
+        assert_eq!((detail.upstream.len(), detail.downstream.len()), (100, 100));
+        assert!(detail.release.links_truncated);
+        Ok(())
+    })
+    .await?;
+    check("one release that very many depend on", taken, 500);
+    let taken = slowest(async || {
+        in_2020
+            .get(&context, &version.id)
+            .await
+            .map_err(|e| format!("{e:?}"))?;
+        Ok(())
+    })
+    .await?;
+    check("one release", taken, 500);
+    // A month of the large project holds too many; that answer must be fast too.
+    let query = ReleaseQuery {
+        project_id: Some(project.id.clone()),
+        ..ReleaseQuery::range("2020-02-01", "2020-02-29")
+    };
+    let taken = slowest(async || match in_2020.list(&context, query.clone()).await {
+        Ok(_) | Err(ReleaseOverviewError::Invalid(_)) => Ok(()),
+        Err(e) => Err(format!("{e:?}").into()),
+    })
+    .await?;
+    check(
+        "releases of the large project, one month (too many)",
+        taken,
+        2000,
+    );
 
     db.drop().await?;
     assert!(slow.is_empty(), "too slow:\n{}", slow.join("\n"));

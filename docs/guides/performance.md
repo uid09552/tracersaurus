@@ -34,23 +34,29 @@ Three neighbour tenants of a quarter of the size load the database while the mai
 
 ## Very many versions
 
-`backend/crates/infrastructure/tests/scale.rs` (ADR 0024) measures the everyday reads with 50 services. `make verify` runs it with 200 versions per service. The full scale, 10,000 versions per service (500,000 versions, 1.5 million stage events, 4 million history entries), is run by hand (#243). Slowest of 8 calls, debug build, measured on 2026-12-28 on a developer container:
+`backend/crates/infrastructure/tests/scale.rs` (ADR 0024) measures the everyday reads with 50 services. `make verify` runs it with 200 versions per service. The full scale, 10,000 versions per service (500,000 versions, 1.5 million stage events, 4 million history entries), is run by hand (#243). Slowest of 8 calls, debug build, measured on 2026-12-29 on a developer container:
 
 | Read | Limit | 500,000 versions |
 | --- | --- | --- |
 | One version, a page of versions, services, stage events | 100 to 200 ms | 4 to 13 ms |
 | Staging board of 50 services | 500 ms | 16 ms |
 | Audit log and history, with and without search | 150 to 500 ms | 3 to 30 ms |
-| Schedule of a service, two months | 2 s | 350 ms |
-| Schedule of a project, one day | 2 s | 1.45 s |
-| Schedule of everything, one month | 2 s | 1.31 s |
-| Timeline of 200 release trains | 2 s | 882 ms |
+| Schedule of a service, two months | 2 s | 305 ms |
+| Schedule of a project, one day | 2 s | 43 ms |
+| Schedule of everything, one month | 2 s | 662 ms |
+| Timeline of 200 release trains | 2 s | 810 ms |
 | Release trains of a version | 150 ms | 4 ms |
 | Dependents of a package everything uses, direct and transitive | 500 ms and 2 s | 245 and 240 ms |
 | Transitive dependents of a version | 3 s | 38 ms |
-| Dependency graph, depth 5 | 1 s | 23 ms |
+| Dependency graph, depth 5 | 1 s | 16 ms |
+| Releases of a project, one month (4,500 releases) | 2 s | 597 ms |
+| Releases of a very large project, two days (4,800 releases) | 2 s | 557 ms |
+| Too many releases (the 422 answer) | 2 s | 784 ms |
+| One release, also one that very many depend on | 500 ms | 19 and 42 ms |
 
-All limits are met. Loading the data takes about 17 minutes and 5 GB of disk:
+All limits are met. The stage date reads use the indexes of migration `2027-01-10-000000_stage_events_date_indexes`. At 2,000 versions per service they make the schedule of one service slower (about 50 to 200 ms), because the planner starts from the dates; at full scale it does not.
+
+Loading the data takes about 17 minutes and 5 GB of disk:
 
 ```sh
 cd backend && TRACERSAURUS_SCALE_VERSIONS=10000 scripts/with-postgres.sh \

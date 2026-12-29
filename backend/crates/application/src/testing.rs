@@ -20,6 +20,9 @@ use crate::projects::{
     ProjectRepository, SortField, Stage,
 };
 use crate::read_only::{ArchivedProjects, Owner, Unreachable};
+use crate::release_overview::{
+    LINKS_MAX, LinkRow, LinkSet, ReleaseHead, ReleaseOverviewError, ReleaseOverviewRepository,
+};
 use crate::releases::{
     Place, ReleaseError, ReleaseRecord, ReleaseRepository, Stored, archived, event_key,
 };
@@ -87,9 +90,93 @@ pub struct InMemoryProjects {
     deliveries: Mutex<Vec<(String, String, DeliveryItem)>>,
     /// Calls that read one version, or the stage history of one.
     single_reads: AtomicUsize,
+    /// Direct links for the releases overview.
+    links: Mutex<Vec<TestLink>>,
 }
 
+/// (tenant, from version, to version, by hand, by SBOM)
+type TestLink = (String, String, String, bool, bool);
+
 impl InMemoryProjects {
+    /// Makes `from` depend on `to`, as the releases overview reads it.
+    pub fn link(&self, tenant: &TenantId, from: &str, to: &str, manual: bool, sbom: bool) {
+        lock(&self.links).push((
+            tenant.as_str().to_owned(),
+            from.to_owned(),
+            to.to_owned(),
+            manual,
+            sbom,
+        ));
+    }
+
+    fn release_head(&self, tenant: &str, id: &str) -> Option<ReleaseHead> {
+        let version = lock(&self.versions)
+            .iter()
+            .find(|(t, v)| t == tenant && v.id == id)
+            .map(|(_, v)| v.clone())?;
+        let service = lock(&self.services)
+            .iter()
+            .find(|(t, s)| t == tenant && s.id == version.service_id)
+            .map(|(_, s)| s.clone())?;
+        let project = lock(&self.rows)
+            .iter()
+            .find(|(t, p)| t == tenant && p.id == version.project_id)
+            .map(|(_, p)| p.clone())?;
+        Some(ReleaseHead {
+            service_version_id: version.id,
+            service_id: service.id,
+            service_name: service.name,
+            project_id: project.id,
+            project_name: project.name,
+            version: version.version,
+            tags: version.tags,
+            withdrawn: version.archived || service.archived || project.archived,
+        })
+    }
+
+    /// The linked versions of one release and side, the first by name.
+    fn linked(&self, tenant: &str, of_id: &str, upstream: bool) -> Vec<LinkRow> {
+        let found: Vec<(String, bool, bool)> = lock(&self.links)
+            .iter()
+            .filter(|(t, from, to, _, _)| t == tenant && if upstream { from } else { to } == of_id)
+            .map(|(_, from, to, manual, sbom)| {
+                let other = if upstream { to } else { from };
+                (other.clone(), *manual, *sbom)
+            })
+            .collect();
+        let mut rows: Vec<LinkRow> = found
+            .into_iter()
+            .filter_map(|(other, manual, sbom)| {
+                let head = self.release_head(tenant, &other)?;
+                let archived = lock(&self.versions)
+                    .iter()
+                    .any(|(_, v)| v.id == other && v.archived);
+                (upstream || !head.withdrawn).then_some(LinkRow {
+                    of_id: of_id.to_owned(),
+                    service_version_id: other,
+                    service_id: head.service_id,
+                    service_name: head.service_name,
+                    project_id: head.project_id,
+                    project_name: head.project_name,
+                    version: head.version,
+                    archived,
+                    withdrawn: head.withdrawn,
+                    manual,
+                    sbom,
+                })
+            })
+            .collect();
+        rows.sort_by(|a, b| {
+            (&a.service_name, &a.project_name, &a.version).cmp(&(
+                &b.service_name,
+                &b.project_name,
+                &b.version,
+            ))
+        });
+        rows.truncate(LINKS_MAX + 1);
+        rows
+    }
+
     fn overview_of(
         &self,
         tenant: &TenantId,
@@ -1411,6 +1498,64 @@ impl StageEventRepository for InMemoryProjects {
                 }
             }
             Ok(found)
+        })
+    }
+}
+
+impl ReleaseOverviewRepository for InMemoryProjects {
+    fn scan<'a>(
+        &'a self,
+        tenant: &'a TenantId,
+        scan: &'a ScheduleScan,
+    ) -> Fut<'a, Result<Vec<SchedulePair>, ReleaseOverviewError>> {
+        Box::pin(async move {
+            ScheduleRepository::scan(self, tenant, scan)
+                .await
+                .map_err(|_| ReleaseOverviewError::Unavailable)
+        })
+    }
+
+    fn overviews<'a>(
+        &'a self,
+        tenant: &'a TenantId,
+        service_version_ids: &'a [String],
+    ) -> Fut<'a, Result<HashMap<String, Overview>, ReleaseOverviewError>> {
+        Box::pin(async move {
+            StageEventRepository::overviews(self, tenant, service_version_ids)
+                .await
+                .map_err(|_| ReleaseOverviewError::Unavailable)
+        })
+    }
+
+    fn heads<'a>(
+        &'a self,
+        tenant: &'a TenantId,
+        service_version_ids: &'a [String],
+    ) -> Fut<'a, Result<Vec<ReleaseHead>, ReleaseOverviewError>> {
+        Box::pin(async move {
+            Ok(service_version_ids
+                .iter()
+                .filter_map(|id| self.release_head(tenant.as_str(), id))
+                .collect())
+        })
+    }
+
+    fn links<'a>(
+        &'a self,
+        tenant: &'a TenantId,
+        service_version_ids: &'a [String],
+    ) -> Fut<'a, Result<LinkSet, ReleaseOverviewError>> {
+        Box::pin(async move {
+            let side = |upstream| {
+                service_version_ids
+                    .iter()
+                    .flat_map(|id| self.linked(tenant.as_str(), id, upstream))
+                    .collect()
+            };
+            Ok(LinkSet {
+                upstream: side(true),
+                downstream: side(false),
+            })
         })
     }
 }

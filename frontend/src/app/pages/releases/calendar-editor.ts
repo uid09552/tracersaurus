@@ -18,9 +18,11 @@ import { AppModal } from '../../shared/modal';
 import { ProjectsService } from '../../shell/projects.service';
 import { fieldErrors } from '../projects/projects.logic';
 import { checkMilestone, checkTrain } from '../trains/trains.logic';
-import { type EventKind, checkEvent, liveEvent, releasedAt } from '../versions/versions.logic';
+import { type EventKind, checkEvent, liveEvent } from '../versions/versions.logic';
 import type { DayMilestone } from './calendar.logic';
 import type { MenuTarget } from './calendar-menu.logic';
+import { ReleaseFields } from './release-fields';
+import { eventOf, releaseProblems, saveRelease } from './release-form.logic';
 
 export type CalendarTarget = MenuTarget<CalendarTrain, ScheduleEntryInfo, DayMilestone>;
 
@@ -75,7 +77,7 @@ const textOf = (e: unknown) => {
  */
 @Component({
   selector: 'app-calendar-editor',
-  imports: [AppInput, AppModal, AppSelect, AppTextarea, ConfirmDialog],
+  imports: [AppInput, AppModal, AppSelect, AppTextarea, ConfirmDialog, ReleaseFields],
   providers: [provideTrainsApi(), provideVersionsApi()],
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   template: `
@@ -216,95 +218,50 @@ const textOf = (e: unknown) => {
             }
             @default {
               @if (form() === 'release') {
-                <app-select
-                  data-testid="edit-service"
-                  label="Service"
-                  i18nPlaceholder="Choose a service"
-                  [value]="draft().serviceId"
-                  (valueChange)="set('serviceId', one($event.detail))"
-                >
-                  @for (s of services(); track s.id) {
-                    <ix-select-item [label]="s.name" [value]="s.id" />
-                  }
-                </app-select>
-                @if (errors()['serviceId']; as message) {
-                  <p role="alert">{{ message }}</p>
-                }
-                <app-input
-                  data-testid="edit-version"
-                  label="Version (a new one is created)"
-                  [value]="draft().version"
-                  [invalid]="!!errors()['version']"
-                  (valueChange)="set('version', $event.detail)"
+                <app-release-fields
+                  [draft]="draft()"
+                  [services]="services()"
+                  [stages]="stages()"
+                  [trains]="trains()"
+                  [errors]="errors()"
+                  (changed)="set($event.field, $event.value)"
                 />
-                @if (errors()['version']; as message) {
-                  <p role="alert">{{ message }}</p>
-                }
-                <app-select
-                  data-testid="edit-stage"
-                  label="Stage"
-                  i18nPlaceholder="Choose a stage"
-                  [value]="draft().stageId"
-                  (valueChange)="set('stageId', one($event.detail))"
-                >
-                  @for (s of stages(); track s.id) {
-                    <ix-select-item [label]="s.name" [value]="s.id" />
-                  }
-                </app-select>
-                @if (errors()['stageId']; as message) {
-                  <p role="alert">{{ message }}</p>
-                }
-              }
-              <app-select
-                data-testid="edit-kind"
-                label="State"
-                [value]="draft().kind"
-                (valueChange)="pickKind($event.detail)"
-              >
-                <ix-select-item label="Planned" value="planned" />
-                <ix-select-item label="Released" value="released" />
-                @if (form() === 'event') {
-                  <ix-select-item label="Skipped" value="skipped" />
-                }
-              </app-select>
-              @if (draft().kind === 'planned') {
-                <app-input
-                  data-testid="edit-date"
-                  label="Planned date"
-                  type="date"
-                  [value]="draft().date"
-                  [invalid]="!!errors()['plannedDate']"
-                  (valueChange)="set('date', $event.detail)"
-                />
-                @if (errors()['plannedDate']; as message) {
-                  <p role="alert">{{ message }}</p>
-                }
-              } @else if (draft().kind === 'released') {
-                <app-input
-                  data-testid="edit-actual"
-                  label="Release date (blank: now)"
-                  type="date"
-                  [value]="draft().actualAt"
-                  [invalid]="!!errors()['actualAt']"
-                  (valueChange)="set('actualAt', $event.detail)"
-                />
-                @if (errors()['actualAt']; as message) {
-                  <p role="alert">{{ message }}</p>
-                }
-              }
-              @if (form() === 'release') {
-                <app-select
-                  data-testid="edit-train"
-                  label="Release train"
-                  [value]="draft().trainId || 'none'"
-                  (valueChange)="pickTrain($event.detail)"
-                >
-                  <ix-select-item label="None" value="none" />
-                  @for (t of trains(); track t.id) {
-                    <ix-select-item [label]="t.name" [value]="t.id" />
-                  }
-                </app-select>
               } @else {
+                <app-select
+                  data-testid="edit-kind"
+                  label="State"
+                  [value]="draft().kind"
+                  (valueChange)="pickKind($event.detail)"
+                >
+                  <ix-select-item label="Planned" value="planned" />
+                  <ix-select-item label="Released" value="released" />
+                  <ix-select-item label="Skipped" value="skipped" />
+                </app-select>
+                @if (draft().kind === 'planned') {
+                  <app-input
+                    data-testid="edit-date"
+                    label="Planned date"
+                    type="date"
+                    [value]="draft().date"
+                    [invalid]="!!errors()['plannedDate']"
+                    (valueChange)="set('date', $event.detail)"
+                  />
+                  @if (errors()['plannedDate']; as message) {
+                    <p role="alert">{{ message }}</p>
+                  }
+                } @else if (draft().kind === 'released') {
+                  <app-input
+                    data-testid="edit-actual"
+                    label="Release date (blank: now)"
+                    type="date"
+                    [value]="draft().actualAt"
+                    [invalid]="!!errors()['actualAt']"
+                    (valueChange)="set('actualAt', $event.detail)"
+                  />
+                  @if (errors()['actualAt']; as message) {
+                    <p role="alert">{{ message }}</p>
+                  }
+                }
                 <app-textarea
                   data-testid="edit-reason"
                   [label]="supersedes() ? 'Reason for the change' : 'Reason'"
@@ -417,11 +374,6 @@ export class CalendarEditor {
 
   protected pickKind(value: string | string[]): void {
     this.set('kind', this.one(value));
-  }
-
-  protected pickTrain(value: string | string[]): void {
-    const id = this.one(value);
-    this.set('trainId', id === 'none' ? '' : id);
   }
 
   protected pickProject(value: string | string[]): void {
@@ -630,9 +582,7 @@ export class CalendarEditor {
       case 'member':
         return d.trainId ? {} : { trainId: 'Choose a release train.' };
       case 'release':
-        if (!d.serviceId) missing['serviceId'] = 'Choose a service.';
-        if (!d.version.trim()) missing['version'] = 'Enter a version.';
-        if (!d.stageId) missing['stageId'] = 'Choose a stage.';
+        return releaseProblems(d, this.askProject());
     }
     return {
       ...missing,
@@ -714,23 +664,15 @@ export class CalendarEditor {
       case 'event':
         await this.record(this.versionId);
         return 'Release changed';
-      case 'release': {
-        // Each step can be repeated without harm, so a retry after a failure goes on.
-        const { id } = await this.versionsApi.create(d.serviceId, d.version.trim());
-        await this.record(id);
-        if (d.trainId) await this.trainsApi.addMember(d.trainId, id);
-        return `${d.version.trim()} saved`;
-      }
+      case 'release':
+        return saveRelease({ versions: this.versionsApi, trains: this.trainsApi }, d, this.key);
     }
   }
 
   private async record(versionId: string): Promise<void> {
     const d = this.draft();
     await this.versionsApi.record(versionId, this.key, {
-      stageId: d.stageId,
-      kind: d.kind,
-      ...(d.kind === 'planned' ? { plannedDate: d.date } : {}),
-      ...(d.kind === 'released' ? { actualAt: releasedAt(d.actualAt, new Date()) } : {}),
+      ...eventOf(d),
       ...(d.reason.trim() ? { reason: d.reason.trim() } : {}),
       ...(this.supersedes() ? { supersedes: this.supersedes() } : {}),
     });

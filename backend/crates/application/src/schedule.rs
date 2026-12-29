@@ -180,19 +180,8 @@ impl Schedule {
         context: &AuthContext,
         query: ScheduleQuery,
     ) -> Result<SchedulePage, ScheduleError> {
-        if !is_date(&query.from) {
-            return Err(invalid("/from", "must be a date, YYYY-MM-DD"));
-        }
-        if !is_date(&query.to) {
-            return Err(invalid("/to", "must be a date, YYYY-MM-DD"));
-        }
-        match days_between(&query.from, &query.to) {
-            Some(days) if days < 0 => return Err(invalid("/to", "must not be before from")),
-            Some(days) if days + 1 > RANGE_DAYS_MAX => {
-                return Err(invalid("/to", "the range is at most 400 days"));
-            }
-            _ => {}
-        }
+        check_range(&query.from, &query.to)
+            .map_err(|problem| ScheduleError::Invalid(vec![problem]))?;
         let limit = query.limit.clamp(1, LIMIT_MAX) as usize;
         let scan = ScheduleScan {
             from: query.from.clone(),
@@ -257,6 +246,32 @@ impl Schedule {
             next,
         })
     }
+}
+
+/// Whether `from` to `to` (both inclusive) is a range a schedule read takes.
+pub(crate) fn check_range(from: &str, to: &str) -> Result<(), FieldProblem> {
+    let problem = |pointer: &str, message: &str| {
+        Err(FieldProblem {
+            pointer: pointer.to_owned(),
+            message: message.to_owned(),
+        })
+    };
+    if !is_date(from) {
+        return problem("/from", "must be a date, YYYY-MM-DD");
+    }
+    if !is_date(to) {
+        return problem("/to", "must be a date, YYYY-MM-DD");
+    }
+    match days_between(from, to) {
+        Some(days) if days < 0 => problem("/to", "must not be before from"),
+        Some(days) if days + 1 > RANGE_DAYS_MAX => problem("/to", "the range is at most 400 days"),
+        _ => Ok(()),
+    }
+}
+
+/// Whether the schedule has an entry for the pair in the range.
+pub(crate) fn has_entry(pair: &SchedulePair, from: &str, to: &str, today: &str) -> bool {
+    entry(pair, today).is_some_and(|item| in_range(&item, from, to))
 }
 
 /// The entry of one pair, or `None` if the stage has neither a date nor a release.

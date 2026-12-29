@@ -84,7 +84,7 @@ function commands({ canWrite, project }: SearchContext): SearchItem[] {
       : []),
     {
       label: 'Show late releases',
-      href: '/releases?late=true',
+      href: '/releases?tab=dates&late=true',
       description: 'Releases behind their planned date',
     },
     {

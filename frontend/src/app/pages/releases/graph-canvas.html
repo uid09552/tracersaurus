@@ -1,0 +1,160 @@
+<div #root class="root" data-testid="graph">
+  <div class="bar" role="group" aria-label="Graph controls">
+    <ul class="legend" aria-label="Link states">
+      <li class="state-badge state-ready"><span aria-hidden="true">✓</span>Ready</li>
+      <li class="state-badge state-waiting"><span aria-hidden="true">◷</span>Waiting</li>
+      <li class="state-badge state-atRisk"><span aria-hidden="true">⚠</span>At risk</li>
+    </ul>
+    <div class="zoom">
+      <button
+        type="button"
+        data-testid="zoom-out"
+        aria-label="Zoom out"
+        [disabled]="zoom() === 50"
+        (click)="zoomBy(-1)"
+      >
+        −
+      </button>
+      <span data-testid="zoom-level">{{ zoom() }} %</span>
+      <button
+        type="button"
+        data-testid="zoom-in"
+        aria-label="Zoom in"
+        [disabled]="zoom() === 200"
+        (click)="zoomBy(1)"
+      >
+        +
+      </button>
+      <button type="button" data-testid="zoom-fit" (click)="fit()">Fit</button>
+      <button type="button" data-testid="full-screen" (click)="toggleFull()">
+        {{ full() ? 'Exit full screen' : 'Full screen' }}
+      </button>
+    </div>
+  </div>
+  <div #area class="area" role="region" aria-label="Dependency graph" tabindex="0">
+    <div
+      class="sizer"
+      [style.width.px]="(layout().width * zoom()) / 100"
+      [style.height.px]="(layout().height * zoom()) / 100"
+    >
+      <div
+        class="canvas"
+        [style.width.px]="layout().width"
+        [style.height.px]="layout().height"
+        [style.transform]="'scale(' + zoom() / 100 + ')'"
+      >
+        <svg
+          aria-hidden="true"
+          focusable="false"
+          [attr.width]="layout().width"
+          [attr.height]="layout().height"
+        >
+          <defs>
+            @for (s of ['ready', 'waiting', 'atRisk', 'none']; track s) {
+              <marker
+                [attr.id]="'arrow-' + s"
+                [class]="'arrow state-' + s"
+                viewBox="0 0 8 8"
+                refX="8"
+                refY="4"
+                markerWidth="8"
+                markerHeight="8"
+                orient="auto"
+                markerUnits="userSpaceOnUse"
+              >
+                <path d="M0 0 8 4 0 8z" />
+              </marker>
+            }
+          </defs>
+          @for (e of layout().edges; track $index) {
+            <path
+              class="edge state-{{ e.state ?? 'none' }}"
+              [attr.d]="e.d"
+              [attr.marker-end]="'url(#arrow-' + (e.state ?? 'none') + ')'"
+            />
+          }
+        </svg>
+        <span class="column" [style.left.px]="0">Upstream ({{ detail().upstream.length }})</span>
+        <span class="column" [style.left.px]="layout().center.x">Release</span>
+        <span class="column" [style.left.px]="layout().width - size.card.width"
+          >Downstream ({{ detail().downstream.length }})</span
+        >
+        @for (c of cards(); track c.side + c.id) {
+          <button
+            type="button"
+            class="card"
+            data-testid="graph-card"
+            [attr.data-side]="c.side"
+            [style.left.px]="c.x"
+            [style.top.px]="c.y"
+            [style.width.px]="size.card.width"
+            [style.height.px]="height()"
+            [title]="c.name + ' ' + c.version"
+            (click)="chosen.emit(c.id)"
+          >
+            <span class="line name">{{ c.name }}</span>
+            <span class="line weak">{{ c.version }}</span>
+            <span class="line"
+              ><span class="state-badge state-{{ c.state.kind }}"
+                ><span aria-hidden="true">{{ c.state.symbol }}</span
+                >{{ c.state.label }}</span
+              ></span
+            >
+            <span class="line weak">
+              @for (part of c.parts; track $index) {
+                <span [class.whole]="$odd">{{ part }}</span>
+              }
+            </span>
+          </button>
+        }
+        @for (e of layout().edges; track $index) {
+          <span
+            class="label"
+            data-testid="edge-label"
+            [style.left.px]="e.labelX"
+            [style.top.px]="e.labelY"
+            >{{ e.origin }}</span
+          >
+        }
+        <div
+          #middle
+          class="card middle"
+          data-testid="graph-center"
+          tabindex="-1"
+          role="group"
+          [attr.aria-label]="release().name"
+          [style.left.px]="layout().center.x"
+          [style.top.px]="layout().center.y"
+          [style.width.px]="size.middle.width"
+        >
+          <h2>{{ release().name }}</h2>
+          <span class="state-badge state-{{ release().shown.kind }}"
+            ><span aria-hidden="true">{{ release().shown.symbol }}</span
+            >{{ release().shown.label }}</span
+          >
+          @if (release().archived) {
+            <span class="state-badge state-none"><span aria-hidden="true">⊘</span>Withdrawn</span>
+          }
+          <p class="weak">{{ release().projectName }} · {{ release().when }}</p>
+          <ol class="stage-steps" [attr.aria-label]="'Stages of ' + release().name">
+            @for (s of release().steps; track s.id) {
+              <li class="step-{{ s.kind }}" [title]="s.name + ': ' + s.text">
+                <span class="dot" aria-hidden="true">{{ s.symbol }}</span>{{ s.name
+                }}<span class="sr-only">: {{ s.text }}</span>
+              </li>
+            }
+          </ol>
+          <a
+            [routerLink]="[
+              '/projects',
+              release().projectId,
+              'versions',
+              release().serviceVersionId,
+            ]"
+            >Open version page</a
+          >
+        </div>
+      </div>
+    </div>
+  </div>
+</div>

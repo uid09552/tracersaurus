@@ -13,7 +13,9 @@ import {
   signal,
   untracked,
 } from '@angular/core';
-import { ActivatedRoute, Router } from '@angular/router';
+import { ActivatedRoute, ParamMap, Router } from '@angular/router';
+import type { Subscription } from 'rxjs';
+import { tabOf } from './releases-page.logic';
 import { ApiError } from '../../api/api';
 import { SCHEDULE_API, ScheduleEntryInfo, provideScheduleApi } from '../../api/schedule-api';
 import { ErrorState } from '../../states/error-state';
@@ -39,6 +41,10 @@ function dateOf(e: ScheduleEntryInfo): string {
   return (e.state === 'released' ? e.actualAt?.slice(0, 10) : e.plannedDate) ?? '';
 }
 
+const asParams = (query: Record<string, string | null>) => ({
+  get: (name: string) => query[name] ?? null,
+});
+
 /**
  * The release schedule as a table (T5.3): planned and actual stage dates in a
  * date range, sortable by column and filterable. Every control maps to one API
@@ -51,8 +57,6 @@ function dateOf(e: ScheduleEntryInfo): string {
   providers: [provideScheduleApi(), provideSprintApi()],
   imports: [AppCheckbox, AppInput, AppSelect, DataTable, AutoMore, ErrorState, SprintStatus],
   template: `
-    <h1 class="ix-text-h1" data-testid="page-title">Releases</h1>
-
     <form
       class="filters"
       role="search"
@@ -235,6 +239,7 @@ export class ScheduleTable implements OnInit, OnDestroy {
   protected readonly error = signal<ApiError | null>(null);
   protected readonly rangeError = signal<string | null>(null);
   private timer: ReturnType<typeof setTimeout> | undefined;
+  private followed: Subscription | undefined;
 
   constructor() {
     effect(() => {
@@ -247,11 +252,24 @@ export class ScheduleTable implements OnInit, OnDestroy {
     window.addEventListener('focus', this.refreshSprints);
     window.addEventListener('tracersaurus:sprint-changed', this.refreshSprints);
     this.filters.set(readQuery(this.route.snapshot.queryParamMap, new Date()));
+    // A link or Back can change the address while the page is open.
+    this.followed = this.route.queryParamMap.subscribe((params) => this.follow(params));
     await this.reload();
+  }
+
+  private follow(params: ParamMap): void {
+    if (tabOf(params) !== 'dates') return;
+    const filters = readQuery(params, new Date());
+    // Compared as the address means them: our own changes are already there.
+    const shown = readQuery(asParams(queryFor(this.filters(), new Date())), new Date());
+    if (JSON.stringify(filters) === JSON.stringify(shown)) return;
+    this.filters.set(filters);
+    void this.reload();
   }
 
   ngOnDestroy(): void {
     clearTimeout(this.timer);
+    this.followed?.unsubscribe();
     window.removeEventListener('focus', this.refreshSprints);
     window.removeEventListener('tracersaurus:sprint-changed', this.refreshSprints);
     this.sprints.destroy();

@@ -14,8 +14,8 @@ use tokio::{net::TcpListener, signal, sync::oneshot};
 use tracersaurus_api::{
     Limits, McpOptions, Metrics, Secured, TrainApi, api_key_routes, dependency_graph_routes,
     dependency_routes, dependents_routes, docs_routes, history_routes, metrics_router,
-    package_routes, package_tag_routes, project_routes, release_routes, router_dev_mode,
-    router_observed, sbom_routes, schedule_routes, service_routes, sprint_routes,
+    package_routes, package_tag_routes, project_routes, release_overview_routes, release_routes,
+    router_dev_mode, router_observed, sbom_routes, schedule_routes, service_routes, sprint_routes,
     stage_event_routes, stage_routes, stage_rule_routes, staging_routes, train_routes,
     v1_with_mcp_options, version_routes, webhook_routes,
 };
@@ -31,6 +31,7 @@ use tracersaurus_application::{
     packages::Packages,
     projects::Projects,
     quotas::{QuotaLimits, Quotas},
+    release_overview::ReleaseOverview,
     releases::Releases,
     sboms::Sboms,
     schedule::Schedule,
@@ -48,10 +49,10 @@ use tracersaurus_domain::{Role, WebhookPolicy};
 use tracersaurus_infrastructure::{
     OsKeyGenerator, PgApiKeyRepository, PgDependencyRepository, PgDependentRepository,
     PgGraphRepository, PgHistoryRepository, PgPackageRepository, PgPackageSearchRepository,
-    PgProjectRepository, PgQuotaUsage, PgReleaseRepository, PgSbomRepository, PgScheduleRepository,
-    PgServiceRepository, PgSprintRepository, PgStageEventRepository, PgStageRepository,
-    PgStageRuleRepository, PgStagingBoardRepository, PgTrainRepository, PgVersionRepository,
-    PgWebhookRepository, SystemClock, TracingAuditLog, db,
+    PgProjectRepository, PgQuotaUsage, PgReleaseOverviewRepository, PgReleaseRepository,
+    PgSbomRepository, PgScheduleRepository, PgServiceRepository, PgSprintRepository,
+    PgStageEventRepository, PgStageRepository, PgStageRuleRepository, PgStagingBoardRepository,
+    PgTrainRepository, PgVersionRepository, PgWebhookRepository, SystemClock, TracingAuditLog, db,
 };
 
 use crate::{auth, config::Config, database, devmode, webhooks::DerivedSecrets};
@@ -177,6 +178,10 @@ pub async fn serve(config: Config, dev: Option<Role>) -> anyhow::Result<()> {
             }))
             .merge(schedule_routes(Arc::new(Schedule::new(
                 Arc::new(PgScheduleRepository::new(pool.clone())),
+                Arc::new(SystemClock),
+            ))))
+            .merge(release_overview_routes(Arc::new(ReleaseOverview::new(
+                Arc::new(PgReleaseOverviewRepository::new(pool.clone())),
                 Arc::new(SystemClock),
             ))))
             .merge(staging_routes(Arc::new(StagingBoard::new(

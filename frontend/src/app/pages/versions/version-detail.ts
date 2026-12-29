@@ -46,6 +46,7 @@ import {
   rollbackTime,
 } from './versions.logic';
 import { BoardEntry, BoardPanel } from '../../shared/board';
+import { linkOf } from '../../shared/tags';
 
 interface Modal {
   showModal(): Promise<void>;
@@ -227,10 +228,21 @@ function cameFrom(router: Router): { url: string; label: string } | null {
               <ul class="tags" data-testid="tag-list">
                 @for (t of tagEntries(); track t[0]) {
                   <li data-testid="tag-row">
-                    <span class="tag"
-                      ><strong data-testid="tag-key-text">{{ t[0] }}</strong> =
-                      <span data-testid="tag-value-text">{{ t[1] }}</span></span
-                    >
+                    @if (linkTo(t[1]); as url) {
+                      <a
+                        class="tag-chip"
+                        data-testid="tag-link"
+                        [href]="url.href"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        >{{ t[0] }} · {{ url.host }}</a
+                      >
+                    } @else {
+                      <span class="tag"
+                        ><strong data-testid="tag-key-text">{{ t[0] }}</strong> =
+                        <span data-testid="tag-value-text">{{ t[1] }}</span></span
+                      >
+                    }
                   </li>
                 }
               </ul>
@@ -677,6 +689,7 @@ function cameFrom(router: Router): { url: string; label: string } | null {
   `,
 })
 export class VersionDetail implements OnInit {
+  protected readonly linkTo = linkOf;
   protected readonly formatDateTime = formatDateTime;
   private readonly api = inject(VERSIONS_API);
   private readonly route = inject(ActivatedRoute);

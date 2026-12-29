@@ -627,6 +627,79 @@ paths:
         '429': { $ref: '#/components/responses/TooManyRequests' }
 
   /releases:
+    get:
+      tags: [versions]
+      operationId: listReleases
+      summary: Service versions with a stage date in a range, one entry each, with their stages, tags and links
+      description: |
+        400 for malformed values; 422 for `to` before `from`, a range over 400 days, or more than 5000 matching releases.
+        A version is listed when `getSchedule` has an entry for it in the range. Its `stages` and `status` cover all its stages, also outside the range.
+        Archived versions, services and projects are left out.
+        A cursor is bound to the filters, the order and the UTC day it was made; with others it is 400.
+        503 when the read takes longer than 5 seconds.
+      x-roles: [viewer, user]
+      parameters:
+        - name: from
+          in: query
+          required: true
+          schema: { type: string, format: date }
+        - name: to
+          in: query
+          required: true
+          description: Inclusive. The range is at most 400 days.
+          schema: { type: string, format: date }
+        - name: projectId
+          in: query
+          schema: { $ref: '#/components/schemas/Id' }
+        - name: stageId
+          in: query
+          description: Only versions with a date in the range at this stage.
+          schema: { $ref: '#/components/schemas/Id' }
+        - name: status
+          in: query
+          description: Only releases with this status. `counts` ignores it.
+          schema: { $ref: '#/components/schemas/ReleaseStatus' }
+        - name: q
+          in: query
+          description: Case-insensitive literal substring of service name, project name or version.
+          schema: { type: string, minLength: 2, maxLength: 100 }
+        - name: sort
+          in: query
+          description: '`date` is the day of `nextStage`, else of the latest release (UTC). Ties by ID.'
+          schema: { type: string, enum: [date, -date, serviceName, -serviceName], default: date }
+        - name: limit
+          in: query
+          description: Smaller than on other lists, because each entry reads its links.
+          schema: { type: integer, minimum: 1, maximum: 50, default: 25 }
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: A page of releases with the counts of all matches
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReleasePage' }
+              example:
+                items:
+                  - serviceVersionId: 0b6f6a3e-1f6e-4c8b-9a7e-0f4b8c1d2e3f
+                    serviceId: 7c1d2e3f-4a5b-4c6d-8e7f-1a2b3c4d5e6f
+                    serviceName: checkout
+                    projectId: 9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d
+                    projectName: shop
+                    version: 3.4.0
+                    tags: { docs: 'https://wiki.example/r/34' }
+                    stages:
+                      - { stageId: 2f4c6e8a-1b3d-4f5a-9c7e-0d2b4f6a8c1e, stageName: prod, requirement: mandatory, state: planned, plannedDate: '2027-01-08' }
+                    status: open
+                    nextStage: { stageId: 2f4c6e8a-1b3d-4f5a-9c7e-0d2b4f6a8c1e, stageName: prod, plannedDate: '2027-01-08' }
+                    atRisk: false
+                    upstreamCount: 1
+                    downstreamCount: 0
+                    linksTruncated: false
+                counts: { open: 1, overdue: 0, dueSoon: 1, released: 0 }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
     post:
       tags: [versions]
       operationId: registerRelease
@@ -679,6 +752,48 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/Unprocessable' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+
+  /releases/{serviceVersionId}:
+    parameters:
+      - $ref: '#/components/parameters/ServiceVersionId'
+    get:
+      tags: [versions]
+      operationId: getRelease
+      summary: One service version with its status and the releases directly before and after it
+      description: |
+        Upstream are the service versions it depends on directly (linked by hand or resolved from its current SBOM), downstream those that depend on it directly. At most 100 a side, risks first, then by name; `release.linksTruncated` says that a side was cut.
+        An archived (withdrawn) release is shown and marked. It takes no query parameters (400). 503 when the read takes longer than 5 seconds.
+      x-roles: [viewer, user]
+      responses:
+        '200':
+          description: The release and its direct links
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReleaseDetail' }
+              example:
+                release:
+                  serviceVersionId: 0b6f6a3e-1f6e-4c8b-9a7e-0f4b8c1d2e3f
+                  serviceId: 7c1d2e3f-4a5b-4c6d-8e7f-1a2b3c4d5e6f
+                  serviceName: checkout
+                  projectId: 9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d
+                  projectName: shop
+                  version: 3.4.0
+                  tags: {}
+                  stages: []
+                  status: open
+                  atRisk: false
+                  upstreamCount: 1
+                  downstreamCount: 0
+                  linksTruncated: false
+                upstream:
+                  - serviceVersion: { kind: serviceVersion, serviceVersionId: 3d5f7a9b-2c4e-4a6b-8d0f-1a3c5e7b9d2f, serviceId: 4e6a8c0b-3d5f-4b7a-9e1c-2f4a6c8e0b3d, serviceName: auth, projectId: 9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d, version: 2.8.0, archived: false }
+                    projectName: platform
+                    sources: [manual, sbom]
+                downstream: []
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
 
   /services/{serviceId}:
@@ -3168,6 +3283,102 @@ components:
           type: integer
           minimum: 0
           description: Number of archived dependent service versions left out. Present when `includeArchived` is false, so impact analysis never omits them silently.
+    ReleaseStatus:
+      type: string
+      enum: [open, overdue, released]
+      description: '`overdue`: a planned stage has a date before today (UTC). `released`: published at the release-of-record stage, every mandatory stage done, nothing planned. `open`: everything else.'
+    LinkState:
+      type: string
+      enum: [ready, waiting, atRisk]
+      description: How the release depended on stands against the planned stages of the release that depends on it.
+    ReleaseSummary:
+      type: object
+      additionalProperties: false
+      required: [serviceVersionId, serviceId, serviceName, projectId, projectName, version, tags, stages, status, atRisk, upstreamCount, downstreamCount, linksTruncated]
+      properties:
+        serviceVersionId: { $ref: '#/components/schemas/Id' }
+        serviceId: { $ref: '#/components/schemas/Id' }
+        serviceName: { type: string }
+        projectId: { $ref: '#/components/schemas/Id' }
+        projectName: { type: string }
+        version: { $ref: '#/components/schemas/VersionString' }
+        tags: { $ref: '#/components/schemas/Tags' }
+        stages:
+          type: array
+          description: Every active stage of the project, in stage order.
+          items: { $ref: '#/components/schemas/StageStatus' }
+        status: { $ref: '#/components/schemas/ReleaseStatus' }
+        nextStage:
+          type: object
+          additionalProperties: false
+          description: The planned stage with the earliest date. Omitted without one.
+          required: [stageId, stageName, plannedDate]
+          properties:
+            stageId: { $ref: '#/components/schemas/Id' }
+            stageName: { type: string }
+            plannedDate: { type: string, format: date }
+        atRisk: { type: boolean, description: A link to an upstream release is `atRisk`. }
+        firstRisk:
+          description: The first upstream link at risk. Omitted when not at risk.
+          allOf: [{ $ref: '#/components/schemas/ReleaseLink' }]
+        upstreamCount: { type: integer, minimum: 0, maximum: 100 }
+        downstreamCount: { type: integer, minimum: 0, maximum: 100 }
+        linksTruncated:
+          type: boolean
+          description: More than 100 links on one side. The count of that side is then 100 and `atRisk` covers those read.
+        archived: { type: boolean, description: True for a withdrawn release. Only `getRelease` shows one. }
+    ReleaseLink:
+      type: object
+      additionalProperties: false
+      required: [serviceVersion, projectName, sources]
+      properties:
+        serviceVersion: { $ref: '#/components/schemas/ServiceVersionRef' }
+        projectName: { type: string }
+        sources:
+          type: array
+          minItems: 1
+          maxItems: 2
+          items: { type: string, enum: [manual, sbom] }
+        withdrawn: { type: boolean, description: Only when true. An archived version, or a version of an archived service or project. }
+        state:
+          description: Omitted when there is nothing to compare, and for a withdrawn release.
+          allOf: [{ $ref: '#/components/schemas/LinkState' }]
+        stageName: { type: string, description: The first stage, in stage order, that gave the state. }
+        plannedDate: { type: string, format: date, description: The planned date of the release depended on at that stage, when it has one. }
+    ReleaseCounts:
+      type: object
+      additionalProperties: false
+      description: All matches, before the `status` filter. The same on every page.
+      required: [open, overdue, dueSoon, released]
+      properties:
+        open: { type: integer, minimum: 0 }
+        overdue: { type: integer, minimum: 0 }
+        dueSoon: { type: integer, minimum: 0, description: Next stage planned today to 6 days ahead. Also counted as open. }
+        released: { type: integer, minimum: 0 }
+    ReleasePage:
+      type: object
+      additionalProperties: false
+      required: [items, counts]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/ReleaseSummary' }
+        nextCursor: { type: string, maxLength: 512 }
+        counts: { $ref: '#/components/schemas/ReleaseCounts' }
+    ReleaseDetail:
+      type: object
+      additionalProperties: false
+      required: [release, upstream, downstream]
+      properties:
+        release: { $ref: '#/components/schemas/ReleaseSummary' }
+        upstream:
+          type: array
+          maxItems: 100
+          items: { $ref: '#/components/schemas/ReleaseLink' }
+        downstream:
+          type: array
+          maxItems: 100
+          items: { $ref: '#/components/schemas/ReleaseLink' }
 
     ScheduleEntry:
       type: object
