@@ -280,6 +280,40 @@ limited="$(seq 1 300 | xargs -P 60 -I{} curl -sk -o /dev/null -w '%{http_code}\n
   -H 'X-API-Key: trsk_flood_secret' "$api" | grep -c '^429$')"
 if [ "$limited" -gt 0 ]; then ok "a flood with one API key is rate limited ($limited of 300 got 429)"; else fail "rate limit" "no 429 in 300 parallel requests"; fi
 
+# ---- compression (#268): large JSON lists only, so no secret and no ETag
+# encoding METHOD PATH -> the answer's Content-Encoding, or "none"
+encoding() {
+  local got
+  got="$(curl -sk -D - -o /dev/null --max-time 10 -X "$1" -H 'Accept-Encoding: gzip' -H "Authorization: Bearer $good" "$GW$2" |
+    tr -d '\r' | lower | sed -n 's/^content-encoding: //p')"
+  echo "${got:-none}"
+}
+id=0b6f6a3e-1f6e-4c8b-9a7e-0f4b8c1d2e3f
+for path in /api/v1/projects /api/v1/releases "/api/v1/schedule?from=2027-01-01" "/api/v1/trains/$id/members" \
+  "/api/v1/projects/$id/staging" "/api/v1/service-versions/$id/dependency-graph"; do
+  check "GET $path is compressed" gzip "$(encoding GET "$path")"
+done
+packed="$(curl -sk --compressed --max-time 10 -H "Authorization: Bearer $good" "$GW/api/v1/projects")"
+contains "a compressed answer unpacks to the backend's" '"stub":"backend"' "$packed"
+headers="$(curl -sk -D - -o /dev/null --max-time 10 -H 'Accept-Encoding: gzip' -H "Authorization: Bearer $good" "$GW/api/v1/projects" | tr -d '\r' | lower)"
+contains "a compressed answer varies by Accept-Encoding" "vary: accept-encoding" "$headers"
+lacks "no encoding is forced on a client" "content-encoding" "$(curl -sk -D - -o /dev/null --max-time 10 -H "Authorization: Bearer $good" "$GW/api/v1/projects" | lower)"
+# The answers that show a secret once (BREACH).
+check "a new API key is not compressed" none "$(encoding POST /api/v1/me/api-keys)"
+check "a new webhook secret is not compressed" none "$(encoding POST "/api/v1/projects/$id/webhooks")"
+check "/mcp is not compressed" none "$(encoding POST /mcp)"
+# Compression would turn a strong ETag into a weak one, which If-Match refuses.
+for path in "/api/v1/projects/$id" "/api/v1/projects/$id/sprint-schedule" "/api/v1/services/$id" \
+  "/api/v1/services/$id/stage-rules" "/api/v1/service-versions/$id" "/api/v1/packages/$id" \
+  "/api/v1/trains/$id" "/api/v1/webhooks/$id"; do
+  etag="$(curl -sk -D - -o /dev/null --max-time 10 -H 'Accept-Encoding: gzip' -H "Authorization: Bearer $good" "$GW$path" |
+    tr -d '\r' | sed -n 's/^[Ee][Tt]ag: //p')"
+  check "GET $path keeps its strong ETag" '"7"' "$etag"
+done
+written="$(curl -sk --compressed --max-time 10 -X PATCH -H "Authorization: Bearer $good" -H 'Content-Type: application/json' \
+  -H 'If-Match: "7"' --data '{}' "$GW/api/v1/projects/$id")"
+contains "If-Match reaches the backend unchanged" '"if_match":""7""' "$written"
+
 # ---- metrics and configuration errors
 metrics="$(curl -s --max-time 10 http://localhost:9091/apisix/prometheus/metrics | head -c 3000)"
 contains "Prometheus metrics are exported on their own port" "apisix_" "$metrics"

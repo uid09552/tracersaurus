@@ -73,6 +73,29 @@ case "$no_scope" in 401 | 403) ok "a token without the audience is rejected ($no
 check "no token is 401" 401 "$(status "$GW/api/v1/me")"
 check "a forged tenant header changes nothing" 'acme' "$(me "$(token acme-user)" -H 'X-Tenant: globex' -H 'X-Forwarded-User: root' | jq -r .tenant.name)"
 
+# ---- compression at the gateway (#268), with the real backend
+bearer="Authorization: Bearer $(token acme-user)"
+pad="$(printf 'x%.0s' $(seq 1 1500))"
+project="$(curl -sk --max-time 10 -H "$bearer" -H 'Content-Type: application/json' \
+  --data "{\"name\":\"gzip-check\",\"description\":\"$pad\"}" "$GW/api/v1/projects" | jq -r .id)"
+# head_of CURL_ARGS... -> the answer's headers for a client that accepts gzip
+head_of() { curl -sk -D - -o "$work/body" --max-time 10 -H "$bearer" -H 'Accept-Encoding: gzip' "$@" | tr -d '\r'; }
+header() { sed -n "s/^$1: //Ip"; }
+listed="$(head_of "$GW/api/v1/projects")"
+check "a large list is compressed" gzip "$(header content-encoding <<<"$listed")"
+check "and unpacks to the list" gzip-check "$(gzip -dc "$work/body" | jq -r '.items[] | select(.name == "gzip-check") | .name')"
+expires="$(date -u -d '+1 day' +%Y-%m-%dT%H:%M:%SZ)"
+created="$(head_of -H 'Content-Type: application/json' --data "{\"name\":\"gzip-check\",\"expiresAt\":\"$expires\"}" "$GW/api/v1/me/api-keys")"
+check "a new API key is not compressed" "" "$(header content-encoding <<<"$created")"
+contains_secret="$(jq -r '.secret | startswith("trsk_")' "$work/body")"
+check "and was created" true "$contains_secret"
+read_one="$(head_of "$GW/api/v1/projects/$project")"
+check "a single resource is not compressed" "" "$(header content-encoding <<<"$read_one")"
+etag="$(header etag <<<"$read_one")"
+check "a read followed by a write with If-Match works" 200 \
+  "$(status -X PATCH -H "$bearer" -H 'Accept-Encoding: gzip' -H 'Content-Type: application/json' -H "If-Match: $etag" \
+    --data '{"description":"changed"}' "$GW/api/v1/projects/$project")"
+
 echo
 if [ "$fails" -ne 0 ]; then
   echo "$fails check(s) failed"
