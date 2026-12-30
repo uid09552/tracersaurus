@@ -7,6 +7,7 @@ import {
   readQuery,
   tagText,
   visibleRows,
+  inStages,
 } from './services.logic';
 
 const row = (name: string, project: string, extra: Partial<ServiceRow> = {}): ServiceRow => ({
@@ -17,6 +18,7 @@ const row = (name: string, project: string, extra: Partial<ServiceRow> = {}): Se
   description: '',
   purl: '',
   tags: '',
+  tagMap: {},
   latestVersion: '',
   archived: false,
   createdAt: '2027-01-01',
@@ -84,5 +86,31 @@ describe('URL and sort state', () => {
   it('writes tags sorted as key=value', () => {
     expect(tagText({ team: 'checkout', env: 'prod' })).toBe('env=prod, team=checkout');
     expect(tagText(undefined)).toBe('');
+  });
+});
+
+describe('the version in each stage (REQ-SVC-009)', () => {
+  const stages = [
+    { id: 'd', name: 'dev' },
+    { id: 'p', name: 'prod' },
+  ];
+  const released = (version: string) => ({ latestReleased: { version } });
+
+  it('names them in stage order, leaving out stages without one', () => {
+    const map = inStages({
+      stages,
+      rows: [
+        {
+          serviceId: 'a',
+          cells: [
+            { stageId: 'p', ...released('2.3.0') },
+            { stageId: 'd', ...released('2.4.0') },
+          ],
+        },
+        { serviceId: 'b', cells: [{ stageId: 'd' }, { stageId: 'p', ...released('1.0.0') }] },
+        { serviceId: 'c', cells: [] },
+      ],
+    });
+    expect(map).toEqual({ a: 'dev 2.4.0 · prod 2.3.0', b: 'prod 1.0.0', c: '' });
   });
 });

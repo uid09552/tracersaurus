@@ -24,7 +24,7 @@ Feature: App navigation
   @REQ-NAV-009 @ui
   Scenario: The stages look as on the Releases tab
     Given "payments 2.4.0" is released on "dev" and planned on "qa"
-    Then its page and the versions of "payments" show "dev" as released and "qa" as planned
+    Then its page shows "dev" as released and "qa" as planned
 
   @REQ-NAV-001 @ui
   Scenario: Navigate to a workspace view from its category
@@ -114,7 +114,7 @@ Feature: App navigation
 
   @REQ-NAV-004 @ui
   Scenario: A moved box stays moved
-    Given I look at a service
+    Given I look at a version
     When I move a box and reload
     Then the box is where I put it
 

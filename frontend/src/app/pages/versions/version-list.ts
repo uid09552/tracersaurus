@@ -1,6 +1,5 @@
 import { AppCheckbox, AppInput } from '../../shared/fields';
 import { AppModal } from '../../shared/modal';
-import { DataTable, TableAction, TableColumn } from '../../shared/data-table';
 import { formatDate } from '../../shared/dates';
 import { AutoMore } from '../../shared/auto-more';
 import {
@@ -8,6 +7,7 @@ import {
   Component,
   ElementRef,
   OnInit,
+  computed,
   inject,
   input,
   signal,
@@ -19,7 +19,12 @@ import { ActivatedRoute, Router } from '@angular/router';
 import { ApiError } from '../../api/api';
 import { VERSIONS_API, VersionInfo, provideVersionsApi } from '../../api/versions-api';
 import { ErrorState } from '../../states/error-state';
-import { versionSteps } from '../releases/release.logic';
+import { ReleaseActions } from '../releases/release-actions';
+import { ComponentsPanel } from './components-panel';
+import { DependentsPanel } from './dependents-panel';
+import { MarkdownView } from './markdown-view';
+import { SbomPanel } from './sbom-panel';
+import { nextRelease, stageCell } from './versions.logic';
 import { Icon } from '../dashboard/icon';
 
 /**
@@ -30,7 +35,20 @@ import { Icon } from '../dashboard/icon';
   selector: 'app-version-list',
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   providers: [provideVersionsApi()],
-  imports: [AppCheckbox, AppInput, AppModal, DataTable, AutoMore, ConfirmDialog, Icon, ErrorState],
+  imports: [
+    AppCheckbox,
+    AppInput,
+    AppModal,
+    AutoMore,
+    ComponentsPanel,
+    ConfirmDialog,
+    DependentsPanel,
+    ErrorState,
+    Icon,
+    MarkdownView,
+    ReleaseActions,
+    SbomPanel,
+  ],
   template: `
     @if (!embedded()) {
       <a
@@ -71,20 +89,159 @@ import { Icon } from '../dashboard/icon';
           subHeader="A pipeline records a version when it builds one."
         ></ix-empty-state>
       } @else {
-        <app-data-table
-          testid="versions-table"
-          ariaLabel="Versions"
-          [rows]="versions()"
-          [columns]="columns"
-          [actions]="session.canWrite() ? actions : []"
-          (linked)="open($event.row.id)"
-          (acted)="act($event.row, $event.action)"
-        />
+        <div class="scroll" data-testid="versions-table">
+          <table aria-label="Versions">
+            <thead>
+              <tr>
+                <th scope="col">Version</th>
+                @for (stage of stages(); track stage.stageId) {
+                  <th scope="col">{{ stage.stageName }}</th>
+                }
+                <th scope="col"><span class="visually-hidden">Actions</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (v of versions(); track v.id) {
+                <tr [class.open]="expanded() === v.id">
+                  <td class="version">
+                    <button
+                      type="button"
+                      class="toggle"
+                      [attr.aria-expanded]="expanded() === v.id"
+                      [attr.aria-label]="'Show details of ' + v.version"
+                      (click)="toggle(v.id)"
+                    >
+                      <span aria-hidden="true">{{ expanded() === v.id ? '▾' : '▸' }}</span>
+                    </button>
+                    <a
+                      data-testid="version-link"
+                      [href]="'/projects/' + projectId + '/versions/' + v.id"
+                      (click)="go($event, ['/projects', projectId, 'versions', v.id])"
+                      >{{ v.version }}</a
+                    >
+                    @if (v.archived) {
+                      <span class="withdrawn" data-testid="version-status">Withdrawn</span>
+                    }
+                  </td>
+                  @for (s of v.stages; track s.stageId) {
+                    @let c = cell(s);
+                    <td
+                      [attr.data-stage]="s.stageName"
+                      [attr.data-state]="c.state"
+                      [title]="cellTitle(s)"
+                      [class]="'stage ' + c.state"
+                    >
+                      <span aria-hidden="true">{{ symbols[c.state] }}</span>
+                      <span class="visually-hidden">{{ words[c.state] }}</span>
+                      {{ c.date ? formatDate(c.date) : '' }}
+                      @if (c.state === 'skipped' || c.state === 'rolledBack') {
+                        <span aria-hidden="true">{{ words[c.state] }}</span>
+                      }
+                    </td>
+                  }
+                  <td class="actions">
+                    @if (session.canWrite()) {
+                      @if (!v.archived && next_(v); as stage) {
+                        <button
+                          type="button"
+                          class="release"
+                          data-testid="release-next"
+                          [attr.aria-label]="
+                            'Release to ' + stage.stageName + ': version ' + v.version
+                          "
+                          (click)="release(v, stage.stageId)"
+                        >
+                          Release to {{ stage.stageName }}
+                        </button>
+                      }
+                      <span data-testid="edit-version"
+                        ><button
+                          type="button"
+                          class="icon"
+                          title="Edit"
+                          [attr.aria-label]="'Edit ' + v.version"
+                          (click)="open(v.id)"
+                        >
+                          <app-icon name="edit" /></button
+                      ></span>
+                      @if (v.archived) {
+                        <span data-testid="restore-version"
+                          ><button
+                            type="button"
+                            class="icon"
+                            title="Restore"
+                            [attr.aria-label]="'Restore ' + v.version"
+                            (click)="setArchived(v, false)"
+                          >
+                            <app-icon name="undo" /></button
+                        ></span>
+                      } @else {
+                        <span data-testid="delete-version"
+                          ><button
+                            type="button"
+                            class="icon"
+                            title="Delete"
+                            [attr.aria-label]="'Delete ' + v.version"
+                            (click)="remove(v)"
+                          >
+                            <app-icon name="remove" /></button
+                        ></span>
+                      }
+                    }
+                  </td>
+                </tr>
+                @if (expanded() === v.id) {
+                  <tr class="details">
+                    <td [attr.colspan]="stages().length + 2" data-testid="version-expanded">
+                      <div class="subtabs">
+                        @for (t of sections; track t) {
+                          <button
+                            type="button"
+                            [attr.aria-pressed]="section() === t"
+                            (click)="section.set(t)"
+                          >
+                            {{ t }}
+                          </button>
+                        }
+                        <a
+                          [href]="'/projects/' + projectId + '/versions/' + v.id"
+                          (click)="go($event, ['/projects', projectId, 'versions', v.id])"
+                          >Open full page</a
+                        >
+                      </div>
+                      @switch (section()) {
+                        @case ('Notes') {
+                          @if (v.releaseNotes) {
+                            <app-markdown [source]="v.releaseNotes" />
+                          } @else {
+                            <p>No release notes.</p>
+                          }
+                        }
+                        @case ('Components') {
+                          <app-components-panel [versionId]="v.id" />
+                        }
+                        @case ('SBOMs') {
+                          <app-sbom-panel [versionId]="v.id" />
+                        }
+                        @case ('Used by') {
+                          <app-dependents-panel [versionId]="v.id" />
+                        }
+                      }
+                    </td>
+                  </tr>
+                }
+              }
+            </tbody>
+          </table>
+        </div>
         @if (next()) {
           <ix-button variant="secondary" data-testid="more" [appAutoMore]="next()" (click)="more()"
             >Show more</ix-button
           >
         }
+      }
+      @if (session.canWrite()) {
+        <app-release-actions [releases]="[]" (changed)="load()" />
       }
     }
 
@@ -119,14 +276,82 @@ import { Icon } from '../dashboard/icon';
       justify-content: space-between;
       gap: var(--theme-space-3, 0.75rem);
     }
-    .row-actions {
-      display: flex;
-      gap: var(--theme-space-2, 0.5rem);
+    .scroll {
+      overflow-x: auto;
     }
-    .chip {
-      display: inline-block;
-      margin-inline-end: var(--theme-space-2, 0.5rem);
+    table {
+      width: 100%;
+      border-collapse: collapse;
+    }
+    th,
+    td {
+      text-align: start;
+      padding: 0.3rem 0.6rem;
+      border-bottom: 1px solid var(--cs-border);
       white-space: nowrap;
+    }
+    tr.open {
+      background: var(--cs-raised);
+    }
+    .details td {
+      white-space: normal;
+      padding: 0.6rem;
+    }
+    .published {
+      color: var(--cs-ok-text);
+    }
+    .planned,
+    .none,
+    .skipped,
+    .withdrawn {
+      color: var(--cs-secondary);
+    }
+    .rolledBack {
+      color: var(--cs-err-text);
+    }
+    .withdrawn {
+      margin-inline-start: 0.5rem;
+    }
+    .actions {
+      text-align: end;
+    }
+    button {
+      font: inherit;
+      color: inherit;
+      background: none;
+      border: 0;
+      padding: 0.15rem 0.4rem;
+      cursor: pointer;
+      min-width: 24px;
+      min-height: 24px;
+    }
+    button.release {
+      border: 1px solid var(--cs-accent);
+      border-radius: 999px;
+      color: var(--cs-accent);
+      padding-inline: 0.7rem;
+    }
+    button:focus-visible,
+    a:focus-visible {
+      outline: 2px solid var(--cs-accent);
+      outline-offset: 1px;
+    }
+    .subtabs {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.5rem;
+      margin-bottom: 0.5rem;
+    }
+    .subtabs button {
+      border-bottom: 2px solid transparent;
+    }
+    .subtabs button[aria-pressed='true'] {
+      border-bottom-color: var(--cs-accent);
+      color: var(--cs-accent);
+    }
+    .subtabs a {
+      margin-inline-start: auto;
     }
     .visually-hidden {
       position: absolute;
@@ -146,6 +371,7 @@ export class VersionList implements OnInit {
   private readonly router = inject(Router);
   protected readonly session = inject(SessionService);
   private readonly confirm = viewChild.required(ConfirmDialog);
+  private readonly actions = viewChild.required(ReleaseActions);
   private readonly dialog =
     viewChild.required<
       ElementRef<HTMLElement & { showModal(): void; dismissModal(): Promise<void> }>
@@ -164,47 +390,48 @@ export class VersionList implements OnInit {
   protected readonly error = signal<ApiError | null>(null);
   protected readonly includeArchived = signal(false);
 
-  protected readonly columns: TableColumn<VersionInfo>[] = [
-    {
-      id: 'version',
-      header: 'Version',
-      testid: 'version-link',
-      value: (v) => v.version,
-      href: (v) => `/projects/${this.projectId}/versions/${v.id}`,
-    },
-    {
-      id: 'stages',
-      header: 'Stages',
-      testid: 'version-stages',
-      value: () => '',
-      steps: (v) => ({
-        label: `Stages of ${v.version}`,
-        items: versionSteps(v.stages, new Date().toISOString().slice(0, 10)),
-      }),
-    },
-    {
-      id: 'released',
-      header: 'Released',
-      testid: 'version-released',
-      value: (v) => formatDate(v.releasedAt),
-    },
-    {
-      id: 'status',
-      header: 'Status',
-      testid: 'version-status',
-      value: (v) => (v.archived ? 'Withdrawn' : 'Active'),
-    },
-  ];
-  protected readonly actions: TableAction<VersionInfo>[] = [
-    { id: 'edit-version', label: 'Edit', icon: 'edit' },
-    { id: 'restore-version', label: 'Restore', icon: 'undo', visible: (v) => v.archived },
-    { id: 'delete-version', label: 'Delete', icon: 'remove', visible: (v) => !v.archived },
-  ];
+  protected readonly expanded = signal('');
+  protected readonly sections = ['Notes', 'Components', 'SBOMs', 'Used by'] as const;
+  protected readonly section = signal<'Notes' | 'Components' | 'SBOMs' | 'Used by'>('Notes');
+  /** The stage columns; every version lists all active stages. */
+  protected readonly stages = computed(() => this.versions()[0]?.stages ?? []);
+  protected readonly cell = stageCell;
+  protected readonly next_ = (v: VersionInfo) => nextRelease(v.stages);
+  protected readonly symbols = {
+    published: '✓',
+    planned: '○',
+    skipped: '–',
+    rolledBack: '↺',
+    none: '–',
+  } as const;
+  protected readonly words = {
+    published: 'published',
+    planned: 'planned',
+    skipped: 'skipped',
+    rolledBack: 'rolled back',
+    none: 'not planned',
+  } as const;
 
-  protected act(v: VersionInfo, action: string): void {
-    if (action === 'edit-version') this.open(v.id);
-    else if (action === 'restore-version') void this.setArchived(v, false);
-    else void this.remove(v);
+  protected cellTitle(s: VersionInfo['stages'][number]): string {
+    const { state, date } = stageCell(s);
+    return `${s.stageName}: ${this.words[state]}${date ? ' ' + formatDate(date) : ''}`;
+  }
+
+  protected toggle(id: string): void {
+    this.section.set('Notes');
+    this.expanded.update((open) => (open === id ? '' : id));
+  }
+
+  protected release(v: VersionInfo, stageId: string): void {
+    this.actions().release(
+      {
+        serviceVersionId: v.id,
+        serviceName: this.serviceName(),
+        version: v.version,
+        stages: v.stages,
+      },
+      stageId,
+    );
   }
 
   protected back(): string[] {
@@ -235,7 +462,7 @@ export class VersionList implements OnInit {
     await this.load();
   }
 
-  private async load(): Promise<void> {
+  protected async load(): Promise<void> {
     this.loading.set(true);
     try {
       const page = await this.api.versions(this.serviceId, {

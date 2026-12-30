@@ -43,6 +43,12 @@ const EMPTY: Draft = {
   description: '',
 };
 
+/** What the plan-or-release form needs of a release. */
+export type Plannable = Pick<
+  ReleaseSummary,
+  'serviceVersionId' | 'serviceName' | 'version' | 'stages' | 'nextStage'
+>;
+
 export interface MenuRequest {
   id: string;
   x: number;
@@ -230,6 +236,14 @@ export class ReleaseActions {
     this.menu().open(request.x, request.y, items, (id) => void this.run(id, release));
   }
 
+  /** Opens the plan-or-release form with this stage chosen (REQ-VER-016). */
+  release(release: Plannable, stageId: string): void {
+    this.done.set('');
+    this.failure.set('');
+    this.undo.set(null);
+    this.openEvent(release, stageId);
+  }
+
   protected set(field: keyof Draft, value: string): void {
     this.draft.update((d) => ({ ...d, [field]: value }));
   }
@@ -304,11 +318,10 @@ export class ReleaseActions {
     void this.dialog().showModal();
   }
 
-  private openEvent(r: ReleaseSummary): void {
+  private openEvent(r: Plannable, stageId = defaultStage(r.stages, r.nextStage?.stageId)): void {
     this.stages.set(r.stages);
     // One key per opened form, so a retry of the same save records nothing twice.
     const key = crypto.randomUUID();
-    const stageId = defaultStage(r.stages, r.nextStage?.stageId);
     this.show('event', `Plan or release ${r.serviceName} ${r.version}`, { stageId }, async () => {
       const d = this.draft();
       await this.versionsApi.record(r.serviceVersionId, key, {

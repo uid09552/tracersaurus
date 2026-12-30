@@ -9,6 +9,7 @@ export interface ServiceRow {
   purl: string;
   /** `key=value` pairs, sorted, one text for display and search. */
   tags: string;
+  tagMap: Record<string, string>;
   latestVersion: string;
   archived: boolean;
   createdAt: string;
@@ -89,4 +90,28 @@ export function tagText(tags: Record<string, string> | undefined): string {
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([key, value]) => `${key}=${value}`)
     .join(', ');
+}
+
+/** The parts of a staging board that say which version is in which stage. */
+export interface StageBoard {
+  stages: readonly { id: string; name: string }[];
+  rows: readonly {
+    serviceId: string;
+    cells: readonly { stageId: string; latestReleased?: { version: string } }[];
+  }[];
+}
+
+/** Per service: `stage version` for every stage that has one, in stage order (REQ-SVC-009). */
+export function inStages(board: StageBoard): Record<string, string> {
+  return Object.fromEntries(
+    board.rows.map((row) => [
+      row.serviceId,
+      board.stages
+        .flatMap((stage) => {
+          const version = row.cells.find((c) => c.stageId === stage.id)?.latestReleased?.version;
+          return version ? [`${stage.name} ${version}`] : [];
+        })
+        .join(' · '),
+    ]),
+  );
 }

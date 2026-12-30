@@ -62,9 +62,7 @@ test.describe('services (REQ-SVC-007)', () => {
     return settings;
   }
 
-  test('the service page lists its versions on the left, without another click', async ({
-    page,
-  }) => {
+  test('the service page lists its versions first, without another click', async ({ page }) => {
     await page.setViewportSize({ width: 1600, height: 1000 });
     await mockBackend(page, user);
     await mockVersions(page);
@@ -83,9 +81,7 @@ test.describe('services (REQ-SVC-007)', () => {
     await expect(byId(page, 'new-version')).toBeVisible();
     await expect(rows.first().locator('[data-testid="edit-version"] button')).toBeVisible();
     await expect(rows.first().locator('[data-testid="delete-version"] button')).toBeVisible();
-    const versions = (await byId(page, 'versions-table').boundingBox())!;
-    const details = (await byId(page, 'detail-purl').boundingBox())!;
-    expect(versions.x).toBeLessThan(details.x);
+    await expect(byId(page, 'tab-versions')).toHaveAttribute('aria-current', 'page');
     expect(await axe(page)).toEqual([]);
   });
 
@@ -199,9 +195,9 @@ test.describe('versions (REQ-VER-008)', () => {
     const { state } = await open(page);
     const row = verRows(page).filter({ hasText: '2.3.0' });
     await row.locator('[data-testid="delete-version"] button').click();
-    await byId(page, 'confirm-ok').click();
+    await page.getByRole('dialog', { name: 'Delete version' }).getByTestId('confirm-ok').click();
     await expect.poll(() => state.versions.find((v) => v.id === V230)?.archived).toBe(true);
-    await closed(page, 'confirm-dialog');
+    await expect(page.getByRole('dialog', { name: 'Delete version' })).toBeHidden();
     await verRows(page)
       .filter({ hasText: '2.4.0' })
       .locator('[data-testid="edit-version"] button')

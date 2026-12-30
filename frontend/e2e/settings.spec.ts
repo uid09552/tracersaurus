@@ -194,7 +194,7 @@ test.describe('service detail: tags and stage rules', () => {
         archived: false,
         version: 1,
       });
-      await page.goto(`/projects/${SHOP}/services/${id}`);
+      await page.goto(`/projects/${SHOP}/services/${id}?tab=settings`);
       await expect(byId(page, 'service-title')).toHaveText('payments');
       await expect(byId(page, 'detail-purl')).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
@@ -219,6 +219,7 @@ test.describe('service detail: tags and stage rules', () => {
       .locator('[data-testid="open-service"]')
       .click();
     await expect(byId(page, 'service-title')).toHaveText('orders');
+    await byId(page, 'tab-settings').click();
     return s;
   }
 
@@ -304,7 +305,7 @@ test.describe('service detail: tags and stage rules', () => {
     await mockBackend(page, { roles: ['viewer'], projects: [{ name: 'shop', labels: [] }] });
     // keep the same in-memory data: the settings mock is registered again on the old state
     await mockSettings(page).then((fresh) => fresh.services.push(...s.services));
-    await page.goto(`/projects/${SHOP}/services/${id}`);
+    await page.goto(`/projects/${SHOP}/services/${id}?tab=settings`);
     await expect(byId(page, 'service-title')).toHaveText('orders');
     for (const control of ['save-tags', 'save-rules', 'save-service-details']) {
       await expect(byId(page, control)).toHaveCount(0);
