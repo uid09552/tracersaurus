@@ -27,6 +27,17 @@ On backend routes it also sets a request id (`X-Request-Id`), allows CORS only f
 
 **The backend decides.** The pre-check rejects bad tokens early; the backend validates every token and key again and ignores identity headers. A viewer's write is refused by the backend (403), because the gateway does not know roles.
 
+## Compression (#268)
+
+The gateway compresses with gzip the JSON answers of a listed set of `GET` paths (lists, the dependency graph, the schedule and similar) from 1 KiB, when the client sends `Accept-Encoding: gzip`. The list is the `gzip` plugin's filter in `apisix.yaml`. Callers that reach the backend directly get no compression.
+
+Two rules decide what is on the list:
+
+* **No secret next to chosen text (BREACH).** The answers that show a new API key or webhook secret are `POST`s, and only `GET` is compressed. Login routes and `/mcp` are not on the list.
+* **No `ETag`.** Compressing turns a strong `ETag` into a weak one (`W/"…"`), which `If-Match` refuses, so every later edit would fail. Single resources with an `ETag` stay uncompressed.
+
+A new `GET` endpoint stays uncompressed until it is added. Add it only if both rules hold.
+
 ## Settings (environment, no secrets in files)
 
 `BACKEND_ADDR`, `FRONTEND_ADDR`, `UI_ORIGIN`, `OIDC_ISSUER`, `OIDC_DISCOVERY_URL` (the issuer without a trailing slash plus `/.well-known/openid-configuration`; the chart derives it) and `OIDC_AUDIENCE` (the same values as the backend's `oidc_issuer` and `oidc_audience`; the audience is also the client id of the bearer pre-check), `OIDC_CLIENT_SECRET`, `TLS_SNI`, `TLS_CERT` and `TLS_KEY` (PEM contents). For the browser login: `OIDC_CLIENT_ID` (the confidential client; the chart defaults it to the audience), `OIDC_SCOPE` (`openid profile`; Auth0 adds `offline_access`), `OIDC_REDIRECT_URI` (`<UI origin>/auth/callback`), `OIDC_POST_LOGOUT_REDIRECT_URI` (`<UI origin>/signed-out`; the chart derives both) and `OIDC_SESSION_SECRET` (at least 32 random characters). In Kubernetes the secrets (`OIDC_CLIENT_SECRET`, `OIDC_SESSION_SECRET`, `TLS_KEY`) come from Secrets. APISIX reads environment variables when it starts; a changed variable needs a restart.
@@ -38,6 +49,6 @@ Behind a load balancer the client address is the balancer's, unless `nginx_confi
 ## Checks
 
 * `deploy/apisix/lint.sh` (run by `make verify`): the file ends with `#END`, no secret in a file, no wildcard CORS, `ssl_verify` on, bearer-only with `unauth_action: deny`, identity headers removed, HTTPS redirect, no Admin API; for the browser login a `Secure`, `HttpOnly`, `SameSite` cookie named `__Host-…`, PKCE, no unsupported ID token algorithms, the CSRF check, the cookie removed towards the backend, no token headers to the upstream. `lint.test.sh` shows each rule fails on a broken copy.
-* `make docker-test-gateway` (CI: `.github/workflows/gateway.yml`): starts the image with these files in front of stub backend, frontend and identity provider (`test/stub-idp.py`, a real authorization code flow that checks the client secret and the PKCE verifier) and checks the browser login (redirect with PKCE, nonce and audience, code exchange, cookie attributes, no token to the browser, token but no cookie to the backend, own credentials win over the session, CSRF 403, parallel requests during renewal, the session on a restarted gateway, logout) and: no token, a bad token, an expired one, a wrong audience or issuer, another key and `alg: none` are rejected; a valid token and an API key reach the backend; forged identity headers do not; `/healthz`, `/readyz` and `/metrics` are 404; headers, CORS, body limit, rate limit, metrics, no Admin API and no configuration errors in the log. It needs Docker, openssl, curl and python3 and uses ports 9080, 9443, 9091 and 18080 to 18082.
+* `make docker-test-gateway` (CI: `.github/workflows/gateway.yml`): starts the image with these files in front of stub backend, frontend and identity provider (`test/stub-idp.py`, a real authorization code flow that checks the client secret and the PKCE verifier) and checks the browser login (redirect with PKCE, nonce and audience, code exchange, cookie attributes, no token to the browser, token but no cookie to the backend, own credentials win over the session, CSRF 403, parallel requests during renewal, the session on a restarted gateway, logout) and: no token, a bad token, an expired one, a wrong audience or issuer, another key and `alg: none` are rejected; a valid token and an API key reach the backend; large JSON lists are compressed, while secrets, `/mcp` and resources with an `ETag` are not; forged identity headers do not; `/healthz`, `/readyz` and `/metrics` are 404; headers, CORS, body limit, rate limit, metrics, no Admin API and no configuration errors in the log. It needs Docker, openssl, curl and python3 and uses ports 9080, 9443, 9091 and 18080 to 18082.
 
 Not covered here: a viewer's write (403) needs the backend and a write operation (T2.1); the end-to-end role test runs against the [local stack](compose.md) (T1.20).

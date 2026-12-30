@@ -44,6 +44,20 @@ plugin_configs:
     plugins:
       prometheus: { prefer_name: true }
 
+      # Compression (#268), for an explicit list of GET answers only:
+      # * no secret: the answers that show a new key or webhook secret are POSTs (BREACH);
+      # * no ETag: compressing turns a strong ETag into a weak one, which If-Match refuses.
+      # A new large endpoint without an ETag is added to the list.
+      gzip:
+        _meta:
+          filter:
+            - ["request_method", "==", "GET"]
+            - ["uri", "~~", "^/api/v1/(changes|projects|releases(/[^/]+)?|schedule|timeline|packages|labels|tag-keys|projects/[^/]+/(stages|staging|services|webhooks|trains)|services/[^/]+/versions|service-versions/[^/]+/(stage-events|dependencies|dependents|dependency-graph|sboms|trains)|sboms/[^/]+(/content)?|packages/[^/]+/dependents|trains/[^/]+/(members|milestones)|webhooks/[^/]+/deliveries)$"]
+        types: ["application/json", "application/problem+json"]
+        min_length: 1024
+        comp_level: 6
+        vary: true
+
       request-id:
         header_name: X-Request-Id
         include_in_response: true
