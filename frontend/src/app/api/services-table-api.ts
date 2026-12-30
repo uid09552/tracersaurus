@@ -3,7 +3,8 @@ import { RUNTIME_CONFIG, RuntimeConfig } from '../runtime-config';
 import { AuthService } from '../auth/auth.service';
 import { makeClient, toError, type OnUnauthorized } from './api';
 import { readAll } from './paging';
-import type { ProjectPage, ServicePage } from './generated/types.gen';
+import type { ProjectPage, ServicePage, StagingBoard } from './generated/types.gen';
+import { inStages } from '../pages/services/services.logic';
 
 /** One service with the name of its project, as the services table shows it. */
 export type ServiceEntry = ServicePage['items'][number] & { projectName: string };
@@ -20,6 +21,8 @@ export interface ServicesTableApi {
   load(): Promise<ServicesTableResult>;
   create(projectId: string, body: { name: string; description?: string }): Promise<void>;
   setArchived(serviceId: string, archived: boolean): Promise<void>;
+  /** Which version of each service is in which stage, per service ID. */
+  stages(projectId: string): Promise<Record<string, string>>;
 }
 export const SERVICES_TABLE_API = new InjectionToken<ServicesTableApi>('SERVICES_TABLE_API');
 
@@ -37,6 +40,21 @@ export function createServicesTableApi(
 ): ServicesTableApi {
   const client = makeClient(config, onUnauthorized);
   return {
+    async stages(projectId) {
+      const found: Record<string, string> = {};
+      let cursor: string | undefined;
+      do {
+        const result = await client.get<{ 200: StagingBoard }>({
+          url: '/projects/{projectId}/staging',
+          path: { projectId },
+          query: { cursor, limit: 100 },
+        });
+        if (result.data === undefined) throw toError(result.error, result.response);
+        Object.assign(found, inStages(result.data));
+        cursor = result.data.nextCursor;
+      } while (cursor);
+      return found;
+    },
     async create(projectId, body) {
       const { error, response } = await client.post({
         url: '/projects/{projectId}/services',

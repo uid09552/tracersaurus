@@ -177,3 +177,26 @@ Feature: Service versions and release notes
     Then the response status is 422
     And the problem names the stages "int" and "prod"
     And "shop" has no service "billing"
+
+  @REQ-VER-015 @ui
+  Scenario: Each stage is a column
+    Given "payments 2.4.0" is released on "dev" and planned on "qa"
+    When I look at the versions of "payments"
+    Then the row of "2.4.0" shows "dev" as published and "qa" as planned with its date
+
+  @REQ-VER-016 @ui
+  Scenario: The next release starts from the table
+    Given "payments 2.4.0" is released on "dev" only
+    When I choose "Release to qa" for "2.4.0" and save
+    Then "2.4.0" is released on "qa"
+
+  @REQ-VER-016 @ui
+  Scenario: A viewer gets no release action
+    Given I am a "viewer"
+    When I look at the versions of "payments"
+    Then no release action is offered
+
+  @REQ-VER-017 @ui
+  Scenario: A version opens in place
+    When I open the row of "2.4.0"
+    Then its release notes, components, SBOMs and users are shown without leaving the page

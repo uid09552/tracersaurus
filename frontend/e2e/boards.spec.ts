@@ -19,12 +19,11 @@ async function openService(page: Page) {
     version: 1,
   });
   await mockHistory(page);
-  await page.goto(`/projects/${PROJECT}/services/${SERVICE}`);
+  await page.goto(`/projects/${PROJECT}/services/${SERVICE}?tab=settings`);
 }
 
 /** The box around the panel with this content. */
 const panel = (page: Page, id: string) => page.locator(`[data-board-item="${id}"]`);
-const left = async (page: Page, id: string) => (await panel(page, id).boundingBox())?.x ?? -1;
 
 /** Uses the drag or resize handle of the nth panel as the keyboard does. */
 async function steps(
@@ -44,19 +43,6 @@ const stored = (page: Page, view: string) =>
 
 test.describe('movable boxes (REQ-NAV-004)', () => {
   test.use({ viewport: { width: 1440, height: 900 } });
-
-  test('a moved box of the service view stays moved after a reload', async ({ page }) => {
-    await openService(page);
-    await expect(panel(page, 'rules')).toBeVisible();
-    const before = await left(page, 'tags');
-    // The third box is Tags, two columns wide: two steps put it on the right.
-    await steps(page, 'Drag handle', 2, ['ArrowRight', 'ArrowRight']);
-    await expect.poll(() => left(page, 'tags')).toBeGreaterThan(before);
-    await page.reload();
-    await mockHistory(page);
-    await expect(panel(page, 'tags')).toBeVisible();
-    await expect.poll(() => left(page, 'tags')).toBeGreaterThan(before);
-  });
 
   test('the boxes of the dashboard can be moved', async ({ page }) => {
     await mockBackend(page, { roles: ['user'], projects: [{ name: 'shop', labels: [] }] });
@@ -100,5 +86,22 @@ test.describe('curl snippets of a service (REQ-SVC-007)', () => {
     expect(scan.violations.filter((v) => ['critical', 'serious'].includes(v.impact ?? ''))).toEqual(
       [],
     );
+  });
+});
+
+test.describe('service page tabs (REQ-SVC-010)', () => {
+  test('opens on the versions, a chosen tab stays after a reload', async ({ page }) => {
+    await openService(page);
+    await page.goto(`/projects/${PROJECT}/services/${SERVICE}`);
+    await expect(page.getByTestId('versions-table')).toBeVisible();
+    await expect(page.getByTestId('snippet-register')).toHaveCount(0);
+    await page.getByTestId('tab-settings').click();
+    await expect(page).toHaveURL(/tab=settings/);
+    await expect(page.getByTestId('snippet-register')).toBeVisible();
+    await expect(page.getByTestId('rule-list')).toBeVisible();
+    await mockHistory(page);
+    await page.reload();
+    await expect(page.getByTestId('tab-settings')).toHaveAttribute('aria-current', 'page');
+    await expect(page.getByTestId('detail-purl')).toBeVisible();
   });
 });

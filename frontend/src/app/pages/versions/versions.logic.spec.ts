@@ -11,6 +11,8 @@ import {
   isPublished,
   rollbackTime,
   statusLabel,
+  nextRelease,
+  stageCell,
 } from './versions.logic';
 
 const ev = (over: Partial<EventInfo>): EventInfo => ({
@@ -158,5 +160,41 @@ describe('rolled back stages (REQ-VER-014, REQ-TRN-017)', () => {
     expect(amendTarget(events, release).id).toBe('r');
     expect(amendTarget(events, rollback).id).toBe('b');
     expect(amendTarget(events, planned).id).toBe('b');
+  });
+});
+
+describe('pipeline table (REQ-VER-015, REQ-VER-016)', () => {
+  const stage = (stageName: string, extra: object) => ({
+    stageId: stageName,
+    stageName,
+    requirement: 'optional' as const,
+    state: 'notPlanned' as const,
+    ...extra,
+  });
+  const actualAt = '2027-01-10T09:00:00Z';
+
+  it('says what each stage of a version shows', () => {
+    expect(stageCell(stage('dev', { state: 'released', actualAt }))).toEqual({
+      state: 'published',
+      date: '2027-01-10',
+    });
+    expect(stageCell(stage('qa', { state: 'planned', plannedDate: '2027-01-15' }))).toEqual({
+      state: 'planned',
+      date: '2027-01-15',
+    });
+    expect(stageCell(stage('qa', { state: 'skipped' }))).toEqual({ state: 'skipped' });
+    expect(stageCell(stage('qa', { state: 'released', actualAt, rolledBackAt: actualAt }))).toEqual(
+      { state: 'rolledBack', date: '2027-01-10' },
+    );
+    expect(stageCell(stage('prod', {}))).toEqual({ state: 'none' });
+  });
+
+  it('offers the first stage that is neither published nor skipped', () => {
+    const dev = stage('dev', { state: 'released', actualAt });
+    const qa = stage('qa', { state: 'skipped' });
+    const prod = stage('prod', { state: 'planned', plannedDate: '2027-02-01' });
+    expect(nextRelease([dev, qa, prod])?.stageName).toBe('prod');
+    expect(nextRelease([{ ...dev, rolledBackAt: actualAt }, qa, prod])?.stageName).toBe('dev');
+    expect(nextRelease([dev, qa])).toBeUndefined();
   });
 });

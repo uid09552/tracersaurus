@@ -1,5 +1,6 @@
 import { AppCheckbox, AppInput, AppSelect, AppTextarea } from '../../shared/fields';
 import { AppModal } from '../../shared/modal';
+import { tagViews } from '../../shared/tags';
 import { formatDate } from '../../shared/dates';
 import {
   CUSTOM_ELEMENTS_SCHEMA,
@@ -139,6 +140,7 @@ const RENDER_STEP = 100;
         (sorted)="sortBy(asColumn($event))"
         (linked)="follow($event.row, $event.column)"
         (acted)="act($event.row, $event.action)"
+        (tagged)="search($event)"
       >
         <!-- At the end of the table: the next rows load when the reader reaches it, not
              whenever the page has room below it. -->
@@ -260,6 +262,7 @@ export class ServicesTable implements OnInit {
       value: (r) => r.name,
       href: (r) => `/projects/${r.projectId}/services/${r.id}`,
       note: (r) => (r.archived ? 'archived' : ''),
+      detail: (r) => r.description,
     },
     {
       id: 'project',
@@ -275,15 +278,32 @@ export class ServicesTable implements OnInit {
       sortable: true,
       value: (r) => r.latestVersion,
     },
-    { id: 'purl', header: 'Purl', sortable: true, mono: true, value: (r) => r.purl },
-    { id: 'createdAt', header: 'Created', sortable: true, value: (r) => formatDate(r.createdAt) },
-    { id: 'tags', header: 'Tags', value: (r) => r.tags },
-    { id: 'description', header: 'Description', value: (r) => r.description },
+    {
+      id: 'stages',
+      header: 'In stages',
+      testid: 'service-stages',
+      // Empty until the board of the project is read, so nothing is claimed early.
+      value: (r) => this.inStages()[r.id] ?? (this.unread().has(r.projectId) ? 'unavailable' : ''),
+    },
+    {
+      id: 'tags',
+      header: 'Tags',
+      testid: 'service-tags',
+      value: (r) => r.tags,
+      tags: (r) =>
+        tagViews(r.tagMap).map((t) => ({
+          label: t.label,
+          href: t.href,
+          choose: `${t.key}=${t.value}`,
+        })),
+    },
   ];
   protected readonly actions: TableAction<ServiceRow>[] = [
     { id: 'edit', label: 'Edit', icon: 'edit' },
     { id: 'delete', label: 'Delete', icon: 'remove', visible: (r) => !r.archived },
   ];
+  private readonly inStages = signal<Record<string, string>>({});
+  private readonly unread = signal<Set<string>>(new Set());
   protected readonly filters = signal<Filters>(readQuery(new URLSearchParams()));
   protected readonly all = signal<ServiceRow[]>([]);
   protected readonly projects = signal<{ id: string; name: string }[]>([]);
@@ -297,7 +317,11 @@ export class ServicesTable implements OnInit {
   protected readonly rows = computed(() => visibleRows(this.all(), this.filters()));
   /** Rows in the DOM: the table fills up as the reader scrolls, so 1000s of rows stay fast. */
   protected readonly shown = signal(RENDER_STEP);
-  protected readonly shownRows = computed(() => this.rows().slice(0, this.shown()));
+  protected readonly shownRows = computed(() => {
+    this.inStages();
+    this.unread();
+    return this.rows().slice(0, this.shown());
+  });
   private timer: ReturnType<typeof setTimeout> | undefined;
 
   async ngOnInit(): Promise<void> {
@@ -328,6 +352,7 @@ export class ServicesTable implements OnInit {
           description: s.description ?? '',
           purl: s.purl ?? '',
           tags: tagText(s.tags),
+          tagMap: s.tags ?? {},
           latestVersion: s.latestVersion ?? '',
           archived: s.archived,
           createdAt: s.audit.createdAt.slice(0, 10),
@@ -335,10 +360,27 @@ export class ServicesTable implements OnInit {
       );
       this.projects.set(result.projects);
       this.cut.set(result.cut);
+      void this.loadStages(result.projects);
     } catch (e) {
       this.error.set(e instanceof ApiError ? e : new ApiError(0, 'Request failed'));
     } finally {
       this.loading.set(false);
+    }
+  }
+
+  /** One staging board per project, a few at a time; a failed one is said, not left empty. */
+  private async loadStages(projects: readonly { id: string }[]): Promise<void> {
+    for (let at = 0; at < projects.length; at += 5) {
+      await Promise.all(
+        projects.slice(at, at + 5).map(async ({ id }) => {
+          try {
+            const found = await this.api.stages(id);
+            this.inStages.update((all) => ({ ...all, ...found }));
+          } catch {
+            this.unread.update((all) => new Set(all).add(id));
+          }
+        }),
+      );
     }
   }
 

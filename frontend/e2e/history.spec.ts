@@ -66,7 +66,7 @@ test.describe('REQ-AUD-004: history where the record is shown', () => {
       version: 1,
     });
     const asked = await mockHistory(page);
-    await page.goto(`/projects/${PROJECT}/services/${SERVICE}`);
+    await page.goto(`/projects/${PROJECT}/services/${SERVICE}?tab=history`);
     await expect(rows(page)).toHaveCount(2);
     expect(asked[0].get('serviceId')).toBe(SERVICE);
   });

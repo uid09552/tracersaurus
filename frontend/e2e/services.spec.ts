@@ -10,7 +10,7 @@ const header = (page: Page, name: string) =>
     .locator('th')
     .filter({ hasText: new RegExp(`^${name}$`) })
     .first();
-const names = (page: Page) => byId(page, 'service-name').allTextContents();
+const names = (page: Page) => page.locator('[data-testid="service-name"] a').allTextContents();
 
 const SHOP = '00000000-0000-4000-8000-000000000001';
 const WEB = '00000000-0000-4000-8000-000000000002';
@@ -74,10 +74,55 @@ async function open(page: Page, path: string, fail = false) {
     const id = /projects\/([0-9a-f-]+)\/services/.exec(route.request().url())?.[1] ?? '';
     return route.fulfill({ json: { items: SERVICES[id] ?? [] } });
   });
+  // The staging board of the shop: payments has 2.9.0 in prod and 2.10.0 in dev.
+  await page.route(/\/api\/v1\/projects\/([0-9a-f-]+)\/staging(\?.*)?$/, (route) => {
+    const id = /projects\/([0-9a-f-]+)\/staging/.exec(route.request().url())?.[1] ?? '';
+    const released = (version: string) => ({
+      latestReleased: { serviceVersionId: version, version, actualAt: '2027-01-05T10:00:00Z' },
+    });
+    const rows =
+      id === SHOP
+        ? [
+            {
+              serviceId: '00000000-0000-4000-8000-000000000a01',
+              serviceName: 'payments',
+              cells: [
+                { stageId: 'd', requirement: 'optional', ...released('2.10.0') },
+                { stageId: 'p', requirement: 'mandatory', ...released('2.9.0') },
+              ],
+            },
+          ]
+        : [];
+    return route.fulfill({
+      json: {
+        projectId: id,
+        stages: [
+          { id: 'd', name: 'dev', position: 1 },
+          { id: 'p', name: 'prod', position: 2 },
+        ],
+        rows,
+      },
+    });
+  });
   await page.goto(path);
 }
 
 test.describe('services table', () => {
+  test('REQ-SVC-009: a line shows the version in each stage', async ({ page }) => {
+    await open(page, '/services');
+    const payments = svcRows(page).filter({ hasText: 'payments' });
+    await expect(payments.getByTestId('service-stages')).toHaveText('dev 2.10.0 · prod 2.9.0');
+    await expect(header(page, 'Purl')).toHaveCount(0);
+    await expect(header(page, 'Created')).toHaveCount(0);
+  });
+
+  test('REQ-SVC-009: choosing a tag narrows the list', async ({ page }) => {
+    await open(page, '/services');
+    await page.getByRole('button', { name: 'team: checkout' }).click();
+    await expect(page.locator('[data-testid="service-name"] a')).toHaveText(['payments']);
+    await expect(page).toHaveURL(/q=team%3Dcheckout|q=team=checkout/);
+  });
+
   test('lists the services of every project in one table, archived ones hidden', async ({
     page,
   }) => {
@@ -87,8 +132,8 @@ test.describe('services table', () => {
     const payments = svcRows(page).filter({ hasText: 'payments' });
     await expect(payments).toContainText('shop');
     await expect(payments).toContainText('2.10.0');
-    await expect(payments).toContainText('pkg:generic/acme/payments');
-    await expect(payments).toContainText('team=checkout');
+    await expect(payments).toContainText('Takes the money');
+    await expect(payments.getByTestId('service-tags')).toContainText('team: checkout');
     await expect(byId(page, 'row-count')).toHaveText('3 of 3 services');
   });
 

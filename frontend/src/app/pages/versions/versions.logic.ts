@@ -73,6 +73,27 @@ export function isDone(s: ReleaseStatus): boolean {
   return isPublished(s) || s.state === 'skipped';
 }
 
+export interface StageCell {
+  state: 'published' | 'planned' | 'skipped' | 'rolledBack' | 'none';
+  /** `YYYY-MM-DD`: released on, planned for, or rolled back on. */
+  date?: string;
+}
+
+/** What a stage column of the versions table shows for one version (REQ-VER-015). */
+export function stageCell(
+  s: ReleaseStatus & { plannedDate?: string; actualAt?: string },
+): StageCell {
+  if (s.rolledBackAt) return { state: 'rolledBack', date: s.rolledBackAt.slice(0, 10) };
+  if (s.state === 'released') return { state: 'published', date: s.actualAt?.slice(0, 10) };
+  if (s.state === 'planned') return { state: 'planned', date: s.plannedDate };
+  return { state: s.state === 'skipped' ? 'skipped' : 'none' };
+}
+
+/** The stage a version is released to next (REQ-VER-016). */
+export function nextRelease<S extends ReleaseStatus>(stages: readonly S[]): S | undefined {
+  return stages.find((s) => !isDone(s));
+}
+
 export function statusLabel(s: ReleaseStatus): string {
   return s.rolledBackAt ? 'Rolled back' : stateLabel(s.state);
 }

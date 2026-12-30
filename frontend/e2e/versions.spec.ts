@@ -78,8 +78,9 @@ test.describe('version list', () => {
     await open(page, user, list);
     await expect(byId(page, 'versions-title')).toHaveText('payments versions');
     await expect(byId(page, 'version-link')).toHaveText(['2.4.0', '2.3.0']);
-    await expect(byId(page, 'version-stages').first()).toContainText('dev: published');
-    await expect(byId(page, 'version-stages').first()).toContainText('qa: planned');
+    const first = verRows(page).first();
+    await expect(first.locator('[data-stage="dev"]')).toHaveAttribute('title', /^dev: published/);
+    await expect(first.locator('[data-stage="qa"]')).toHaveAttribute('title', /^qa: planned/);
     await byId(page, 'include-archived').click();
     await expect(byId(page, 'version-link')).toHaveText(['2.4.0', '2.3.0', '2.2.0']);
     await expect(byId(page, 'version-status').last()).toHaveText('Withdrawn');
@@ -96,9 +97,50 @@ test.describe('version list', () => {
       recordedAt: '2027-01-11T11:00:00Z',
     });
     await page.goto(list);
-    const step = byId(page, 'version-stages').first().locator('li.step-rolledBack');
+    const step = verRows(page).first().locator('[data-stage="dev"]');
+    await expect(step).toHaveAttribute('data-state', 'rolledBack');
     await expect(step).toHaveAttribute('title', 'dev: rolled back 11-01-2027');
     await expect(byId(page, 'version-link')).toHaveText(['2.4.0', '2.3.0']);
+  });
+
+  test('REQ-VER-015: each stage is a column', async ({ page }) => {
+    await open(page, user, list);
+    const table = byId(page, 'versions-table');
+    await expect(table.locator('th')).toContainText(['Version', 'dev', 'qa', 'prod']);
+    const row = verRows(page).first();
+    await expect(row.locator('[data-stage="dev"]')).toHaveAttribute('data-state', 'published');
+    await expect(row.locator('[data-stage="qa"]')).toHaveAttribute('data-state', 'planned');
+    await expect(row.locator('[data-stage="qa"]')).toContainText('15-01-2027');
+  });
+
+  test('REQ-VER-016: the next release starts from the table', async ({ page }) => {
+    const state = await open(page, user, list);
+    await page.clock.setFixedTime(new Date('2027-01-20T12:00:00Z'));
+    const row = verRows(page).first();
+    await row.getByRole('button', { name: 'Release to qa: version 2.4.0' }).click();
+    expect(state.writes).toEqual([]);
+    await byId(page, 'row-save').click();
+    await expect(row.locator('[data-stage="qa"]')).toHaveAttribute('data-state', 'published');
+    expect(state.writes).toHaveLength(1);
+    expect(state.writes[0]?.body).toMatchObject({ kind: 'released', stageId: STAGES[1].id });
+  });
+
+  test('REQ-VER-016: a viewer gets no release action', async ({ page }) => {
+    await open(page, { roles: ['viewer'] }, list);
+    await expect(byId(page, 'version-link').first()).toBeVisible();
+    await expect(byId(page, 'release-next')).toHaveCount(0);
+  });
+
+  test('REQ-VER-017: a version opens in place', async ({ page }) => {
+    await open(page, user, list);
+    await page.getByRole('button', { name: 'Show details of 2.3.0' }).click();
+    const details = byId(page, 'version-expanded');
+    await expect(details).toContainText('Fixes.');
+    for (const tab of ['Components', 'SBOMs', 'Used by']) {
+      await expect(details.getByRole('button', { name: tab })).toBeVisible();
+    }
+    await expect(details.getByRole('link', { name: 'Open full page' })).toBeVisible();
+    await expect(page).toHaveURL(/\/versions$/);
   });
 
   test('REQ-NAV-009: a version links to its page', async ({ page }) => {

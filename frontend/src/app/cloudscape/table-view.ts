@@ -23,6 +23,10 @@ export interface TableColumn<R> {
   sub?: (row: R) => string;
   /** Chips shown after the text; one with `muted` is weak, with that note as its tooltip. */
   badges?: (row: R) => readonly (string | { text: string; muted: string })[];
+  /** Weak text on the same line, cut off when long. */
+  detail?: (row: R) => string;
+  /** Tag chips instead of the text: a link opens, any other is chosen. */
+  tags?: (row: R) => readonly { label: string; href?: string; choose: string }[];
   /** Stages shown as circles on a line, instead of the text. */
   steps?: (row: R) => { label: string; items: readonly Step[] };
   /** When it returns a note, the cell is shown weak with the note as its tooltip. */
@@ -55,6 +59,7 @@ export interface TableViewProps<R extends { id: string }> {
   sortDescending: boolean;
   onSort: (columnId: string) => void;
   onLink: (row: R, columnId: string) => void;
+  onTag: (row: R, choose: string) => void;
   onAction: (row: R, actionId: string) => void;
   onOpen: (row: R) => void;
   onFooterHost: (el: HTMLElement | null) => void;
@@ -81,7 +86,39 @@ function definitions<R extends { id: string }>(
       if (steps) {
         return h('div', { 'data-testid': c.testid }, stageStepsView(steps.label, steps.items));
       }
+      const tags = c.tags?.(row);
+      if (tags) {
+        return h(
+          'span',
+          { 'data-testid': c.testid, className: 'tag-chips' },
+          ...tags.map((t) =>
+            t.href
+              ? h(
+                  'a',
+                  {
+                    key: t.label,
+                    className: 'tag-chip',
+                    href: t.href,
+                    target: '_blank',
+                    rel: 'noopener noreferrer',
+                  },
+                  t.label,
+                )
+              : h(
+                  'button',
+                  {
+                    key: t.label,
+                    type: 'button',
+                    className: 'tag-chip',
+                    onClick: () => p.onTag(row, t.choose),
+                  },
+                  t.label,
+                ),
+          ),
+        );
+      }
       const text = c.value(row);
+      const detail = c.detail?.(row);
       const note = c.note?.(row);
       const sub = c.sub?.(row);
       const badges = c.badges?.(row) ?? [];
@@ -111,6 +148,25 @@ function definitions<R extends { id: string }>(
           onDoubleClick: c.opens ? () => p.onOpen(row) : undefined,
         },
         body,
+        detail
+          ? h(
+              'span',
+              {
+                title: detail,
+                style: {
+                  ...WEAK,
+                  display: 'inline-block',
+                  maxWidth: '18rem',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
+                  verticalAlign: 'bottom',
+                  marginInlineStart: '0.5rem',
+                },
+              },
+              detail,
+            )
+          : null,
         note ? h(Box, { variant: 'small', color: 'text-status-inactive' }, ` ${note}`) : null,
         sub ? h(Box, { variant: 'small', color: 'text-body-secondary' }, sub) : null,
         badges.length > 0

@@ -72,3 +72,23 @@ Feature: Services and stage rules
     Given I look at a service
     Then a curl command for a new version of it is shown
     And the command takes the API key from a placeholder
+
+  @REQ-SVC-009 @ui
+  Scenario: The Services list shows where each service stands
+    Given "payments 2.3.0" is released to "prod" and "payments 2.4.0" to "dev"
+    When I open the Services list
+    Then the line of "payments" shows "dev 2.4.0" and "prod 2.3.0"
+
+  @REQ-SVC-009 @ui
+  Scenario: A tag narrows the Services list
+    Given "payments" has the tag "team" with the value "checkout"
+    When I choose that tag on the Services list
+    Then only services with that tag are listed
+
+  @REQ-SVC-010 @ui
+  Scenario: The service page opens with its versions
+    Given I look at a service
+    Then its versions are shown
+    When I open "Settings"
+    Then its details, tags, stage rules and API snippets are shown
+    And a reload shows "Settings" again
