@@ -12,6 +12,7 @@ const dayOfWeek = (ms: number) => (new Date(ms).getUTCDay() + 6) % 7;
 /** The stage status fields the timeline reads. */
 export interface StageLike {
   stageName: string;
+  state?: string;
   plannedDate?: string;
   actualAt?: string;
   /** Set while the released version is rolled back from the stage. */

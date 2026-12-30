@@ -30,7 +30,7 @@ The main dashboard is the first page after login. It shows the service versions 
 | REQ-DSH-019 | Selecting a dependency row shows its details and puts its version in the URL, like any row. |
 | REQ-DSH-020 | A service version already on the path to the root is shown marked "already shown" and does not expand again. |
 | REQ-DSH-021 | The timeline has one column per ISO week from the week of the train's start to the week of its end, with week labels (the first day of the week as day-month, such as `07-12`; changed from the week number, and later from month-day, at the owner's request in the session), stage bands above the weeks for the selected stages, one bar per stage date in the week of that date (actual solid, planned outlined), and a marker for today. The table of stage dates stays available as the text alternative. |
-| REQ-DSH-022 | The overview shows the train name and, per stage, whether it is done (every member that has the stage has an actual date) or expected on the latest planned date. |
+| REQ-DSH-022 | The overview shows the train name and, per stage, whether it is done, skipped or expected on the latest planned date. Members that skipped a stage are not counted for it. The stage is done when every other member that has it has an actual date and is not rolled back, and skipped when every member that has it skipped it. |
 | REQ-DSH-023 | Related releases list the project's other release trains with their dates. Choosing one selects it. |
 | REQ-DSH-024 | A failed load of the train list shows the error state with the `traceId` in the overview, and the release table stays when the train is named in the URL. |
 | REQ-DSH-025 | The dependency graph (Service view) shows the selected service version and the service versions it depends on, transitively, as nodes with directed edges; the selected one is marked. It is drawn with Cytoscape. |
@@ -55,4 +55,4 @@ The main dashboard is the first page after login. It shows the service versions 
 | REQ-DSH-046 | The release trains above and the services below start scrolled so that today is in view. While the days scroll horizontally, the train name and status, and the service and version columns, stay in place. A range without today starts at its beginning. |
 | REQ-DSH-047 | The main view uses the whole width of the window next to the navigation. |
 | REQ-DSH-033 | Each stage bar on the timeline shows its date (day-month): the actual date, else the planned one. |
-| REQ-DSH-032 | **Proposed, not yet approved.** The overview names the train's status next to its name: "Released" when every stage is done, "Delayed" when a stage is still expected on a date before today, otherwise "On Track". |
+| REQ-DSH-032 | **Proposed, not yet approved.** The overview names the train's status next to its name: "Released" when every stage is done or skipped, "Delayed" when a stage is still expected on a date before today, otherwise "On Track". |

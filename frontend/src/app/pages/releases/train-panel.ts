@@ -21,7 +21,7 @@ import { stageOrder } from './release-view.logic';
 type Tab = 'Overview' | 'Services' | 'Stages';
 
 const STATUS = { released: 'Released', delayed: 'Delayed', 'on-track': 'On track' };
-const STAGE = { done: 'Completed', expected: 'Planned', open: 'Open' };
+const STAGE = { done: 'Completed', skipped: 'Skipped', expected: 'Planned', open: 'Open' };
 
 /**
  * One release train beside the calendar (REQ-SCH-009). Status and stage

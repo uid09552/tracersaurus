@@ -194,6 +194,21 @@ Feature: Main dashboard: release train status by stage
     And "dev" and "qa" are shown as done
     And "prod" is shown as expected on "2026-12-29"
 
+  @REQ-DSH-022
+  Scenario: A member that skipped a stage does not hold the train back
+    Given "orders 2.16.0" was released to "qa" and "prod"
+    And "search 1.3.0" skipped "qa" and was released to "prod"
+    When I open the dashboard for "RTrain-2026.12" in "shop"
+    Then "qa" and "prod" are shown as done
+    And the train is shown as "Released"
+
+  @REQ-DSH-022
+  Scenario: A stage that every member skipped shows as skipped
+    Given every member of "RTrain-2026.12" skipped "qa" and was released to "prod"
+    When I open the dashboard for "RTrain-2026.12" in "shop"
+    Then "qa" is shown as skipped
+    And the train is shown as "Released"
+
   @REQ-DSH-023
   Scenario: Related releases list the other trains of the project
     Given the project "shop" has the release trains "RTrain-2026.11" and "RTrain-2026.10"

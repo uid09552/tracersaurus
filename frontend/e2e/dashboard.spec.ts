@@ -393,6 +393,44 @@ test.describe('overview', () => {
     await expect(step('prod')).toContainText('Expected 29-12-2026');
   });
 
+  const releasedTo = (stage: string) =>
+    stageOf(stage, { state: 'released', actualAt: '2026-12-09T09:00:00Z' });
+  const skippedQa = stageOf('qa', { state: 'skipped' });
+  const progressStep = (page: Page, stage: string) =>
+    page.locator(`[data-testid="progress-step"][data-stage="${stage}"]`);
+
+  test('REQ-DSH-022: a member that skipped a stage does not hold the train back', async ({
+    page,
+  }) => {
+    await open(page, user, dashboard(TRAIN), {
+      members: {
+        [TRAIN]: [
+          versionOf(V_ORDERS, 'orders', '2.16.0', [releasedTo('qa'), releasedTo('prod')]),
+          versionOf('00000000-0000-4000-8000-000000009999', 'search', '1.3.0', [
+            skippedQa,
+            releasedTo('prod'),
+          ]),
+        ],
+      },
+    });
+
+    await expect(progressStep(page, 'qa')).toHaveAttribute('data-state', 'done');
+    await expect(progressStep(page, 'prod')).toHaveAttribute('data-state', 'done');
+    await expect(byId(page, 'train-status')).toContainText('Released');
+  });
+
+  test('REQ-DSH-022: a stage that every member skipped shows as skipped', async ({ page }) => {
+    await open(page, user, dashboard(TRAIN), {
+      members: {
+        [TRAIN]: [versionOf(V_ORDERS, 'orders', '2.16.0', [skippedQa, releasedTo('prod')])],
+      },
+    });
+
+    await expect(progressStep(page, 'qa')).toHaveAttribute('data-state', 'skipped');
+    await expect(progressStep(page, 'qa')).toContainText('Skipped');
+    await expect(byId(page, 'train-status')).toContainText('Released');
+  });
+
   test('REQ-DSH-023: related releases list the other trains and select one', async ({ page }) => {
     await open(page, user, dashboard(TRAIN));
 
