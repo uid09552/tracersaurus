@@ -40,6 +40,33 @@ describe('progressOf (REQ-DSH-022)', () => {
   });
 });
 
+describe('skipped stages (REQ-DSH-022)', () => {
+  const released = { stageName: 'qa', state: 'released', actualAt: '2026-12-09T09:00:00Z' };
+  const skipped = { stageName: 'qa', state: 'skipped' };
+  const statusOf = (rows: Parameters<typeof progressOf>[0]) => {
+    const progress = progressOf(rows, ['qa']);
+    return [progress[0].state, trainStatus(progress, '2026-12-14')];
+  };
+
+  it('is done when every member that did not skip the stage has an actual date', () => {
+    expect(statusOf([[released], [skipped]])).toEqual(['done', 'released']);
+  });
+
+  it('is skipped when every member skipped the stage, and does not hold the train back', () => {
+    expect(statusOf([[skipped], [skipped]])).toEqual(['skipped', 'released']);
+  });
+
+  it('ignores a plan date left on a skipped stage', () => {
+    const rows = [[{ ...skipped, plannedDate: '2026-12-01' }], [released]];
+    expect(statusOf(rows)).toEqual(['done', 'released']);
+  });
+
+  it('is not done while another member is rolled back', () => {
+    const rolledBack = { ...released, rolledBackAt: '2026-12-10T09:00:00Z' };
+    expect(statusOf([[skipped], [rolledBack]])).toEqual(['open', 'on-track']);
+  });
+});
+
 describe('relatedTrains (REQ-DSH-023)', () => {
   const trains = [
     { id: 'a', name: 'RTrain-2026.10', startDate: '2026-10-01', endDate: '2026-11-03' },

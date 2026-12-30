@@ -202,6 +202,7 @@ const LABEL: Record<TrainStatus, string> = {
       background: #55c27e;
       box-shadow: 0 0 0 1px #55c27e;
     }
+    .step.skipped .dot,
     .step.expected .dot,
     .step.open .dot {
       background: var(--cs-container);
@@ -328,6 +329,7 @@ export class TrainOverview {
 
   protected text(p: StageProgress): string {
     if (p.state === 'done') return '✓ Done';
+    if (p.state === 'skipped') return 'Skipped';
     return p.state === 'expected' ? `Expected ${formatDate(p.date)}` : 'No date yet';
   }
 }
