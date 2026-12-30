@@ -278,6 +278,7 @@ import { Icon } from '../dashboard/icon';
     }
     .scroll {
       overflow-x: auto;
+      container-type: inline-size;
     }
     table {
       width: 100%;
@@ -359,6 +360,48 @@ import { Icon } from '../dashboard/icon';
       height: 1px;
       overflow: hidden;
       clip-path: inset(50%);
+    }
+    /* Too narrow for the stage columns (phones): one block per version. */
+    @container (max-width: 56rem) {
+      table,
+      tbody,
+      td {
+        display: block;
+      }
+      thead {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+      }
+      tr {
+        display: flex;
+        flex-wrap: wrap;
+        padding-block: 0.4rem;
+        border-bottom: 1px solid var(--cs-border);
+      }
+      td {
+        box-sizing: border-box;
+        border-bottom: 0;
+        padding-block: 0.15rem;
+      }
+      td.version,
+      td.actions,
+      .details td {
+        flex: 0 0 100%;
+        min-width: 0;
+      }
+      td.stage {
+        flex: 0 0 50%;
+      }
+      td.stage::before {
+        content: attr(data-stage) ' ';
+        color: var(--cs-secondary);
+      }
+      .actions {
+        text-align: start;
+      }
     }
   `,
 })

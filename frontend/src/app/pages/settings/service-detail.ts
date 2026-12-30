@@ -257,13 +257,17 @@ import { ServiceSnippets } from './service-snippets';
     .hint {
       color: var(--theme-color-soft-text);
     }
-    .form-split {
-      grid-template-columns: minmax(0, 1fr);
-      gap: var(--theme-space-3, 0.75rem);
+    .settings .form-split {
+      display: flex;
+      flex-direction: column;
+      gap: 1rem;
     }
-    .form-split > :last-child {
+    .settings .form-split > :last-child {
       padding-inline-start: 0;
       border-inline-start: 0;
+    }
+    .settings .form-actions {
+      align-self: flex-start;
     }
     .form-split ix-input,
     .form-split ix-textarea {
