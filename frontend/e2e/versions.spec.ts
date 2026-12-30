@@ -113,6 +113,20 @@ test.describe('version list', () => {
     await expect(row.locator('[data-stage="qa"]')).toContainText('15-01-2027');
   });
 
+  test('REQ-VER-015: on a phone every stage and action is visible without scrolling sideways', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await open(page, user, list);
+    const row = verRows(page).first();
+    await expect(row.locator('[data-stage="prod"]')).toBeInViewport({ ratio: 1 });
+    await expect(row.getByTestId('release-next')).toBeInViewport({ ratio: 1 });
+    await expect(row.getByTestId('delete-version')).toBeInViewport({ ratio: 1 });
+    // Only the table: the shell's header menu at this width is not part of this view.
+    const scan = await new AxeBuilder({ page }).include('[data-testid="versions-table"]').analyze();
+    expect(scan.violations.map((v) => v.id)).toEqual([]);
+  });
+
   test('REQ-VER-016: the next release starts from the table', async ({ page }) => {
     const state = await open(page, user, list);
     await page.clock.setFixedTime(new Date('2027-01-20T12:00:00Z'));
