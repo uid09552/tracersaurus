@@ -990,19 +990,22 @@ export class Dashboard implements OnInit, OnDestroy {
       const switched = this.loadedProject !== undefined;
       this.loadedProject = project;
       this.stageData.sync(project, []);
-      // Switching projects keeps the timeline component, so ask for its range
-      // again. On the first load it asks itself.
-      if (switched) this.retryTimeline();
       this.trains.set([]);
       this.members.set([]);
       this.detail.set(undefined);
       this.failure.set(null);
       this.loadedTrain = undefined;
       this.loadedVersion = undefined;
-      this.windows.set({});
-      this.milestones.set({});
-      this.timelineError.set(null);
-      this.timelineTruncated.set(false);
+      // Switching projects keeps the timeline component, so drop the old
+      // project's data and ask for its range again. On the first load the
+      // component asks itself, and its answer may already be here.
+      if (switched) {
+        this.windows.set({});
+        this.milestones.set({});
+        this.timelineError.set(null);
+        this.timelineTruncated.set(false);
+        this.retryTimeline();
+      }
       await this.loadTrains(project);
       if (project !== this.projectId()) return;
       this.stageData.sync(
