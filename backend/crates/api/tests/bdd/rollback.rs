@@ -1,5 +1,6 @@
 //! Steps of `rollback.feature`: releases taken back from a stage.
 
+use std::pin::Pin;
 use std::{
     collections::HashMap,
     sync::{Mutex, PoisonError},
@@ -10,7 +11,7 @@ use cucumber::{given, then, when};
 use serde_json::{Value, json};
 use tower::ServiceExt;
 use tracersaurus_application::dependents::{
-    DependentError, DependentRepository, DependentRow, DependentSet, DependentTarget,
+    DependentError, DependentRepository, DependentRow, DependentSet, DependentTarget, Published,
 };
 use tracersaurus_domain::{TenantId, parse_rfc3339};
 
@@ -26,6 +27,15 @@ const PROD: &str = "prod";
 pub struct Contents(Mutex<HashMap<String, Vec<DependentRow>>>);
 
 impl DependentRepository for Contents {
+    fn published_at<'a>(
+        &'a self,
+        _: &'a TenantId,
+        _: &'a [String],
+        _: std::time::SystemTime,
+    ) -> Pin<Box<dyn Future<Output = Result<Published, DependentError>> + Send + 'a>> {
+        Box::pin(async { Ok(Published::new()) })
+    }
+
     fn find<'a>(
         &'a self,
         _: &'a TenantId,

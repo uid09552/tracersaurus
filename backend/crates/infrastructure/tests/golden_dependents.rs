@@ -351,6 +351,7 @@ async fn the_dependents_match_the_golden_answers() -> TestResult {
             include_archived: true,
             limit: 100,
             after: None,
+            as_of: None,
         };
         let result = if let Some(key) = params["package"].as_str() {
             let tenant = tenant_of(text(case, "as")?).ok_or("tenant")?;
@@ -481,6 +482,7 @@ async fn the_dependents_match_the_golden_answers() -> TestResult {
                     include_archived: true,
                     limit: 100,
                     after: None,
+                    as_of: None,
                 },
             )
             .await

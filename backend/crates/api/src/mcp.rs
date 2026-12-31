@@ -389,6 +389,7 @@ fn tools() -> Vec<Tool> {
             "Which service versions contain a package.",
             "/packages/{packageId}/dependents",
             &[
+                "asOf",
                 "includeArchived",
                 "transitive",
                 "projectId",

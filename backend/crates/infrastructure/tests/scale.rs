@@ -299,6 +299,11 @@ fn overview_data(t: &str) -> Vec<String> {
 
 #[tokio::test]
 async fn reads_stay_fast_with_very_many_versions() -> TestResult {
+    // A failed query is only logged; without this a failure says just "Unavailable".
+    let _ = tracing_subscriber::fmt()
+        .with_max_level(tracing_subscriber::filter::LevelFilter::WARN)
+        .with_test_writer()
+        .try_init();
     let n = versions_per_service();
     let db = TestDb::create().await?;
     db::migrate(&db.url).await?;
@@ -636,6 +641,7 @@ async fn reads_stay_fast_with_very_many_versions() -> TestResult {
         include_archived: false,
         limit: 50,
         after: None,
+        as_of: None,
     };
     for (name, transitive, limit) in [
         ("dependents of a package everything uses", false, 500),
@@ -653,6 +659,28 @@ async fn reads_stay_fast_with_very_many_versions() -> TestResult {
         .await?;
         check(name, taken, limit);
     }
+    // The stage with the most publications, at a time after all of them (#289).
+    let published: Id = sql_query(
+        "SELECT stage_id::text AS id FROM stage_publications \
+         GROUP BY stage_id ORDER BY count(*) DESC, stage_id LIMIT 1",
+    )
+    .get_result(&mut owner)
+    .await?;
+    let past = DependentQuery {
+        stage_id: Some(published.id.clone()),
+        as_of: Some(std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(1_894_665_600)),
+        ..reverse(false)
+    };
+    let taken = slowest(async || {
+        let page = dependents
+            .of_package(&context, &popular.id, past.clone())
+            .await
+            .map_err(|e| format!("{e:?}"))?;
+        assert!(!page.items.is_empty());
+        Ok(())
+    })
+    .await?;
+    check("dependents of that package on a past date", taken, 1000);
     let taken = slowest(async || {
         dependents
             .of_service_version(&context, &root.id, reverse(true))

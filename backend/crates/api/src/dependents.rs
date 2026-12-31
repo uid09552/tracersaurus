@@ -2,7 +2,7 @@
 //! handlers only translate HTTP; the traversal is behind the application's
 //! [`Dependents`] use case.
 
-use std::sync::Arc;
+use std::{sync::Arc, time::SystemTime};
 
 use axum::{
     Extension, Json,
@@ -15,7 +15,7 @@ use tracersaurus_application::{
     auth::AuthContext,
     dependents::{DependentError, DependentItem, DependentPage, DependentQuery, Dependents},
 };
-use tracersaurus_domain::Role;
+use tracersaurus_domain::{Role, parse_rfc3339, rfc3339, truncate_to_micros, unix_micros};
 use utoipa::ToSchema;
 
 use crate::{
@@ -33,6 +33,7 @@ const DEPENDENT_QUERY: QuerySpec = QuerySpec {
         ("projectId", false),
         ("stageId", false),
         ("includeArchived", false),
+        ("asOf", false),
     ],
 };
 
@@ -100,6 +101,10 @@ pub(crate) struct DependentPageView {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     archived_hidden: Option<u32>,
+    /// The requested time, on a past list only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false, schema_with = a_string)]
+    as_of: Option<String>,
 }
 
 fn view(item: &DependentItem) -> DependentView {
@@ -126,6 +131,10 @@ fn problem(error: DependentError) -> ApiError {
     match error {
         DependentError::NotFound => ApiError::not_found(),
         DependentError::BadCursor => ApiError::invalid_cursor(),
+        DependentError::StageRequired => ApiError::unprocessable(vec![FieldError::new(
+            "#/query/asOf".to_owned(),
+            "needs stageId",
+        )]),
         DependentError::Unavailable => ApiError::from_status(StatusCode::SERVICE_UNAVAILABLE),
     }
 }
@@ -143,10 +152,21 @@ fn flag(text: Option<&str>, name: &str) -> Result<bool, ApiError> {
 
 fn query_of(uri: &Uri) -> Result<DependentQuery, ApiError> {
     let parsed = DEPENDENT_QUERY.parse(uri)?;
-    let after = match parsed.cursor.as_ref().map(Cursor::values) {
+    let as_of = match parsed.filter_value("asOf") {
         None => None,
-        Some([id]) => Some(id.clone()),
-        Some(_) => return Err(ApiError::invalid_cursor()),
+        Some(text) => Some(parse_rfc3339(text).map(truncate_to_micros).ok_or_else(|| {
+            ApiError::validation(vec![FieldError::new(
+                "#/query/asOf".to_owned(),
+                tracersaurus_domain::NOT_A_TIME,
+            )])
+        })?),
+    };
+    // A cursor of a past list carries its time, and fits no other.
+    let after = match (parsed.cursor.as_ref().map(Cursor::values), as_of) {
+        (None, _) => None,
+        (Some([id]), None) => Some(id.clone()),
+        (Some([id, time]), Some(at)) if *time == unix_micros(at).to_string() => Some(id.clone()),
+        (Some(_), _) => return Err(ApiError::invalid_cursor()),
     };
     // An ID that is not one, or is unknown, matches nothing (an empty page, never an error).
     let id_filter = |name: &str| -> Result<Option<String>, ApiError> {
@@ -159,16 +179,19 @@ fn query_of(uri: &Uri) -> Result<DependentQuery, ApiError> {
         include_archived: flag(parsed.filter_value("includeArchived"), "includeArchived")?,
         limit: parsed.limit,
         after,
+        as_of,
     })
 }
 
-fn page_view(page: &DependentPage) -> Json<DependentPageView> {
+fn page_view(page: &DependentPage, as_of: Option<SystemTime>) -> Json<DependentPageView> {
     Json(DependentPageView {
         items: page.items.iter().map(view).collect(),
-        next_cursor: page
-            .next_after
-            .as_ref()
-            .map(|id| Cursor::new(vec![id.clone()]).encode()),
+        next_cursor: page.next_after.as_ref().map(|id| {
+            let mut values = vec![id.clone()];
+            values.extend(as_of.map(|at| unix_micros(at).to_string()));
+            Cursor::new(values).encode()
+        }),
+        as_of: as_of.map(rfc3339),
         truncated: page.truncated,
         archived_hidden: page.archived_hidden,
     })
@@ -185,6 +208,7 @@ fn page_view(page: &DependentPage) -> Json<DependentPageView> {
         (status = 400, description = "Bad request"),
         (status = 401, description = "Unauthorized"),
         (status = 404, description = "Not found"),
+        (status = 422, description = "asOf without stageId"),
         (status = 429, description = "Too many requests"),
     )
 )]
@@ -195,11 +219,12 @@ async fn list_package_dependents(
     uri: &Uri,
 ) -> Result<Json<DependentPageView>, ApiError> {
     let query = query_of(uri)?;
+    let as_of = query.as_of;
     let page = dependents
         .of_package(context, id, query)
         .await
         .map_err(problem)?;
-    Ok(page_view(&page))
+    Ok(page_view(&page, as_of))
 }
 
 /// `GET /service-versions/{serviceVersionId}/dependents`.
@@ -223,9 +248,16 @@ async fn list_service_version_dependents(
     uri: &Uri,
 ) -> Result<Json<DependentPageView>, ApiError> {
     let query = query_of(uri)?;
+    // The past date is offered for packages only.
+    if query.as_of.is_some() {
+        return Err(ApiError::validation(vec![FieldError::new(
+            "#/query/asOf".to_owned(),
+            "is for the dependents of packages",
+        )]));
+    }
     let page = dependents
         .of_service_version(context, id, query)
         .await
         .map_err(problem)?;
-    Ok(page_view(&page))
+    Ok(page_view(&page, None))
 }

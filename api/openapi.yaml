@@ -1482,6 +1482,13 @@ paths:
           in: query
           description: Only service versions that are published to this stage (released and not rolled back).
           schema: { $ref: '#/components/schemas/Id' }
+        - name: asOf
+          in: query
+          description: |
+            List what was published to `stageId` at this time (RFC 3339) instead of now, by the events as corrected today. Needs `stageId` (422 without).
+            Archived versions, services and stages count if they were published then, whatever `includeArchived` says, and `releasedAt` and `stages` of each item are those of that time.
+            The dependencies are the current ones of each version (manual links and the current SBOM), also if added after the date. A `cursor` belongs to one `asOf`.
+          schema: { $ref: '#/components/schemas/Timestamp' }
         - $ref: '#/components/parameters/Limit'
         - $ref: '#/components/parameters/Cursor'
       responses:
@@ -1493,6 +1500,7 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
 
   /schedule:
@@ -3279,6 +3287,9 @@ components:
         truncated:
           type: boolean
           description: True if the traversal stopped at its caps (depth 10, 10000 nodes; cycles are followed once). The list is then incomplete.
+        asOf:
+          description: The requested time. Only on a list of a past time (`listPackageDependents`).
+          allOf: [{ $ref: '#/components/schemas/Timestamp' }]
         archivedHidden:
           type: integer
           minimum: 0
