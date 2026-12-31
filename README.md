@@ -28,13 +28,11 @@ Tracersaurus keeps one tenant-scoped record that links four things:
 1. **Releases and stages.** Each project defines its own stages (for example int, alpha, prod). Every release has a planned date and an actual date per stage, shown in a calendar.
 2. **Release contents.** A release is made of service versions. CI records the actual release through the API. A person can enter it by hand.
 3. **SBOMs.** You upload CycloneDX or SPDX files for a service version. Tracersaurus stores them unchanged and extracts the dependencies, so you can trace a package version to every release that contained it.
-4. **Work and notes.** Releases link to features and bugs in your existing trackers and carry release notes.
+4. **Work and notes.** Releases carry release notes. Links to features and bugs in your existing trackers are not built yet ([#291](https://github.com/uid09552/tracersaurus/issues/291)).
 
 A dependency graph in the UI shows how services and other products depend on each other.
 
-## Planned features
-
-None of these exist yet. Phasing is not decided; see [concepts_brief.md](concepts_brief.md).
+## Features
 
 ### Tenants, projects and search
 
@@ -84,7 +82,7 @@ See [docs/designs/auth-rbac-mcp.md](docs/designs/auth-rbac-mcp.md).
 
 ## What it is not
 
-* Not a work tracker. It links to TFS or Jira. It does not create or edit work items.
+* Not a work tracker. It does not create or edit work items in TFS or Jira.
 * Not a vulnerability scanner. It stores no CVE data. Use a scanner on the SBOMs.
 * Not a deployment tool. It records releases. It does not perform them.
 
@@ -119,7 +117,7 @@ The project is developed by AI coding agents under written guardrails. People de
 | `docs/` (other) | Requirements, guides |
 | `concepts_brief.md` | Scope, review findings, open questions |
 
-The backend and the frontend never import from each other. They share only the contract in `api/`. More directories (`backend/migrations/`, `deploy/`) will appear with the first implementation. See [ARCHITECTURE.md](ARCHITECTURE.md) for the planned layout and design.
+The backend and the frontend never import from each other. They share only the contract in `api/`. Database migrations are in `backend/migrations/`, deployment files in `deploy/`. See [ARCHITECTURE.md](ARCHITECTURE.md) for the layout and design.
 
 ## Getting started
 
