@@ -242,7 +242,7 @@ fn problem(message: &str) -> SbomError {
 /// The spec versions the parsers support (REQ-SBOM-002).
 fn supported(format: SbomFormat, version: &str) -> bool {
     match format {
-        SbomFormat::Cyclonedx => ["1.4", "1.5", "1.6"].contains(&version),
+        SbomFormat::Cyclonedx => ["1.4", "1.5", "1.6", "1.7"].contains(&version),
         SbomFormat::Spdx => ["SPDX-2.2", "SPDX-2.3"].contains(&version),
     }
 }
@@ -299,7 +299,7 @@ impl Sboms {
         }
         if !supported(header.format, &header.spec_version) {
             return Err(problem(&format!(
-                "unsupported spec version {}; supported: CycloneDX 1.4 to 1.6, SPDX 2.2 and 2.3",
+                "unsupported spec version {}; supported: CycloneDX 1.4 to 1.7, SPDX 2.2 and 2.3",
                 header.spec_version
             )));
         }

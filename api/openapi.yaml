@@ -1289,7 +1289,7 @@ paths:
         existing SBOM (200) and changes nothing, unless that SBOM is not the current one: re-uploading the bytes of an earlier
         revision creates a new revision that becomes current (202), so history only grows and "current" always means "latest upload".
         A different file creates a new revision that becomes current (202).
-        Supported: CycloneDX JSON 1.4-1.6, SPDX JSON 2.2-2.3. Maximum size 10 MiB or 10,000 components.
+        Supported: CycloneDX JSON 1.4-1.7, SPDX JSON 2.2-2.3. Maximum size 10 MiB or 10,000 components.
         Vulnerability and VEX sections are ignored.
       x-roles: [user]
       requestBody:

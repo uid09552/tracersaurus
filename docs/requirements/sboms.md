@@ -10,7 +10,7 @@ Where ADR 0001 and the draft contract differ (re-upload of an earlier revision),
 
 | ID | Requirement |
 | --- | --- |
-| REQ-SBOM-001 | A `user` uploads a CycloneDX JSON (1.4 to 1.6) or SPDX JSON (2.2, 2.3) file for a service version. A new file is stored unchanged and adds a revision with status `pending` (202). When parsing succeeds the revision is `parsed`, gets its component count and becomes current. |
+| REQ-SBOM-001 | A `user` uploads a CycloneDX JSON (1.4 to 1.7) or SPDX JSON (2.2, 2.3) file for a service version. A new file is stored unchanged and adds a revision with status `pending` (202). When parsing succeeds the revision is `parsed`, gets its component count and becomes current. |
 | REQ-SBOM-002 | Uploading the bytes of the current revision again changes nothing and returns that revision (200). |
 | REQ-SBOM-003 | Uploading the bytes of an earlier revision adds a new revision that points to the stored file and is current at once. |
 | REQ-SBOM-004 | A file that fails to parse gives a `failed` revision with an `error`, writes no dependencies, and leaves the previous revision current. |

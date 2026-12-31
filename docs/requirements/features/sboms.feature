@@ -19,6 +19,7 @@ Feature: SBOM upload and parsing
       | fixture                     | count |
       | cyclonedx-1.4-orders.json   | 3     |
       | cyclonedx-1.6-orders.json   | 3     |
+      | cyclonedx-1.7-orders.json   | 3     |
       | spdx-2.3-orders.json        | 3     |
 
   @REQ-SBOM-002
