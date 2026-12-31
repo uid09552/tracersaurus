@@ -28,18 +28,25 @@ const MAX_VERSIONS = 40;
 /**
  * The direct dependencies of the root and, breadth first, of every service
  * version below it, cut at a depth and a count so the graph stays readable
- * (REQ-DSH-025). Keyed by service version ID. A failed call counts as none.
+ * (REQ-DSH-025). Keyed by service version ID. A failed call leaves that version
+ * without dependencies; the first failure is returned, so it can be shown.
  */
 export async function collectDependencies(
   list: (versionId: string) => Promise<DependencyInfo[]>,
   rootId: string,
-): Promise<Map<string, DependencyInfo[]>> {
+): Promise<{ deps: Map<string, DependencyInfo[]>; failure?: unknown }> {
+  let failure: unknown;
   const deps = new Map<string, DependencyInfo[]>();
   let level = [rootId];
   for (let depth = 0; depth <= MAX_DEPTH && level.length > 0; depth++) {
     const fresh = level.filter((id) => !deps.has(id)).slice(0, MAX_VERSIONS - deps.size);
     const lists = await Promise.all(
-      fresh.map((id) => list(id).catch(() => [] as DependencyInfo[])),
+      fresh.map((id) =>
+        list(id).catch((e: unknown) => {
+          failure ??= e;
+          return [] as DependencyInfo[];
+        }),
+      ),
     );
     fresh.forEach((id, i) => deps.set(id, lists[i]));
     level = [
@@ -53,7 +60,7 @@ export async function collectDependencies(
       ),
     ];
   }
-  return deps;
+  return { deps, failure };
 }
 
 /** Nodes and edges for one view. The Service view has service versions only; the Component view adds packages (REQ-DSH-025, REQ-DSH-026). */

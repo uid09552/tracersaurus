@@ -25,12 +25,13 @@ const data: Record<string, DependencyInfo[]> = {
 describe('collectDependencies (REQ-DSH-025)', () => {
   it('lists the root and every service version below it once', async () => {
     const calls: string[] = [];
-    const deps = await collectDependencies(async (id) => {
+    const { deps, failure } = await collectDependencies(async (id) => {
       calls.push(id);
       return data[id] ?? [];
     }, 'orders');
     expect([...deps.keys()].sort()).toEqual(['iam', 'orders', 'payments']);
     expect(calls.filter((c) => c === 'iam')).toHaveLength(1);
+    expect(failure).toBeUndefined();
   });
 
   it('survives a failing call and ends on a cycle', async () => {
@@ -38,11 +39,12 @@ describe('collectDependencies (REQ-DSH-025)', () => {
       a: [svc('b', 'b', '1')],
       b: [svc('a', 'a', '1')],
     };
-    const deps = await collectDependencies(async (id) => {
+    const { deps, failure } = await collectDependencies(async (id) => {
       if (id === 'b') throw new Error('boom');
       return cyc[id] ?? [];
     }, 'a');
     expect([...deps.keys()].sort()).toEqual(['a', 'b']);
+    expect(failure).toEqual(new Error('boom'));
   });
 });
 

@@ -72,6 +72,7 @@ import type { TreeRoot } from './dependency-tree';
             Trace ID: <code>{{ e.traceId }}</code>
           </p>
         }
+        <button type="button" data-testid="graph-retry" (click)="retry()">Retry</button>
       }
       <div
         #canvas
@@ -135,6 +136,10 @@ import type { TreeRoot } from './dependency-tree';
       font-size: 0.85rem;
       color: var(--cs-heading);
     }
+    [data-testid='graph-retry'] {
+      text-decoration: underline;
+      padding-inline: 0;
+    }
     button.icon {
       padding: 0.35rem;
       border-radius: 0.4rem;
@@ -197,6 +202,10 @@ export class DependencyGraph implements OnChanges, OnDestroy {
     void this.draw();
   }
 
+  protected retry(): void {
+    void this.load(this.root());
+  }
+
   protected zoom(factor: number): void {
     if (this.cy) this.cy.zoom({ level: this.cy.zoom() * factor, renderedPosition: this.center() });
   }
@@ -220,9 +229,16 @@ export class DependencyGraph implements OnChanges, OnDestroy {
       return;
     }
     try {
-      const deps = await collectDependencies((id) => this.api.list(id), root.id);
+      const { deps, failure } = await collectDependencies((id) => this.api.list(id), root.id);
       if (this.root()?.id !== root.id) return; // another version was selected meanwhile
       this.deps = deps;
+      if (failure) {
+        const e = failure instanceof ApiError ? failure : undefined;
+        this.error.set({
+          title: `The graph is incomplete: ${e?.title ?? 'a request failed'}`,
+          traceId: e?.traceId,
+        });
+      }
       await this.draw();
     } catch (e) {
       this.error.set(

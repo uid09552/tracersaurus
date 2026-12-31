@@ -469,6 +469,24 @@ test.describe('dependency graph', () => {
     versions,
   };
 
+  test('REQ-DSH-025: a failed read below the selected version is shown, not left out', async ({
+    page,
+  }) => {
+    await open(page, user, dashboard(TRAIN), {
+      ...deps,
+      failingDependencies: { versionId: V_PAYMENTS, status: 503, traceId: 'graph-trace' },
+    });
+    await row(page, 'orders').locator('[data-testid="row-select"]').click();
+
+    await expect(byId(page, 'graph-error')).toContainText('incomplete');
+    await expect(byId(page, 'graph-error-trace-id')).toContainText('graph-trace');
+    await expect(byId(page, 'graph')).toHaveAttribute('data-nodes', /payments 3\.8\.1/);
+
+    const retried = page.waitForRequest((r) => r.url().includes(`${V_PAYMENTS}/dependencies`));
+    await byId(page, 'graph-retry').click();
+    await retried;
+  });
+
   test('REQ-DSH-025: the graph shows the selected version and its service dependencies', async ({
     page,
   }) => {
