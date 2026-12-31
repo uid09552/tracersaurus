@@ -544,7 +544,6 @@ async fn reads_stay_fast_with_very_many_versions() -> TestResult {
     );
     let trains = Trains::new(
         Arc::new(PgTrainRepository::new(pool.clone())),
-        Arc::new(PgStageEventRepository::new(pool.clone())),
         clock.clone(),
         Arc::new(TracingAuditLog),
     );

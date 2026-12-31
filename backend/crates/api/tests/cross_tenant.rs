@@ -482,7 +482,7 @@ fn events() -> Arc<StageEvents> {
 }
 
 fn trains_over(store: Arc<InMemoryProjects>) -> Arc<Trains> {
-    Arc::new(Trains::new(store.clone(), store, clock(), Arc::new(Quiet)))
+    Arc::new(Trains::new(store.clone(), clock(), Arc::new(Quiet)))
 }
 
 fn train_api() -> TrainApi {

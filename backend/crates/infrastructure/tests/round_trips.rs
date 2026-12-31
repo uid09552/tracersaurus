@@ -165,7 +165,6 @@ async fn reads_of_many_items_do_not_run_a_statement_per_item() -> TestResult {
         statements(repository.timeline(&tenant, &query(Some(trains[0].clone())))).await?;
     let (all, of_all) = statements(repository.timeline(&tenant, &query(None))).await?;
     assert_eq!((one.len(), all.len()), (1, 3));
-    assert!(all.iter().all(|row| row.member_ids.len() == 10));
     assert_eq!(of_all, of_one, "the timeline of 3 trains and of 1");
 
     // #269: the settings of a transaction are one statement, so reading a

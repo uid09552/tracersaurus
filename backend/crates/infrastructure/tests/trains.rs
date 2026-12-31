@@ -18,11 +18,11 @@ use tracersaurus_application::{
     ports::FixedClock,
     projects::{Actor, ActorKind, ProjectRecord, ProjectRepository},
     services::{ServiceRecord, ServiceRepository},
-    stage_events::{NewStageEvent, StageEvents},
+    stage_events::{NewStageEvent, StageEventRepository, StageEvents},
     tenants::{NewTenant, TenantRepository},
     trains::{
         MemberOutcome, TimelineQuery, TrainError, TrainPatch, TrainPut, TrainQuery, TrainSort,
-        Trains,
+        Trains, windows,
     },
     versions::{VersionRecord, VersionRepository},
 };
@@ -173,7 +173,6 @@ async fn fixture() -> Result<Fixture, Box<dyn std::error::Error>> {
     Ok(Fixture {
         trains: Trains::new(
             Arc::new(PgTrainRepository::new(pool.clone())),
-            events.clone(),
             clock.clone(),
             Arc::new(TracingAuditLog),
         ),
@@ -729,5 +728,97 @@ async fn another_tenant_sees_and_changes_nothing() -> TestResult {
             .len(),
         1
     );
+    f.db.drop().await
+}
+
+/// REQ-TRN-011: the windows the database computes from the current status are
+/// those of the stage events, as `windows` derives them one member at a time.
+#[tokio::test]
+async fn the_stage_windows_match_the_stage_events() -> TestResult {
+    let f = fixture().await?;
+    let train_id = train(&f, "t", "2027-02-01", "2027-03-31")
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    let members = [f.versions[0].clone(), f.versions[2].clone()];
+    for version in &members {
+        f.trains
+            .add_member(&f.acme, &train_id, version)
+            .await
+            .map_err(|e| format!("{e:?}"))?;
+    }
+    let (statuses_of_first, _) = f
+        .events
+        .status(&f.acme, &members[0])
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    let [dev, prod] = [0, 1].map(|i| statuses_of_first[i].stage_id.clone());
+    // Days before the clock of the fixture (2027-02-10).
+    let at = |day: u32| format!("2027-02-{day:02}T12:00:00Z");
+    let events = [
+        // orders: released on dev (planned before), a plan on prod.
+        (0, &dev, EventKind::Planned, Some("2027-02-03"), None),
+        (0, &dev, EventKind::Released, None, Some(at(5))),
+        (0, &prod, EventKind::Planned, Some("2027-03-01"), None),
+        (0, &prod, EventKind::Planned, Some("2027-03-09"), None),
+        // cart: released and rolled back on dev, released on prod.
+        (1, &dev, EventKind::Released, None, Some(at(1))),
+        (1, &dev, EventKind::RolledBack, None, Some(at(2))),
+        (1, &prod, EventKind::Released, None, Some(at(9))),
+    ];
+    for (n, (member, stage, kind, planned, actual)) in events.into_iter().enumerate() {
+        f.events
+            .record(
+                &f.acme,
+                &members[member],
+                Some(&format!("window-{n:04}")),
+                NewStageEvent {
+                    stage_id: stage.clone(),
+                    kind,
+                    planned_date: planned.map(str::to_owned),
+                    actual_at: actual.clone(),
+                    reason: (kind == EventKind::RolledBack).then(|| "broken".to_owned()),
+                    supersedes: None,
+                },
+            )
+            .await
+            .map_err(|e| format!("event {n}: {e:?}"))?;
+    }
+    let range = TimelineQuery {
+        from: "2027-02-01".to_owned(),
+        to: "2027-03-31".to_owned(),
+        project_id: None,
+        train_id: None,
+        service_id: None,
+        include_archived: false,
+        limit: 0,
+    };
+    let repository = PgStageEventRepository::new(f.pool.clone());
+    for archive_prod in [false, true] {
+        if archive_prod {
+            let id = prod.clone();
+            db::with_tenant(&f.pool, &f.acme.tenant_id, move |conn| {
+                Box::pin(async move {
+                    sql_query("UPDATE stages SET archived = true, release_of_record = false WHERE id = $1::uuid")
+                        .bind::<diesel::sql_types::Text, _>(id)
+                        .execute(conn)
+                        .await
+                })
+            })
+            .await
+            .map_err(|e| format!("{e:?}"))?;
+        }
+        let timeline = f
+            .trains
+            .timeline(&f.acme, range.clone())
+            .await
+            .map_err(|e| format!("{e:?}"))?;
+        let overviews = repository
+            .overviews(&f.acme.tenant_id, &members)
+            .await
+            .map_err(|e| format!("{e:?}"))?;
+        let expected = windows(&overviews, &members);
+        assert_eq!(expected.len(), if archive_prod { 1 } else { 2 });
+        assert_eq!(timeline.items[0].windows, expected, "{archive_prod}");
+    }
     f.db.drop().await
 }

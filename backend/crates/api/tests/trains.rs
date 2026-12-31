@@ -72,12 +72,7 @@ fn world() -> World {
             clock.clone(),
             Arc::new(Quiet),
         )),
-        trains: Arc::new(Trains::new(
-            store.clone(),
-            store.clone(),
-            clock,
-            Arc::new(Quiet),
-        )),
+        trains: Arc::new(Trains::new(store.clone(), clock, Arc::new(Quiet))),
         store,
     }
 }

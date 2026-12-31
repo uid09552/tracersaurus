@@ -21,7 +21,7 @@ use crate::{
     auth::AuthContext,
     ports::{AuditAction, AuditEvent, AuditLog, Clock},
     projects::{Actor, is_id, well_formed},
-    stage_events::{Overview, StageEventRepository, statuses},
+    stage_events::{Overview, statuses},
 };
 
 type Fut<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
@@ -198,12 +198,14 @@ pub struct TimelineQuery {
     pub limit: u32,
 }
 
-/// One train with its milestones and the IDs of its member service versions.
+/// One train with its milestones and the stage windows of its members.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TimelineRow {
     pub train: TrainItem,
     pub milestones: Vec<MilestoneItem>,
-    pub member_ids: Vec<String>,
+    /// Per stage, from the earliest to the latest planned date or release time
+    /// of the members; in stage order, without stages that have no date.
+    pub windows: Vec<StageWindowItem>,
 }
 
 /// Where trains are kept. Every call is for one tenant; a row of another
@@ -378,7 +380,6 @@ fn date_of(at: SystemTime) -> String {
 /// The train use cases.
 pub struct Trains {
     repository: Arc<dyn TrainRepository>,
-    events: Arc<dyn StageEventRepository>,
     clock: Arc<dyn Clock>,
     audit: Arc<dyn AuditLog>,
 }
@@ -386,13 +387,11 @@ pub struct Trains {
 impl Trains {
     pub fn new(
         repository: Arc<dyn TrainRepository>,
-        events: Arc<dyn StageEventRepository>,
         clock: Arc<dyn Clock>,
         audit: Arc<dyn AuditLog>,
     ) -> Self {
         Self {
             repository,
-            events,
             clock,
             audit,
         }
@@ -946,28 +945,24 @@ impl Trains {
             .await?;
         let truncated = rows.len() > limit as usize;
         rows.truncate(limit as usize);
-        // One read for the members of all trains, not one for each.
-        let member_ids: Vec<String> = rows.iter().flat_map(|r| r.member_ids.clone()).collect();
-        let overviews = self
-            .events
-            .overviews(&context.tenant_id, &member_ids)
-            .await
-            .map_err(|_| TrainError::Unavailable)?;
-        let mut items = Vec::with_capacity(rows.len());
-        for row in rows {
-            let windows = windows(&overviews, &row.member_ids);
-            items.push(TimelineTrainItem {
+        let items = rows
+            .into_iter()
+            .map(|row| TimelineTrainItem {
                 train: row.train,
                 milestones: row.milestones,
-                windows,
-            });
-        }
+                windows: row.windows,
+            })
+            .collect();
         Ok(Timeline { items, truncated })
     }
 }
 
-/// Per stage, the earliest and latest planned or actual date of the members.
-fn windows(overviews: &HashMap<String, Overview>, member_ids: &[String]) -> Vec<StageWindowItem> {
+/// Per stage, the earliest and latest planned or actual date of the members,
+/// derived from their events. The reference for what the database computes.
+pub fn windows(
+    overviews: &HashMap<String, Overview>,
+    member_ids: &[String],
+) -> Vec<StageWindowItem> {
     let mut windows: Vec<StageWindowItem> = Vec::new();
     let mut order: Vec<(String, String)> = Vec::new();
     for overview in member_ids.iter().filter_map(|id| overviews.get(id)) {

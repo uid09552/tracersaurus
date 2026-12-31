@@ -125,7 +125,6 @@ pub async fn serve(config: Config, dev: Option<Role>) -> anyhow::Result<()> {
             ));
             let trains = Arc::new(Trains::new(
                 Arc::new(PgTrainRepository::new(pool.clone())),
-                Arc::new(PgStageEventRepository::new(pool.clone())),
                 Arc::new(SystemClock),
                 Arc::new(TracingAuditLog),
             ));

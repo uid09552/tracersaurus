@@ -115,7 +115,7 @@ async fn world() -> World {
         ids.push(made.id);
     }
     World {
-        trains: Trains::new(store.clone(), store.clone(), clock.clone(), audit.clone()),
+        trains: Trains::new(store.clone(), clock.clone(), audit.clone()),
         events: StageEvents::new(store, clock, audit),
         who,
         project,
