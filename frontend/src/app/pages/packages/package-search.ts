@@ -1,8 +1,19 @@
-import { AppCheckbox, AppInput } from '../../shared/fields';
-import { CUSTOM_ELEMENTS_SCHEMA, Component, OnInit, computed, inject, signal } from '@angular/core';
+import { AppCheckbox, AppInput, AppSelect } from '../../shared/fields';
+import { ProjectsService } from '../../shell/projects.service';
+import {
+  CUSTOM_ELEMENTS_SCHEMA,
+  Component,
+  OnInit,
+  computed,
+  effect,
+  inject,
+  signal,
+  untracked,
+} from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { ApiError } from '../../api/api';
 import {
+  DependentFilter,
   DependentInfo,
   PACKAGES_API,
   PackageInfo,
@@ -32,6 +43,7 @@ type DependentRow = DependentInfo & { id: string };
   imports: [
     AppCheckbox,
     AppInput,
+    AppSelect,
     DataTable,
     ErrorState,
     Explore,
@@ -139,13 +151,60 @@ type DependentRow = DependentInfo & { id: string };
             [checked]="transitive()"
             (checkedChange)="setTransitive($event.detail)"
           ></app-checkbox>
+          <div class="filters">
+            <app-select
+              data-testid="filter-project"
+              label="Project"
+              i18nPlaceholder="All projects"
+              [value]="projectId()"
+              (valueChange)="pickProject($event.detail)"
+            >
+              <ix-select-item label="All projects" value="" />
+              @for (project of projects.projects(); track project.id) {
+                <ix-select-item [label]="project.name" [value]="project.id" />
+              }
+            </app-select>
+            @if (projectId()) {
+              <app-select
+                data-testid="filter-stage"
+                label="Published to stage"
+                i18nPlaceholder="Any stage"
+                [value]="stageId()"
+                (valueChange)="pickStage($event.detail)"
+              >
+                <ix-select-item label="Any stage" value="" />
+                @for (stage of stageChoices(); track stage.id) {
+                  <ix-select-item [label]="stage.name" [value]="stage.id" />
+                }
+              </app-select>
+            }
+            @if (stageId()) {
+              <app-input
+                data-testid="as-of"
+                type="date"
+                label="On date (empty: now)"
+                [value]="typedDate()"
+                (valueChange)="pickDate($event.detail)"
+              ></app-input>
+            }
+          </div>
+          @if (stageId() && asOfDate()) {
+            <p class="soft" data-testid="as-of-note">
+              Shows what was published to {{ stageName() }} at the end of {{ asOfDate() }} (UTC),
+              with today’s dependencies.
+            </p>
+          }
           @if (dependentsError(); as e) {
             <app-error-state [title]="e.title" [traceId]="e.traceId" />
           } @else if (dependents().length === 0 && !loadingDependents()) {
             <ix-empty-state
               data-testid="dependents-empty"
-              header="Nobody contains this package"
-              subHeader="No service version has it in a current SBOM or as a manual dependency."
+              [header]="stageId() ? 'Nothing matches' : 'Nobody contains this package'"
+              [subHeader]="
+                stageId()
+                  ? 'No service version published to this stage contains it.'
+                  : 'No service version has it in a current SBOM or as a manual dependency.'
+              "
             ></ix-empty-state>
           } @else {
             @if (truncated()) {
@@ -318,8 +377,79 @@ export class PackageSearch implements OnInit {
   protected readonly loadingDependents = signal(false);
   protected readonly dependentsError = signal<ApiError | null>(null);
   private timer: ReturnType<typeof setTimeout> | undefined;
+  protected readonly projects = inject(ProjectsService);
+  protected readonly stageChoices = signal<{ id: string; name: string }[]>([]);
+  protected readonly projectId = computed(() => this.queryParams().get('project') ?? '');
+  protected readonly stageId = computed(() =>
+    this.projectId() ? (this.queryParams().get('stage') ?? '') : '',
+  );
+  /** What the date field holds, also while a date is half typed. */
+  protected readonly typedDate = computed(() => this.queryParams().get('asOf') ?? '');
+  /** The date that filters: only a whole one. */
+  protected readonly asOfDate = computed(() => {
+    const date = this.typedDate();
+    return /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : '';
+  });
+  protected readonly stageName = computed(
+    () => this.stageChoices().find((s) => s.id === this.stageId())?.name ?? 'the stage',
+  );
+  /** Changes whenever the shown filter does, also through the project switcher. */
+  private readonly filterKey = computed(
+    () => `${this.stageId()}|${this.stageId() ? this.asOfDate() : ''}`,
+  );
+  private loads = 0;
+
+  constructor() {
+    effect(() => {
+      const project = this.projectId();
+      untracked(() => void this.loadStages(project));
+    });
+    let shown: string | undefined;
+    effect(() => {
+      const key = this.filterKey();
+      untracked(() => {
+        const id = this.selected()?.id;
+        if (shown !== undefined && shown !== key && id) void this.loadDependents(id);
+        shown = key;
+      });
+    });
+  }
+
+  private async loadStages(projectId: string): Promise<void> {
+    this.stageChoices.set([]);
+    if (!projectId) return;
+    try {
+      const stages = await this.api.stages(projectId);
+      if (projectId === this.projectId()) this.stageChoices.set(stages);
+    } catch (e) {
+      this.dependentsError.set(e instanceof ApiError ? e : new ApiError(0, 'Request failed'));
+    }
+  }
+
+  protected pickProject(value: string | string[]): void {
+    const project = Array.isArray(value) ? (value[0] ?? '') : value;
+    if (project === this.projectId()) return;
+    void this.update({ project: project || undefined, stage: undefined, asOf: undefined }, false);
+  }
+
+  protected pickStage(value: string | string[]): void {
+    const stage = Array.isArray(value) ? (value[0] ?? '') : value;
+    if (stage === this.stageId()) return;
+    void this.update({ stage: stage || undefined, ...(stage ? {} : { asOf: undefined }) }, false);
+  }
+
+  protected pickDate(date: string): void {
+    void this.update({ asOf: date || undefined }, false);
+  }
+
+  private filter(): DependentFilter {
+    const stageId = this.stageId() || undefined;
+    const date = stageId ? this.asOfDate() : '';
+    return { stageId, asOf: date ? `${date}T23:59:59.999999Z` : undefined };
+  }
 
   async ngOnInit(): Promise<void> {
+    void this.projects.ensure();
     const params = this.route.snapshot.queryParamMap;
     this.q.set(params.get('q') ?? '');
     this.transitive.set(params.get('transitive') === 'true');
@@ -453,14 +583,18 @@ export class PackageSearch implements OnInit {
 
   private async loadDependents(id: string): Promise<void> {
     this.loadingDependents.set(true);
+    const load = ++this.loads;
     try {
-      const page = await this.api.dependents(id, this.transitive());
+      const page = await this.api.dependents(id, this.transitive(), undefined, this.filter());
+      // A newer request has been made since: its answer counts.
+      if (load !== this.loads) return;
       this.dependents.set(page.items);
       this.nextDependents.set(page.nextCursor);
       this.truncated.set(page.truncated);
       this.archivedHidden.set(page.archivedHidden ?? 0);
       this.dependentsError.set(null);
     } catch (e) {
+      if (load !== this.loads) return;
       this.dependents.set([]);
       this.dependentsError.set(e instanceof ApiError ? e : new ApiError(0, 'Request failed'));
     } finally {
@@ -472,7 +606,12 @@ export class PackageSearch implements OnInit {
     const id = this.selected()?.id;
     if (!id) return;
     try {
-      const page = await this.api.dependents(id, this.transitive(), this.nextDependents());
+      const page = await this.api.dependents(
+        id,
+        this.transitive(),
+        this.nextDependents(),
+        this.filter(),
+      );
       this.dependents.update((all) => [...all, ...page.items]);
       this.nextDependents.set(page.nextCursor);
     } catch (e) {

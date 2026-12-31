@@ -1,7 +1,8 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import { mockBackend } from './mock-backend';
-import { LODASH, mockPackages } from './mock-packages';
+import { LODASH, mockPackages, PROD_STAGE } from './mock-packages';
+import { choose } from './select';
 
 const byId = (page: Page, id: string) => page.locator(`[data-testid="${id}"]`);
 
@@ -143,5 +144,30 @@ test.describe('package search (REQ-PKG-005)', () => {
     expect(
       result.violations.map((v) => v.id + v.nodes.map((n) => n.html.slice(0, 200)).join()),
     ).toEqual([]);
+  });
+});
+
+test.describe('dependents on a past date (REQ-PKG-012)', () => {
+  test('a date filters by project and stage, is kept in the URL and is explained', async ({
+    page,
+  }) => {
+    const packages = await open(page, `/search?package=${LODASH.id}`);
+    await expect(byId(page, 'as-of')).toHaveCount(0);
+    await choose(page, 'filter-project', '00000000-0000-4000-8000-000000000001');
+    await choose(page, 'filter-stage', PROD_STAGE);
+    await byId(page, 'as-of').locator('input').fill('2027/01/03');
+    await expect(page).toHaveURL(/asOf=2027-01-03/);
+    await expect(byId(page, 'as-of-note')).toContainText(
+      'prod at the end of 2027-01-03 (UTC), with today\u2019s dependencies',
+    );
+    await expect
+      .poll(() => packages.filters.at(-1))
+      .toEqual({ stageId: PROD_STAGE, asOf: '2027-01-03T23:59:59.999999Z' });
+
+    await page.reload();
+    await expect(byId(page, 'as-of-note')).toContainText('2027-01-03');
+    await expect
+      .poll(() => packages.filters.at(-1))
+      .toEqual({ stageId: PROD_STAGE, asOf: '2027-01-03T23:59:59.999999Z' });
   });
 });

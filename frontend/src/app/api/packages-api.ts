@@ -21,7 +21,20 @@ export interface PackagesApi {
     tags: Record<string, string>,
   ): Promise<{ package: PackageInfo; etag: string }>;
   /** The service versions that contain the package; `transitive` adds the indirect ones. */
-  dependents(packageId: string, transitive: boolean, cursor?: string): Promise<DependentResult>;
+  dependents(
+    packageId: string,
+    transitive: boolean,
+    cursor?: string,
+    filter?: DependentFilter,
+  ): Promise<DependentResult>;
+  /** The stages of a project, for the stage filter. */
+  stages(projectId: string): Promise<{ id: string; name: string }[]>;
+}
+
+/** Only versions published to the stage: now, or at `asOf` (RFC 3339). */
+export interface DependentFilter {
+  stageId?: string;
+  asOf?: string;
 }
 export const PACKAGES_API = new InjectionToken<PackagesApi>('PACKAGES_API');
 
@@ -58,11 +71,19 @@ export function createPackagesApi(
       if (result.data === undefined) throw toError(result.error, result.response);
       return { package: result.data, etag: result.response?.headers.get('ETag') ?? '' };
     },
-    async dependents(packageId, transitive, cursor) {
+    async stages(projectId) {
+      const result = await client.get<{ 200: { items: { id: string; name: string }[] } }>({
+        url: '/projects/{projectId}/stages',
+        path: { projectId },
+      });
+      if (result.data === undefined) throw toError(result.error, result.response);
+      return result.data.items;
+    },
+    async dependents(packageId, transitive, cursor, filter) {
       const result = await client.get<{ 200: DependentResult }>({
         url: '/packages/{packageId}/dependents',
         path: { packageId },
-        query: { transitive: transitive || undefined, cursor, limit: 50 },
+        query: { transitive: transitive || undefined, cursor, limit: 50, ...filter },
       });
       if (result.data === undefined) throw toError(result.error, result.response);
       return result.data;
