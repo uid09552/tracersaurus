@@ -195,7 +195,7 @@ impl Scenario {
             history_before: Vec::new(),
             events,
             releases: Arc::new(Releases::new(store.clone(), clock.clone(), Arc::new(Quiet))),
-            trains: Arc::new(Trains::new(store.clone(), store, clock, Arc::new(Quiet))),
+            trains: Arc::new(Trains::new(store.clone(), clock, Arc::new(Quiet))),
             records: Vec::new(),
             role: Role::User,
             tenant: "acme",

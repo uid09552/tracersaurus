@@ -46,6 +46,7 @@ use crate::staging_board::{
 use crate::trains::{
     MemberOutcome, MilestoneItem, MilestoneRecord, TimelineQuery, TimelineRow, TrainChange,
     TrainError, TrainItem, TrainLookup, TrainQuery, TrainRecord, TrainRepository, TrainSort,
+    windows,
 };
 use crate::versions::{
     Lookup, VersionChange, VersionError, VersionItem, VersionQuery, VersionRecord,
@@ -1978,9 +1979,12 @@ impl TrainRepository for InMemoryProjects {
             let mut rows = Vec::new();
             for train in trains {
                 let member_ids = self.member_ids(tenant, &train.id).await?;
+                let overviews = StageEventRepository::overviews(self, tenant, &member_ids)
+                    .await
+                    .map_err(|_| TrainError::Unavailable)?;
                 rows.push(TimelineRow {
                     milestones: self.milestones_of(&train.id),
-                    member_ids,
+                    windows: windows(&overviews, &member_ids),
                     train,
                 });
             }

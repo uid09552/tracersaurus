@@ -1,3 +1,4 @@
+import './generated/board-view.styles';
 import { ReactNode, createElement as h } from 'react';
 import { Root, createRoot } from 'react-dom/client';
 import Board, { BoardProps } from '@cloudscape-design/board-components/board';

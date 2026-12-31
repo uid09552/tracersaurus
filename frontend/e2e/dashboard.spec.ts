@@ -469,6 +469,24 @@ test.describe('dependency graph', () => {
     versions,
   };
 
+  test('REQ-DSH-025: a failed read below the selected version is shown, not left out', async ({
+    page,
+  }) => {
+    await open(page, user, dashboard(TRAIN), {
+      ...deps,
+      failingDependencies: { versionId: V_PAYMENTS, status: 503, traceId: 'graph-trace' },
+    });
+    await row(page, 'orders').locator('[data-testid="row-select"]').click();
+
+    await expect(byId(page, 'graph-error')).toContainText('incomplete');
+    await expect(byId(page, 'graph-error-trace-id')).toContainText('graph-trace');
+    await expect(byId(page, 'graph')).toHaveAttribute('data-nodes', /payments 3\.8\.1/);
+
+    const retried = page.waitForRequest((r) => r.url().includes(`${V_PAYMENTS}/dependencies`));
+    await byId(page, 'graph-retry').click();
+    await retried;
+  });
+
   test('REQ-DSH-025: the graph shows the selected version and its service dependencies', async ({
     page,
   }) => {
@@ -790,6 +808,32 @@ test.describe('train panel (REQ-DSH-034 to 036)', () => {
     await expect(page).toHaveURL(new RegExp(`train=${TRAIN_NOV}`));
   });
 
+  test('REQ-DSH-040: the milestones stay when the project list answers after the timeline', async ({
+    page,
+  }) => {
+    await open(page, user, '/projects', {
+      milestones: { [TRAIN]: [{ name: 'code-freeze', plannedDate: '2026-12-20' }] },
+    });
+    const openDashboard = page.getByRole('button', { name: 'Open shop dashboard' });
+    await expect(openDashboard).toBeVisible();
+    await page.waitForLoadState('networkidle');
+    // The list is known now; the dashboard reads it again, and that answer is slow.
+    await page.route(/\/api\/v1\/projects\?/, async (route) => {
+      await page.waitForResponse(/\/api\/v1\/timeline\?/);
+      await route.fallback();
+    });
+    const reread = page.waitForResponse(/\/api\/v1\/projects\?/);
+    await openDashboard.click();
+    await reread;
+
+    await expect(byId(page, 'train-row').first()).toBeVisible();
+    await expect(
+      page.locator(
+        `[data-testid="train-row"][data-train="${TRAIN}"] [data-testid="train-milestone"]`,
+      ),
+    ).toHaveCount(1);
+  });
+
   test('REQ-DSH-040: a milestone is a marker with its date', async ({ page }) => {
     await open(page, user, dashboard(TRAIN), {
       milestones: {
@@ -871,22 +915,27 @@ test.describe('train panel (REQ-DSH-034 to 036)', () => {
     const row = page.locator(`[data-testid="train-row"][data-train="${TRAIN}"]`);
     const bubbles = row.locator('[data-testid="milestone-bubble"]');
     await expect(bubbles).toHaveCount(3);
-    const boxes = await Promise.all((await bubbles.all()).map((b) => b.boundingBox()));
+    // All positions at once: the page may still move while the panel settles.
+    const { boxes, barTop } = await row.evaluate((element) => ({
+      boxes: [...element.querySelectorAll('[data-testid="milestone-bubble"]')].map((b) => {
+        const { x, y, width, height } = b.getBoundingClientRect();
+        return { x, y, width, height };
+      }),
+      barTop: element
+        .querySelector('[data-testid="train-bar"], [data-testid="train-stage"]')!
+        .getBoundingClientRect().top,
+    }));
     for (const [i, a] of boxes.entries()) {
       for (const b of boxes.slice(i + 1)) {
         const apart =
-          a!.x + a!.width <= b!.x ||
-          b!.x + b!.width <= a!.x ||
-          a!.y + a!.height <= b!.y ||
-          b!.y + b!.height <= a!.y;
+          a.x + a.width <= b.x ||
+          b.x + b.width <= a.x ||
+          a.y + a.height <= b.y ||
+          b.y + b.height <= a.y;
         expect(apart).toBe(true);
       }
     }
-    const bar = await row
-      .locator('[data-testid="train-bar"], [data-testid="train-stage"]')
-      .first()
-      .boundingBox();
-    for (const box of boxes) expect(box!.y + box!.height).toBeLessThan(bar!.y);
+    for (const box of boxes) expect(box.y + box.height).toBeLessThan(barTop);
   });
 
   test('REQ-DSH-036: the panel can be hidden, and the browser remembers it', async ({ page }) => {

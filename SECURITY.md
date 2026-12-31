@@ -8,7 +8,7 @@ We aim to acknowledge a report within 5 working days and to tell you the plan wi
 
 ## Supported versions
 
-Until 0.1.0 is released, only `main` is supported. After that, the latest release.
+The latest release (tag `vX.Y.Z`) and `main`.
 
 ## What we do
 
@@ -16,8 +16,9 @@ Until 0.1.0 is released, only `main` is supported. After that, the latest releas
 * The rules every change is checked against are in [docs/guardrails/security.md](docs/guardrails/security.md) (OWASP Top 10:2025).
 * Authentication, roles and API keys: [authentication.md](docs/guides/authentication.md). Development mode bypasses login and is never part of images, the Helm chart or shared environments ([dev-mode.md](docs/guides/dev-mode.md)).
 * Dependencies are checked with `cargo-deny` (advisories, licenses).
+* CI runs a dependency audit, a secret scan, a scan of both container images and an OWASP ZAP baseline ([security.yml](.github/workflows/security.yml)).
 
 ## Known gaps
 
-* The ZAP baseline scan, image scans and secret scan ([task T9.2](https://github.com/uid09552/tracersaurus/issues/80)) are still pending.
+* Published images and the Helm chart are not signed yet ([#285](https://github.com/uid09552/tracersaurus/issues/285)).
 * Tracersaurus does not match CVEs and does not store vulnerability data; use a scanner for that.

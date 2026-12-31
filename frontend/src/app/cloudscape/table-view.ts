@@ -1,3 +1,4 @@
+import './generated/table-view.styles';
 import { createElement as h } from 'react';
 import { Root, createRoot } from 'react-dom/client';
 import Badge from '@cloudscape-design/components/badge';

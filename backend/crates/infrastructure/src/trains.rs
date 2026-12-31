@@ -14,8 +14,9 @@ use diesel_async::{AsyncPgConnection, RunQueryDsl};
 use tracersaurus_application::{
     projects::{Actor, ActorKind},
     trains::{
-        MemberOutcome, MilestoneItem, MilestoneRecord, TimelineQuery, TimelineRow, TrainChange,
-        TrainError, TrainItem, TrainLookup, TrainQuery, TrainRecord, TrainRepository, TrainSort,
+        MemberOutcome, MilestoneItem, MilestoneRecord, StageWindowItem, TimelineQuery, TimelineRow,
+        TrainChange, TrainError, TrainItem, TrainLookup, TrainQuery, TrainRecord, TrainRepository,
+        TrainSort,
     },
 };
 use tracersaurus_domain::{FieldProblem, TenantId};
@@ -258,29 +259,49 @@ async fn milestones_of_all(
 }
 
 #[derive(QueryableByName)]
-struct MemberOfTrain {
+struct WindowRow {
     #[diesel(sql_type = Text)]
     t: String,
     #[diesel(sql_type = Text)]
-    v: String,
+    stage_id: String,
+    #[diesel(sql_type = Text)]
+    stage_name: String,
+    #[diesel(sql_type = Text)]
+    first: String,
+    #[diesel(sql_type = Text)]
+    last: String,
 }
 
-/// [`member_ids_of`] many trains in one read, by train ID.
-async fn member_ids_of_all(
+/// The stage windows of these trains (REQ-TRN-011), from the current status of
+/// their members (ADR 0024) in one grouped query: no events are read.
+async fn windows_of_all(
     conn: &mut AsyncPgConnection,
     train_ids: &[String],
-) -> Result<HashMap<String, Vec<String>>, diesel::result::Error> {
-    let rows: Vec<MemberOfTrain> = sql_query(
-        "SELECT m.train_id::text AS t, m.service_version_id::text AS v FROM train_members m \
-         JOIN services s ON s.id = m.service_id WHERE m.train_id = ANY($1::text[]::uuid[]) \
-         ORDER BY s.name, m.service_version_id",
+) -> Result<HashMap<String, Vec<StageWindowItem>>, diesel::result::Error> {
+    let rows: Vec<WindowRow> = sql_query(
+        "SELECT m.train_id::text AS t, s.id::text AS stage_id, s.name AS stage_name, \
+           min(d.date)::text AS first, max(d.date)::text AS last \
+         FROM train_members m \
+         JOIN stage_status c ON c.service_version_id = m.service_version_id \
+         JOIN stages s ON s.id = c.stage_id AND NOT s.archived \
+         CROSS JOIN LATERAL (SELECT CASE c.state \
+           WHEN 'planned' THEN c.planned_date \
+           WHEN 'released' THEN (c.actual_at AT TIME ZONE 'UTC')::date END AS date) d \
+         WHERE m.train_id = ANY($1::text[]::uuid[]) AND d.date IS NOT NULL \
+         GROUP BY m.train_id, s.id, s.name, s.position \
+         ORDER BY m.train_id, s.position, s.id",
     )
     .bind::<Array<Text>, _>(train_ids)
     .load(conn)
     .await?;
-    let mut found: HashMap<String, Vec<String>> = HashMap::new();
+    let mut found: HashMap<String, Vec<StageWindowItem>> = HashMap::new();
     for row in rows {
-        found.entry(row.t).or_default().push(row.v);
+        found.entry(row.t).or_default().push(StageWindowItem {
+            stage_id: row.stage_id,
+            stage_name: row.stage_name,
+            from: row.first,
+            to: row.last,
+        });
     }
     Ok(found)
 }
@@ -942,12 +963,12 @@ impl TrainRepository for PgTrainRepository {
                     let trains: Vec<TrainItem> = trains.into_iter().map(TrainRow::item).collect();
                     let ids: Vec<String> = trains.iter().map(|t| t.id.clone()).collect();
                     let mut milestones = milestones_of_all(conn, &ids).await?;
-                    let mut member_ids = member_ids_of_all(conn, &ids).await?;
+                    let mut windows = windows_of_all(conn, &ids).await?;
                     let rows = trains
                         .into_iter()
                         .map(|train| TimelineRow {
                             milestones: milestones.remove(&train.id).unwrap_or_default(),
-                            member_ids: member_ids.remove(&train.id).unwrap_or_default(),
+                            windows: windows.remove(&train.id).unwrap_or_default(),
                             train,
                         })
                         .collect();

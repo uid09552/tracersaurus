@@ -202,7 +202,7 @@ fn flatten(
     Ok(())
 }
 
-/// Parses a CycloneDX 1.4 to 1.6 JSON document.
+/// Parses a CycloneDX 1.4 to 1.7 JSON document.
 pub fn parse_cyclonedx(bytes: &[u8]) -> Result<ParsedSbom, ParseError> {
     if nesting_depth(bytes) > MAX_DEPTH {
         return Err(ParseError::Limit(format!(
@@ -218,9 +218,9 @@ pub fn parse_cyclonedx(bytes: &[u8]) -> Result<ParsedSbom, ParseError> {
     let spec_version = document
         .spec_version
         .ok_or_else(|| ParseError::Invalid("specVersion is missing".to_owned()))?;
-    if !["1.4", "1.5", "1.6"].contains(&spec_version.as_str()) {
+    if !["1.4", "1.5", "1.6", "1.7"].contains(&spec_version.as_str()) {
         return Err(ParseError::Unsupported(format!(
-            "CycloneDX specVersion {spec_version} is not supported (1.4 to 1.6)"
+            "CycloneDX specVersion {spec_version} is not supported (1.4 to 1.7)"
         )));
     }
 
@@ -363,6 +363,27 @@ mod tests {
     }
 
     #[test]
+    fn version_1_7_is_read_and_its_new_parts_are_ignored() -> Result<(), ParseError> {
+        let doc = br#"{ "bomFormat": "CycloneDX", "specVersion": "1.7",
+          "citations": [ { "pointers": ["/components/0"], "timestamp": "2027-01-01T00:00:00Z" } ],
+          "metadata": { "component": { "bom-ref": "app", "type": "application", "name": "orders" },
+            "distributionConstraints": { "tlp": "CLEAR" } },
+          "components": [
+            { "bom-ref": "a", "type": "library", "name": "serde", "version": "1.0.0",
+              "purl": "pkg:cargo/serde@1.0.0", "patentAssertions": [],
+              "licenses": [ { "expression": "MIT OR Apache-2.0",
+                "expressionDetails": [ { "licenseIdentifier": "MIT" } ] } ] },
+            { "bom-ref": "b", "type": "library", "name": "ext", "isExternal": true,
+              "versionRange": "vers:npm/>=1.0.0|<2.0.0" }
+          ],
+          "dependencies": [ { "ref": "app", "dependsOn": ["a", "b"] } ] }"#;
+        let sbom = parse_cyclonedx(doc)?;
+        assert_eq!(sbom.spec_version, "1.7");
+        assert_eq!(sbom.components.len(), 2);
+        Ok(())
+    }
+
+    #[test]
     fn rejects_other_formats_versions_and_broken_json() {
         assert!(matches!(
             parse_cyclonedx(b"not json"),
@@ -375,7 +396,7 @@ mod tests {
             parse_cyclonedx(old),
             Err(ParseError::Unsupported(_))
         ));
-        let future = br#"{ "bomFormat": "CycloneDX", "specVersion": "1.7", "components": [] }"#;
+        let future = br#"{ "bomFormat": "CycloneDX", "specVersion": "1.8", "components": [] }"#;
         assert!(matches!(
             parse_cyclonedx(future),
             Err(ParseError::Unsupported(_))
