@@ -1,3 +1,4 @@
+import './generated/releases-table-view.styles';
 import { createElement as h } from 'react';
 import { Root, createRoot } from 'react-dom/client';
 import Box from '@cloudscape-design/components/box';

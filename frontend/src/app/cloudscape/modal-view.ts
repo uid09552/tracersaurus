@@ -1,3 +1,4 @@
+import './generated/modal-view.styles';
 import { createElement as h } from 'react';
 import { Root, createRoot } from 'react-dom/client';
 import Modal from '@cloudscape-design/components/modal';

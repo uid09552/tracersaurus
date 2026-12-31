@@ -1,3 +1,4 @@
+import './generated/attribute-editor-view.styles';
 import { createElement as h } from 'react';
 import { Root, createRoot } from 'react-dom/client';
 import AttributeEditor from '@cloudscape-design/components/attribute-editor';

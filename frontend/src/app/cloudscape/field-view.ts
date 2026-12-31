@@ -1,3 +1,4 @@
+import './generated/field-view.styles';
 import { ReactNode, createElement as h } from 'react';
 import { Root, createRoot } from 'react-dom/client';
 import Checkbox from '@cloudscape-design/components/checkbox';

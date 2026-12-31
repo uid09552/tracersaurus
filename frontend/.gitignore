@@ -43,5 +43,6 @@ __screenshots__/
 .DS_Store
 Thumbs.db
 /src/app/api/generated
+/src/app/cloudscape/generated
 test-results/
 playwright-report/
