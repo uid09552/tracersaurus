@@ -130,3 +130,42 @@ Feature: Packages and dependents
     Then left of the graph I see "01-12-2026", "19-12-2026" and "code freeze"
     When I select "payments 2.4.0"
     Then left of the graph I see "Released 05-12-2026" for "dev" and "Planned 12-12-2026" for "qa"
+
+  @REQ-PKG-011
+  Scenario Outline: What contained a package on a past date
+    Given "orders 2.4.0" contains "log4j 2.14.1"
+    And "orders 2.4.0" was released to "prod" at "2027-01-02T10:00:00Z"
+    And "orders 2.4.0" was rolled back from "prod" at "2027-01-16T11:00:00Z"
+    And "orders 2.4.0" is archived today
+    When I list the dependents of "log4j 2.14.1" in "prod" as of "<time>"
+    Then "orders 2.4.0" is <listed>
+
+    Examples:
+      | time                 | listed     |
+      | 2027-01-01T00:00:00Z | not listed |
+      | 2027-01-02T10:00:00Z | listed     |
+      | 2027-01-16T11:00:00Z | not listed |
+
+  @REQ-PKG-011
+  Scenario Outline: Refused requests for a past date
+    When I list the dependents of "log4j 2.14.1" with <request>
+    Then the response status is <status>
+
+    Examples:
+      | request                        | status |
+      | an asOf and no stageId         | 422    |
+      | asOf "yesterday"               | 400    |
+      | a cursor made without the asOf | 400    |
+
+  @REQ-PKG-011
+  Scenario: Another tenant's package is not found
+    Given I am a "viewer" of tenant "globex"
+    When I list the dependents of the "acme" package "log4j 2.14.1" in "prod" as of "2027-01-03T00:00:00Z"
+    Then the response status is 404
+
+  @REQ-PKG-012 @ui
+  Scenario: A past date on the package page
+    Given I opened the package "log4j 2.14.1" and filtered by stage "prod"
+    When I pick the date "2027-01-03"
+    Then the URL has "asOf=2027-01-03"
+    And the page says that it shows prod at the end of 2027-01-03 with today's dependencies

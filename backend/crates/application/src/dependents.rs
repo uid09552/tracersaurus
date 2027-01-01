@@ -3,7 +3,7 @@
 //! with each dependent's stage status. The traversal is behind a port; the
 //! status of each dependent is derived by the stage event use case.
 
-use std::{future::Future, pin::Pin, sync::Arc, time::SystemTime};
+use std::{collections::HashMap, future::Future, pin::Pin, sync::Arc, time::SystemTime};
 
 use tracersaurus_domain::StageState;
 use tracersaurus_domain::TenantId;
@@ -59,8 +59,14 @@ pub enum DependentError {
     /// Unknown, or in another tenant (404).
     NotFound,
     BadCursor,
+    /// `asOf` without a stage: "published" only means something for a stage.
+    StageRequired,
     Unavailable,
 }
+
+/// Per service version: the stages it was published to at a time, and its
+/// release time by then.
+pub type Published = HashMap<String, (Vec<StageStatusItem>, Option<SystemTime>)>;
 
 pub trait DependentRepository: Send + Sync {
     /// `None` if the target does not exist in the tenant. Without `transitive`
@@ -71,6 +77,15 @@ pub trait DependentRepository: Send + Sync {
         target: &'a DependentTarget,
         transitive: bool,
     ) -> Fut<'a, Result<Option<DependentSet>, DependentError>>;
+
+    /// What of `versions` was published at `at`, by the events as corrected
+    /// today. A version published to no stage then is left out.
+    fn published_at<'a>(
+        &'a self,
+        tenant: &'a TenantId,
+        versions: &'a [String],
+        at: SystemTime,
+    ) -> Fut<'a, Result<Published, DependentError>>;
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -83,6 +98,9 @@ pub struct DependentQuery {
     pub limit: u32,
     /// The ID of the last dependent of the previous page.
     pub after: Option<String>,
+    /// The state at this time instead of now (REQ-PKG-011). Needs `stage_id`;
+    /// archived versions then count whatever `include_archived` says.
+    pub as_of: Option<SystemTime>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -159,6 +177,9 @@ impl Dependents {
         if !is_id(id) {
             return Err(DependentError::NotFound);
         }
+        if query.as_of.is_some() && query.stage_id.is_none() {
+            return Err(DependentError::StageRequired);
+        }
         let set = self
             .repository
             .find(&context.tenant_id, &target, query.transitive)
@@ -168,7 +189,7 @@ impl Dependents {
         if let Some(project) = &query.project_id {
             rows.retain(|r| &r.project_id == project);
         }
-        let archived_hidden = (!query.include_archived).then(|| {
+        let archived_hidden = (!query.include_archived && query.as_of.is_none()).then(|| {
             let hidden = rows.iter().filter(|r| r.archived).count();
             rows.retain(|r| !r.archived);
             u32::try_from(hidden).unwrap_or(u32::MAX)
@@ -198,15 +219,25 @@ impl Dependents {
                 break;
             }
             let ids: Vec<String> = chunk.iter().map(|r| r.service_version_id.clone()).collect();
-            let mut found = self
-                .events
-                .statuses_of(context, &ids)
-                .await
-                .map_err(status)?;
+            let mut found = match query.as_of {
+                Some(at) => {
+                    self.repository
+                        .published_at(&context.tenant_id, &ids, at)
+                        .await?
+                }
+                None => self
+                    .events
+                    .statuses_of(context, &ids)
+                    .await
+                    .map_err(status)?,
+            };
             for row in chunk {
-                let (stages, released_at) = found
-                    .remove(&row.service_version_id)
-                    .ok_or(DependentError::Unavailable)?;
+                let (stages, released_at) = match found.remove(&row.service_version_id) {
+                    Some(status) => status,
+                    // Published nowhere at that time.
+                    None if query.as_of.is_some() => continue,
+                    None => return Err(DependentError::Unavailable),
+                };
                 if let Some(stage) = &query.stage_id {
                     let published = stages.iter().any(|s| {
                         &s.stage_id == stage

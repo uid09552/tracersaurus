@@ -5,6 +5,7 @@ import type { Page } from '@playwright/test';
 const ORDERS = '00000000-0000-4000-8000-0000000000a1';
 const CART = '00000000-0000-4000-8000-0000000000a2';
 const PROJECT = '00000000-0000-4000-8000-000000000001';
+export const PROD_STAGE = '00000000-0000-4000-8000-0000000000c1';
 
 export const LODASH = {
   id: '00000000-0000-4000-8000-0000000000b1',
@@ -70,6 +71,8 @@ const INDIRECT = {
 export interface Packages {
   /** The `transitive` flag of every dependents request. */
   transitive: (string | null)[];
+  /** `stageId` and `asOf` of every dependents request. */
+  filters: { stageId: string | null; asOf: string | null }[];
   /** Every tag update: the `If-Match` header and the body. */
   updates: { ifMatch: string | null; body: unknown }[];
 }
@@ -78,7 +81,7 @@ export async function mockPackages(
   page: Page,
   options: { archivedHidden?: number; conflict?: boolean } = {},
 ): Promise<Packages> {
-  const state: Packages = { transitive: [], updates: [] };
+  const state: Packages = { transitive: [], filters: [], updates: [] };
   let tags: Record<string, string> = { ...LODASH.tags };
   let revision = 1;
   await page.route(/\/api\/v1\/packages(\/.*)?(\?.*)?$/, async (route) => {
@@ -95,6 +98,10 @@ export async function mockPackages(
     if (tail === 'dependents') {
       const transitive = url.searchParams.get('transitive');
       state.transitive.push(transitive);
+      state.filters.push({
+        stageId: url.searchParams.get('stageId'),
+        asOf: url.searchParams.get('asOf'),
+      });
       const items =
         found.id === LODASH.id ? (transitive === 'true' ? [...DIRECT, INDIRECT] : DIRECT) : [];
       return route.fulfill({
@@ -124,5 +131,8 @@ export async function mockPackages(
       json: found.id === LODASH.id ? { ...found, tags } : found,
     });
   });
+  await page.route(/\/api\/v1\/projects\/[0-9a-f-]+\/stages(\?.*)?$/, (route) =>
+    route.fulfill({ json: { items: [{ id: PROD_STAGE, name: 'prod' }] } }),
+  );
   return state;
 }

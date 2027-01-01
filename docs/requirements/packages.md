@@ -18,6 +18,8 @@ REQ-PURL-001 and REQ-PURL-002 are defined in the [glossary](00-glossary.md#4-pur
 | REQ-PKG-002 | `getPackage` shows the purl parts, declared licenses (shown, not evaluated), tags and `dependentCount`, the number of service versions that contain it directly. |
 | REQ-PKG-003 | `listPackageDependents` lists the service versions that contain a package, each with project, release time and stage statuses, direct by default; with `transitive=true` also transitive dependents with a shortest `path`. It filters by project and by stage released to. |
 | REQ-PKG-010 | The `stageId` filter of `listPackageDependents` returns only versions that are published to the stage (released and not rolled back). Approved by the user, 2026-12-26. |
+| REQ-PKG-011 | With `asOf` and `stageId`, `listPackageDependents` lists the versions that contain the package and were published to the stage at that time, by the events as corrected today, using the current dependencies. `asOf` without `stageId` gets 422. Approved by the user, 2026-12-31. |
+| REQ-PKG-012 | The package page filters its dependents by a past date (the end of that day, UTC), keeps it in the URL as `asOf`, and says that current dependencies are used. Approved by the user, 2026-12-31. |
 | REQ-PKG-004 | A `user` sets tags on a package, such as a license file or source link (200); tag rules as in REQ-SVC-004. |
 | REQ-PKG-005 | The UI search page answers "which services contain X": search a package, open its detail, and see its dependents and tags. |
 | REQ-PKG-006 | The UI search page has the tabs "Search" (the package search) and "Explore". Explore covers the release trains of the last 3 (default), 6 or 12 months; tab and time range are in the URL. |

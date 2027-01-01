@@ -189,6 +189,7 @@ fn query_of(transitive: bool) -> DependentQuery {
         include_archived: false,
         limit: 50,
         after: None,
+        as_of: None,
     }
 }
 

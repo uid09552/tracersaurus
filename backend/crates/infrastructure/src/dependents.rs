@@ -15,6 +15,7 @@ use std::{
     collections::{BTreeMap, HashMap},
     future::Future,
     pin::Pin,
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 use diesel::{
@@ -24,13 +25,15 @@ use diesel::{
 use diesel_async::{AsyncPgConnection, RunQueryDsl};
 use tracersaurus_application::dependents::{
     DEPTH_MAX, DependentError, DependentRepository, DependentRow, DependentSet, DependentTarget,
-    NODES_MAX,
+    NODES_MAX, Published,
 };
-use tracersaurus_domain::TenantId;
+use tracersaurus_application::stage_events::StageStatusItem;
+use tracersaurus_domain::{StageState, TenantId, unix_micros};
 
 use crate::{
     db::{self, DbError, Pool, TenantWork},
     dependency_graph::{RESOLVE, RESOLVED},
+    stage_events::requirement,
 };
 
 type Fut<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
@@ -496,4 +499,90 @@ impl DependentRepository for PgDependentRepository {
             .map_err(|_: DbError| DependentError::Unavailable)?
         })
     }
+
+    fn published_at<'a>(
+        &'a self,
+        tenant: &'a TenantId,
+        versions: &'a [String],
+        at: SystemTime,
+    ) -> Fut<'a, Result<Published, DependentError>> {
+        Box::pin(async move {
+            let versions = versions.to_vec();
+            let micros = i64::try_from(unix_micros(at)).unwrap_or(i64::MAX);
+            let rows = db::with_tenant(&self.pool, tenant, move |conn| {
+                async move { publications(conn, &versions, micros).await }.boxed()
+            })
+            .await
+            .map_err(|_: DbError| DependentError::Unavailable)?;
+            let mut found = Published::new();
+            for row in rows {
+                let at = time_of(row.released_micros);
+                let (stages, released_at) = found.entry(row.id).or_default();
+                if row.release_of_record {
+                    *released_at = Some(at);
+                }
+                stages.push(StageStatusItem {
+                    stage_id: row.stage_id,
+                    stage_name: row.stage_name,
+                    requirement: requirement(&row.requirement),
+                    state: StageState::Released,
+                    planned_date: None,
+                    actual_at: Some(at),
+                    rolled_back_at: None,
+                });
+            }
+            Ok(found)
+        })
+    }
+}
+
+fn time_of(micros: i64) -> SystemTime {
+    let offset = Duration::from_micros(micros.unsigned_abs());
+    if micros < 0 {
+        UNIX_EPOCH - offset
+    } else {
+        UNIX_EPOCH + offset
+    }
+}
+
+#[derive(QueryableByName)]
+struct PublicationRow {
+    #[diesel(sql_type = Text)]
+    id: String,
+    #[diesel(sql_type = Text)]
+    stage_id: String,
+    #[diesel(sql_type = Text)]
+    stage_name: String,
+    #[diesel(sql_type = Text)]
+    requirement: String,
+    #[diesel(sql_type = Bool)]
+    release_of_record: bool,
+    #[diesel(sql_type = BigInt)]
+    released_micros: i64,
+}
+
+/// The periods of `versions` that cover the time, in stage order; archived
+/// stages too (`stage_publications`, ADR 0024).
+async fn publications(
+    conn: &mut AsyncPgConnection,
+    versions: &[String],
+    micros: i64,
+) -> Result<Vec<PublicationRow>, diesel::result::Error> {
+    diesel::sql_query(
+        "SELECT c.service_version_id::text AS id, st.id::text AS stage_id, st.name AS stage_name, \
+                COALESCE(r.requirement, 'optional') AS requirement, st.release_of_record, \
+                (extract(epoch FROM c.released_at) * 1000000)::bigint AS released_micros \
+         FROM stage_publications c \
+         JOIN stages st ON st.id = c.stage_id \
+         LEFT JOIN stage_rules r ON r.stage_id = c.stage_id AND r.service_id = c.service_id \
+         WHERE c.service_version_id = ANY($1::text[]::uuid[]) \
+           AND c.released_at <= TIMESTAMPTZ 'epoch' + $2 * INTERVAL '1 microsecond' \
+           AND (c.rolled_back_at IS NULL \
+                OR c.rolled_back_at > TIMESTAMPTZ 'epoch' + $2 * INTERVAL '1 microsecond') \
+         ORDER BY c.service_version_id, st.position, st.id",
+    )
+    .bind::<Array<Text>, _>(versions)
+    .bind::<BigInt, _>(micros)
+    .load(conn)
+    .await
 }

@@ -81,7 +81,7 @@ struct EventRow {
     recorded_by_name: String,
 }
 
-fn requirement(text: &str) -> Requirement {
+pub(crate) fn requirement(text: &str) -> Requirement {
     if text == "mandatory" {
         Requirement::Mandatory
     } else {

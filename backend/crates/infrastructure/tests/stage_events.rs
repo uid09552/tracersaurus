@@ -15,6 +15,7 @@ use diesel::{QueryableByName, sql_query, sql_types::BigInt};
 use diesel_async::{AsyncConnection, AsyncPgConnection, RunQueryDsl, SimpleAsyncConnection};
 use tracersaurus_application::{
     auth::{AuthContext, AuthMethod},
+    dependents::DependentRepository,
     ports::FixedClock,
     projects::{Actor, ActorKind, ProjectRecord, ProjectRepository},
     services::{ServiceRecord, ServiceRepository},
@@ -27,8 +28,8 @@ use tracersaurus_domain::{
     sort_key, unix_micros,
 };
 use tracersaurus_infrastructure::{
-    PgProjectRepository, PgServiceRepository, PgStageEventRepository, PgTenantRepository,
-    PgVersionRepository, TracingAuditLog,
+    PgDependentRepository, PgProjectRepository, PgServiceRepository, PgStageEventRepository,
+    PgTenantRepository, PgVersionRepository, TracingAuditLog,
     db::{self, DbSettings},
 };
 
@@ -913,4 +914,61 @@ async fn the_rollback_migration_fills_for_an_ordinary_owner_and_keeps_history() 
     assert_eq!(stored_publications(&mut all).await?.len(), 2);
     drop(owner);
     f.db.drop().await
+}
+
+/// REQ-PKG-011: what was published at a time, from the publication periods:
+/// released at or before it, not rolled back at or before it, per tenant.
+#[tokio::test]
+async fn the_publications_at_a_time() -> TestResult {
+    let f = fixture().await?;
+    let hour = |h: u64| UNIX_EPOCH + Duration::from_secs(1_790_000_000 + h * 3600);
+    for (n, (kind, at)) in [(EventKind::Released, 1), (EventKind::RolledBack, 3)]
+        .into_iter()
+        .enumerate()
+    {
+        let input = NewStageEvent {
+            stage_id: f.prod.clone(),
+            kind,
+            planned_date: None,
+            actual_at: Some(tracersaurus_domain::rfc3339(hour(at))),
+            reason: Some("because".to_owned()),
+            supersedes: None,
+        };
+        f.events
+            .record(
+                &f.acme,
+                &f.version,
+                Some(&format!("published-at-{n}")),
+                input,
+            )
+            .await
+            .map_err(|e| format!("{e:?}"))?;
+    }
+    let pool = db::pool(&DbSettings {
+        url: f.app_url.clone(),
+        pool_size: 2,
+        connect_timeout: Duration::from_secs(2),
+    })?;
+    let dependents = PgDependentRepository::new(pool);
+    let ids = vec![f.version.clone()];
+    for (at, published) in [(0, false), (1, true), (2, true), (3, false), (4, false)] {
+        let found = dependents
+            .published_at(&f.acme.tenant_id, &ids, hour(at))
+            .await
+            .map_err(|e| format!("{e:?}"))?;
+        assert_eq!(found.contains_key(&f.version), published, "at hour {at}");
+        if let Some((stages, released_at)) = found.get(&f.version) {
+            assert_eq!(stages.len(), 1);
+            assert_eq!(stages[0].stage_id, f.prod);
+            assert_eq!(stages[0].actual_at, Some(hour(1)));
+            assert_eq!(*released_at, Some(hour(1)), "prod is the release of record");
+        }
+    }
+    let other = dependents
+        .published_at(&f.globex.tenant_id, &ids, hour(2))
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    assert!(other.is_empty(), "another tenant sees nothing");
+    f.db.drop().await?;
+    Ok(())
 }
